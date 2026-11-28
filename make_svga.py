@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""يحوّل فيديو/GIF أو مجلد صور PNG أو ملف .svga قديم إلى ملف SVGA 2.0 يعمل مع مشغّل VoiceUp.  (v2)
+"""يحوّل فيديو/GIF أو مجلد صور PNG أو ملف .svga قديم إلى ملف SVGA 2.0 يعمل مع مشغّل VoiceUp.  (v3)
 
 أمثلة:
   python make_svga.py clip.mp4 out/vip7.svga --kind frame --key green
@@ -23,6 +23,10 @@ try:
     import imagequant
 except Exception:  # يعمل بدونه لكن بجودة ضغط أقل
     imagequant = None
+try:
+    import oxipng
+except Exception:
+    oxipng = None
 try:
     from scipy import ndimage as ndi
 except Exception:
@@ -126,8 +130,27 @@ def key_color(rgba, kc, tol, soft, despill):
     alpha[alpha < 0.03] = 0
     return np.dstack([fg, alpha])
 
-def key_black(rgba, level, gain):
-    """مفتاح سطوع للتوهج: ألفا = السطوع بعد طرح مستوى الأسود (يقتل ضجيج الضغط)."""
+def solid_fill(m, alpha, thr=0.42, max_area=0.10, min_m=0.12):
+    """يعبّئ الأجزاء الداكنة المحاطة بحواف ساطعة داخل الجسم الصلب (مثل مخمل التاج)،
+    فتصبح معتمة بدل أن تكون شفافة. يعيد قناع الامتلاء بين 0 و 1."""
+    if ndi is None: return np.zeros_like(alpha)
+    h, w = m.shape
+    core = m > thr
+    r = max(1, int(round(w / 300)))
+    closed = ndi.binary_closing(core, structure=np.ones((3, 3), bool), iterations=r)
+    filled = ndi.binary_fill_holes(closed)
+    holes = filled & ~core & (m > min_m)
+    lab, n = ndi.label(holes)
+    if n:
+        areas = ndi.sum(holes, lab, index=np.arange(1, n + 1))
+        keep = np.zeros(n + 1, bool); keep[1:] = areas < max_area * h * w
+        holes = keep[lab]
+    S = np.clip(ndi.gaussian_filter(holes.astype(np.float32), 0.8) * 1.3, 0, 1)
+    return S * smoothstep(0.06, 0.16, m)   # الأسود التام يبقى شفافاً (فجوات الزخرفة)
+
+def key_black(rgba, level, gain, solid=True):
+    """مفتاح سطوع للتوهج: ألفا = السطوع بعد طرح مستوى الأسود (يقتل ضجيج الضغط).
+    solid: يجعل الأجزاء الداكنة داخل الأجسام الصلبة معتمة بدل أن تظهر شفافة."""
     a = rgba.astype(np.float32) / 255.0
     rgb, al = a[..., :3], a[..., 3]
     rgb = np.clip((rgb - level) / (1.0 - level), 0, 1)
@@ -136,6 +159,12 @@ def key_black(rgba, level, gain):
     alpha = smoothstep(0.0, 1.0, alpha) * 0.35 + alpha * 0.65   # ذيل ناعم للتوهج
     alpha[m < 0.02] = 0
     out = np.clip(rgb / np.maximum(m, 1e-4)[..., None], 0, 1)
+    if solid:
+        S = solid_fill(m, alpha)
+        if S.any():
+            boost = np.clip(0.42 / np.maximum(m, 1e-3), 1, 2.2)[..., None]   # نرفع الظلال قليلاً كي لا تتحول بقعاً سوداء
+            out = out * (1 - S[..., None]) + np.clip(rgb * boost, 0, 1) * S[..., None]
+            alpha = np.maximum(alpha, S)
     return np.dstack([out, alpha * al])
 
 def apply_key(im, key, bg, a):
@@ -143,7 +172,7 @@ def apply_key(im, key, bg, a):
     if key == 'none':
         res = arr.astype(np.float32) / 255.0
     elif key == 'black':
-        res = key_black(arr, a.black_level, a.gain)
+        res = key_black(arr, a.black_level, a.gain, not a.no_solid)
     else:
         res = key_color(arr, bg, a.tol, a.soft, a.despill)
     al = res[..., 3]
@@ -219,9 +248,14 @@ def load_frames(src, view_w, view_h, dec_w, dec_h, fps, max_frames):
         paths = sorted(os.path.join(tmp, f) for f in os.listdir(tmp))
         if not paths: raise SystemExit('تعذّر استخراج إطارات من الفيديو')
     frames = []
+    native = tmp is None and os.path.isdir(src) or src.lower().endswith('.svga')
     for p in paths[:max_frames]:
         im = crop_cover(Image.open(p).convert('RGBA'), view_w, view_h)
-        if im.size != (dec_w, dec_h):
+        if native:
+            # مصدر جاهز (svga/صور): لا نكبّره فوق دقته الأصلية، فالتكبير لا يضيف تفاصيل ويضاعف الحجم
+            if im.size[0] > dec_w:
+                im = im.resize((dec_w, dec_h), Image.LANCZOS)
+        elif im.size != (dec_w, dec_h):
             im = im.resize((dec_w, dec_h), Image.LANCZOS)
         frames.append(im)
     if tmp: shutil.rmtree(tmp, ignore_errors=True)
@@ -268,62 +302,103 @@ def resize_premult(res, w, h):
     rgb = np.where(a2 > 1e-4, pm[..., :3] / np.maximum(a2, 1e-4), 0)
     return np.dstack([np.clip(rgb, 0, 1), a2[..., 0]])
 
-def encode_png(res, colors, dither):
+def encode_png(res, colors, dither, quality=100):
     im = Image.fromarray(to_straight_u8(res), 'RGBA')
     if imagequant is not None:
-        q = imagequant.quantize_pil_image(im, dithering_level=dither, max_colors=colors)
+        q = imagequant.quantize_pil_image(im, dithering_level=dither, max_colors=colors,
+                                          min_quality=0, max_quality=quality)
     else:
         q = im.quantize(colors=colors, method=Image.FASTOCTREE, dither=Image.NONE)
     b = io.BytesIO(); q.save(b, 'PNG', optimize=True)
-    return b.getvalue()
+    data = b.getvalue()
+    if oxipng is not None:
+        try: data = oxipng.optimize_from_memory(data, level=3)
+        except Exception: pass
+    return data
 
-def encode_all(arrs, scale, base_w, base_h, colors, dither, sample=None):
+def content_bbox(res, pad=3):
+    """مستطيل المحتوى المرئي (ألفا > 1%) لقصّ الإطار عليه؛ يقلّل الحجم بلا أي فقد."""
+    ys, xs = np.nonzero(res[..., 3] > 0.012)
+    h, w = res.shape[:2]
+    if len(xs) == 0: return (0, 0, 4, 4)
+    x0, x1 = max(0, xs.min() - pad), min(w, xs.max() + 1 + pad)
+    y0, y1 = max(0, ys.min() - pad), min(h, ys.max() + 1 + pad)
+    return (int(x0), int(y0), int(x1 - x0), int(y1 - y0))
+
+def encode_one(res, colors, dither, quality, crop):
+    box = content_bbox(res) if crop else (0, 0, res.shape[1], res.shape[0])
+    x, y, cw, ch = box
+    return encode_png(res[y:y + ch, x:x + cw], colors, dither, quality), box
+
+def encode_all(arrs, scale, base_w, base_h, colors, dither, quality, crop, sample=None):
     w, h = max(8, int(round(base_w * scale)) // 2 * 2), max(8, int(round(base_h * scale)) // 2 * 2)
     idxs = range(len(arrs)) if sample is None else range(0, len(arrs), sample)
     out = {}
     for i in idxs:
-        out[i] = encode_png(resize_premult(arrs[i], w, h), colors, dither)
+        out[i] = encode_one(resize_premult(arrs[i], w, h), colors, dither, quality, crop)
     return out, (w, h)
 
+def dedup_spans(arrs, thr):
+    """يدمج الإطارات المتتالية المتطابقة تقريباً: الصورة تُحفظ مرة وتُعرض لعدة إطارات."""
+    n = len(arrs)
+    keep = [0]; owner = [0] * n
+    def pm(x): return x[..., :3] * x[..., 3:4], x[..., 3]
+    ref = pm(arrs[0])
+    for i in range(1, n):
+        cur = pm(arrs[i])
+        d = (np.abs(cur[0] - ref[0]).sum(axis=2) + np.abs(cur[1] - ref[1])).mean() * 255 / 4
+        if thr > 0 and d < thr:
+            owner[i] = keep[-1]
+        else:
+            keep.append(i); owner[i] = i; ref = cur
+    return keep, owner
+
 # ───────── SVGA ─────────
-def build_svga(pngs, view_w, view_h, fps, alphas):
-    n = len(pngs)
+def build_svga(pngs, layouts, owner, view_w, view_h, fps, alphas):
+    """pngs: صور فريدة؛ layouts: (x,y,w,h) بإحداثيات اللوحة لكل صورة؛ owner[j]: رقم الصورة المعروضة في الإطار j."""
+    k = len(pngs); n = len(owner)
     top = bytearray()
     top += fld(1, 2, b'2.0.0')
     params = fld(1, 5, f32(float(view_w))) + fld(2, 5, f32(float(view_h))) + fld(3, 0, fps) + fld(4, 0, n)
     top += fld(2, 2, params)
-    keys = [f'{i:04d}' for i in range(n)]
-    for k, png in zip(keys, pngs):
-        top += fld(3, 2, fld(1, 2, k.encode()) + fld(2, 2, png))
-    layout = fld(1, 5, f32(0.0)) + fld(2, 5, f32(0.0)) + fld(3, 5, f32(float(view_w))) + fld(4, 5, f32(float(view_h)))
+    keys = [f'{i:04d}' for i in range(k)]
+    for key, png in zip(keys, pngs):
+        top += fld(3, 2, fld(1, 2, key.encode()) + fld(2, 2, png))
     transform = fld(1, 5, f32(1.0)) + fld(4, 5, f32(1.0))
-    for i, k in enumerate(keys):
-        visible = fld(1, 5, f32(alphas[i])) + fld(2, 2, layout) + fld(3, 2, transform)
-        sp = bytearray(fld(1, 2, k.encode()))
+    for i, key in enumerate(keys):
+        x, y, w, h = layouts[i]
+        layout = fld(1, 5, f32(x)) + fld(2, 5, f32(y)) + fld(3, 5, f32(w)) + fld(4, 5, f32(h))
+        sp = bytearray(fld(1, 2, key.encode()))
         for j in range(n):
-            sp += fld(2, 2, visible if j == i else b'')
+            if owner[j] == i:
+                sp += fld(2, 2, fld(1, 5, f32(alphas[j])) + fld(2, 2, layout) + fld(3, 2, transform))
+            else:
+                sp += fld(2, 2, b'')
         top += fld(4, 2, bytes(sp))
     return zlib.compress(bytes(top), 9)
 
-def verify(data, n, view_w, view_h, fps):
+def verify(data, n, k, view_w, view_h, fps):
     t = parse(zlib.decompress(data))
     p = dict((f, v) for f, w, v in t if f == 2)
     pf = {f: v for f, w, v in parse(p[2])}
     assert struct.unpack('<f', pf[1])[0] == view_w and struct.unpack('<f', pf[2])[0] == view_h
     assert pf[3] == fps and pf[4] == n
-    assert sum(1 for f, w, v in t if f == 3) == n
+    assert sum(1 for f, w, v in t if f == 3) == k
     sprites = [v for f, w, v in t if f == 4]
-    assert len(sprites) == n
+    assert len(sprites) == k
+    shown = [0] * n
     for i, s in enumerate(sprites):
         fr = [v for f, w, v in parse(s) if f == 2]
         assert len(fr) == n
-        assert [j for j, x in enumerate(fr) if x] == [i], 'كل إطار يظهر فيه رسم واحد'
+        for j, x in enumerate(fr):
+            if x: shown[j] += 1
+    assert all(c == 1 for c in shown), 'كل إطار يظهر فيه رسم واحد'
 
-def preview(pngs, kind, hole_d, stored, path):
-    """معاينة: صفّ على شطرنج، وللإطارات صفّ ثانٍ فوق صورة شخصية تجريبية."""
-    n = len(pngs)
+def preview(fulls, kind, hole_d, stored, path):
+    """معاينة: صفّ على شطرنج، وللإطارات صفّ ثانٍ فوق صورة شخصية تجريبية. fulls: إطارات كاملة PIL."""
+    n = len(fulls)
     idx = [int(i * (n - 1) / 7) for i in range(8)] if n >= 8 else list(range(n))
-    ims = [Image.open(io.BytesIO(pngs[i])).convert('RGBA') for i in idx]
+    ims = [fulls[i].convert('RGBA') for i in idx]
     th = []
     for im in ims:
         im = im.copy(); im.thumbnail((220, 300)); th.append(im)
@@ -363,7 +438,7 @@ def check_keyed(arrs, key):
 
 # ───────── البرنامج ─────────
 def main():
-    ap = argparse.ArgumentParser(description='فيديو/صور/svga → SVGA 2.0 لـ VoiceUp (v2)')
+    ap = argparse.ArgumentParser(description='فيديو/صور/svga → SVGA 2.0 لـ VoiceUp (v3)')
     ap.add_argument('input'); ap.add_argument('output')
     ap.add_argument('--kind', choices=KINDS, required=True)
     ap.add_argument('--key', default='none', help='none | black | green | blue | auto | #RRGGBB')
@@ -373,16 +448,21 @@ def main():
     ap.add_argument('--soft', type=float, default=0.10, help='نعومة حافة المفتاح')
     ap.add_argument('--despill', type=float, default=0.8, help='قوة إزالة انسكاب الأخضر/الأزرق (0-1)')
     ap.add_argument('--choke', type=float, default=0, help='تقليص الحافة بالبكسل لإخفاء هالة الخلفية')
-    ap.add_argument('--black-level', type=float, default=0.07, help='مستوى الأسود المحذوف في --key black (ضجيج الضغط)')
+    ap.add_argument('--black-level', type=float, default=None, help='مستوى الأسود المحذوف في --key black (افتراضي 0.07 للفيديو، 0.02 للمصدر المفتّح مسبقاً)')
     ap.add_argument('--gain', type=float, default=1.15, help='تكثيف التوهج في --key black')
+    ap.add_argument('--no-solid', action='store_true', help='عطّل تعبئة الأجزاء الداكنة داخل الأجسام الصلبة (--key black)')
     ap.add_argument('--edge-fade', type=int, default=None, help='تلاشي حواف اللوحة بالبكسل (افتراضي: 10 للهدايا، 0 للإطارات)')
     ap.add_argument('--fade', type=int, default=None, help='تلاشي بداية/نهاية الهدية بعدد الإطارات (افتراضي 5 للهدايا)')
     ap.add_argument('--loop-blend', type=int, default=None, help='إطارات تذويب النهاية في البداية (افتراضي 8 للإطارات)')
     ap.add_argument('--hole', type=float, default=0.0, help='فتحة مركزية بنسبة من القطر (اختياري؛ تُكتشف تلقائياً)')
     ap.add_argument('--no-auto-hole', action='store_true', help='عطّل اكتشاف الفتحة المركزية تلقائياً')
     ap.add_argument('--colors', type=int, default=256)
-    ap.add_argument('--dither', type=float, default=0.6, help='تنعيم تدرجات الألوان (0-1) لتقليل التقطّع')
-    ap.add_argument('--target-mb', type=float, default=9.5, help='الحد الأقصى للحجم؛ يُضبط تلقائياً بخفض الألوان ثم الدقة')
+    ap.add_argument('--quality', type=int, default=88, help='جودة التكميم 1-100: أقل = ملف أصغر. 85-92 شبه مطابقة للعين')
+    ap.add_argument('--dither', type=float, default=0.5, help='تنعيم تدرجات الألوان (0-1) لتقليل التقطّع')
+    ap.add_argument('--dedup', type=float, default=0.6, help='دمج الإطارات المتشابهة (0 = عطّل). أعلى = ملف أصغر')
+    ap.add_argument('--min-fps', type=int, default=15, help='أدنى fps يسمح به الضبط التلقائي (مثل 15 لحركة أنعم)')
+    ap.add_argument('--no-crop', action='store_true', help='عطّل قصّ كل إطار على حدود محتواه')
+    ap.add_argument('--target-mb', type=float, default=None, help='الحد الأقصى للحجم (افتراضي 5.5 للهدايا و3.5 للإطارات)')
     ap.add_argument('--store-scale', type=float, default=1.0, help='معامل دقة التخزين (1 = الافتراضي للنوع)')
     a = ap.parse_args()
 
@@ -391,7 +471,8 @@ def main():
     if a.edge_fade is None: a.edge_fade = 10 if a.kind == 'gift' else 0
     if a.fade is None: a.fade = 5 if a.kind == 'gift' else 0
     if a.loop_blend is None: a.loop_blend = 8 if a.kind == 'frame' else 0
-
+    if a.target_mb is None: a.target_mb = 5.5 if a.kind == 'gift' else 3.5
+    is_ready = os.path.isdir(a.input) or a.input.lower().endswith('.svga')
     if a.fps is None:
         a.fps = 20
         if a.input.lower().endswith('.svga'):
@@ -402,7 +483,8 @@ def main():
             except Exception:
                 pass
     frames = load_frames(a.input, vw, vh, sw, sh, a.fps, a.max_frames)
-    print(f'إطارات المصدر: {len(frames)}')
+    sw, sh = frames[0].size                      # الدقة الفعلية (لا نتجاوز دقة المصدر الجاهز)
+    print(f'إطارات المصدر: {len(frames)} بدقة {sw}x{sh}')
 
     key = a.key
     bg = None
@@ -412,11 +494,19 @@ def main():
             key = 'black' if bg.max() < 0.14 else 'color'
             print(f'اكتُشفت الخلفية: rgb={tuple(int(x * 255) for x in bg)} → {"مفتاح أسود" if key == "black" else "مفتاح لوني"}')
         else:
-            # نستخدم لون الخلفية الحقيقي المقاس إن كان قريباً من المطلوب (فيديو غير نقي 100%)
             meas = np.array(detect_bg(frames))
             if np.linalg.norm(meas - bg) < 0.35:
                 bg = meas
                 print(f'لون الخلفية المقاس: {tuple(int(x * 255) for x in bg)}')
+    # مصدر مفتّح مسبقاً (svga/صور بشفافية) مع مفتاح أسود: نعيده فوق الأسود لاستعادة الصورة الأصلية ثم نفتّحه من جديد
+    if key == 'black' and is_ready and min(np.asarray(f)[..., 3].min() for f in frames[:: max(1, len(frames) // 6)]) < 250:
+        print('المصدر مفتّح مسبقاً: إعادته على الأسود ثم تفتيحه من جديد')
+        fixed = []
+        for f in frames:
+            blk = Image.new('RGBA', f.size, (0, 0, 0, 255)); blk.alpha_composite(f); fixed.append(blk)
+        frames = fixed
+        if a.black_level is None: a.black_level = 0.02
+    if a.black_level is None: a.black_level = 0.07
     arrs = [apply_key(im, key, bg, a) for im in frames]
     del frames
 
@@ -434,28 +524,61 @@ def main():
     n = len(arrs)
     check_keyed(arrs, key)
 
-    # ضبط الحجم تلقائياً: نقدّر من عيّنة ثم نرمّز الكل بأفضل جودة تدخل تحت الحد
-    ladder = [(1.0, a.colors), (1.0, min(a.colors, 192)), (0.92, min(a.colors, 160)), (0.85, min(a.colors, 128)),
-              (0.78, 128), (0.7, 112), (0.62, 96), (0.55, 80), (0.48, 64)]
+    # خطة الحجم: نجرّب بالترتيب (1) خفض fps قليلاً (2) خفض الألوان (3) تصغير طفيف للدقة، ونتوقف عند أول خطة تدخل تحت الحد.
+    # هذا الترتيب أقل ضرراً بصرياً من البدء بتصغير الدقة.
+    crop = not a.no_crop
+    Q = a.quality
+    ladder = [(1.0, 1.0, a.colors, Q), (1.0, 1.0, min(a.colors, 192), Q - 4),
+              (0.75, 1.0, min(a.colors, 192), Q - 4), (0.75, 0.92, 160, Q - 6),
+              (0.75, 0.85, 144, Q - 8), (0.6, 0.85, 128, Q - 10),
+              (0.6, 0.75, 112, Q - 12), (0.6, 0.65, 96, Q - 16), (0.5, 0.55, 80, Q - 20)]
+    if a.min_fps:   # حدّ أدنى للـ fps: لا ننزل تحته، ونكمل بقية الخطوات (ألوان/دقة)
+        ladder = [(min(1.0, max(r, a.min_fps / a.fps)), sc, c, q) for r, sc, c, q in ladder]
+    plans = {}
+    def plan(ratio):
+        if ratio not in plans:
+            tl = arrs if ratio == 1.0 else [arrs[min(n - 1, int(round(j / ratio)))] for j in range(max(8, int(n * ratio)))]
+            keep, owner_t = dedup_spans(tl, a.dedup)
+            kmap = {f: i for i, f in enumerate(keep)}
+            plans[ratio] = (tl, keep, [kmap[o] for o in owner_t], [tl[f] for f in keep])
+        return plans[ratio]
     chosen = ladder[-1]
-    for sc, col in ladder:
-        smp, _ = encode_all(arrs, sc, sw, sh, col, a.dither, sample=max(1, n // 12))
-        est = sum(len(v) for v in smp.values()) / len(smp) * n / 1048576 * 1.02
+    for ratio, sc, col, ql in ladder:
+        tl, keep, owner, uarrs = plan(ratio)
+        smp, _ = encode_all(uarrs, sc, sw, sh, col, a.dither, ql, crop, sample=max(1, len(uarrs) // 12))
+        est = sum(len(v[0]) for v in smp.values()) / len(smp) * len(uarrs) / 1048576 * 1.03
         if est <= a.target_mb:
-            chosen = (sc, col); break
-    sc, col = chosen
-    encs, (ew, eh) = encode_all(arrs, sc, sw, sh, col, a.dither)
-    pngs = [encs[i] for i in range(n)]
-    print(f'التخزين: {ew}x{eh} ، ألوان={col}')
+            chosen = (ratio, sc, col, ql); break
+    ratio, sc, col, ql = chosen
+    tl, keep, owner, uarrs = plan(ratio)
+    n = len(tl)
+    out_fps = max(1, int(round(a.fps * ratio)))
+    if len(keep) < n: print(f'دمج الإطارات المتشابهة: {n} → {len(keep)} صورة فريدة')
+    encs, (ew, eh) = encode_all(uarrs, sc, sw, sh, col, a.dither, ql, crop)
+    pngs = [encs[i][0] for i in range(len(uarrs))]
+    layouts = []
+    for i in range(len(uarrs)):
+        x, y, cw, ch = encs[i][1]
+        layouts.append((x * vw / ew, y * vh / eh, cw * vw / ew, ch * vh / eh))
+    print(f'التخزين: {ew}x{eh} ، ألوان≤{col} ، جودة={ql} ، fps={out_fps}')
+    a.fps = out_fps
 
     alphas = [fade_alpha(i, n, a.fade) for i in range(n)]
-    data = build_svga(pngs, vw, vh, a.fps, alphas)
-    verify(data, n, vw, vh, a.fps)
+    data = build_svga(pngs, layouts, owner, vw, vh, a.fps, alphas)
+    verify(data, n, len(pngs), vw, vh, a.fps)
     os.makedirs(os.path.dirname(os.path.abspath(a.output)), exist_ok=True)
     open(a.output, 'wb').write(data)
-    preview(pngs, a.kind, hole_d, ew, a.output + '.preview.png')
+    # معاينة من الإطارات المرمّزة فعلياً
+    pick = [owner[int(i * (n - 1) / 7)] for i in range(8)] if n >= 8 else owner
+    fulls = []
+    for u in pick:
+        full = Image.new('RGBA', (ew, eh), (0, 0, 0, 0))
+        x, y, cw, ch = encs[u][1]
+        full.paste(Image.open(io.BytesIO(pngs[u])).convert('RGBA'), (x, y))
+        fulls.append(full)
+    preview(fulls, a.kind, hole_d, ew, a.output + '.preview.png')
     mb = len(data) / 1048576
-    print(f'تم: {a.output}  إطارات={n}  fps={a.fps}  لوحة={vw}x{vh}  الحجم={mb:.2f}MB')
+    print(f'تم: {a.output}  إطارات={n}  صور فريدة={len(pngs)}  fps={a.fps}  لوحة={vw}x{vh}  الحجم={mb:.2f}MB')
     if mb > 10: print('تحذير: الحجم أكبر من 10MB؛ قلّل --max-frames أو --fps أو --target-mb')
     if n < 8: print('تحذير: عدد الإطارات قليل جداً')
 
