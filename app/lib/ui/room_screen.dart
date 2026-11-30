@@ -15,6 +15,7 @@ import '../room/music.dart';
 import '../room/voice.dart';
 import '../core/assets.dart';
 import 'gift_sheet.dart';
+import 'game_screen.dart';
 import 'user_sheet.dart';
 import 'widgets.dart';
 
@@ -716,6 +717,7 @@ class _MenuSheetState extends State<_MenuSheet> {
                 if (mounted) toast(context, e.message);
               }
             }),
+          _row('الألعاب', () { Navigator.pop(context); Navigator.push(context, MaterialPageRoute(builder: (_) => GameScreen(roomId: widget.roomId))); }),
           if (isStaff) _row('الموسيقى', widget.onMusic),
           if (isHost) _row('سمة الغرفة', widget.onTheme),
           if (widget.state.music != null) _row(widget.musicMuted ? 'تشغيل الموسيقى عندي' : 'كتم الموسيقى عندي', widget.onMuteMusic),

@@ -6,6 +6,7 @@ import { EconomyService } from './economy/service.js';
 import { CatalogService } from './catalog/service.js';
 import { SocialService } from './social/service.js';
 import { DmService } from './dm/service.js';
+import { GameService } from './games/service.js';
 import { PhotoService, type ObjectStore } from './photos/service.js';
 import { RoomService } from './rooms/service.js';
 import type { VoiceProvider } from './voice.js';
@@ -62,6 +63,7 @@ export function buildApp(deps?: AppDeps) {
   const economy = new EconomyService(deps.pool);
   const social = new SocialService(deps.pool);
   const dm = new DmService(deps.pool);
+  const games = new GameService(deps.pool, rooms);
   const photos = new PhotoService(deps.pool, deps.photoStore);
   // صور خام (يصغّرها التطبيق قبل الرفع؛ الحد 1.5MB)
   for (const t of ['image/jpeg', 'image/png', 'image/webp']) {
@@ -211,6 +213,32 @@ export function buildApp(deps?: AppDeps) {
       await photos.remove(req.uid, Number(req.params.slot));
       return reply.status(204).send();
     });
+
+    // الألعاب الجماعية داخل الغرفة (UNO)
+    api.get<{ Params: { id: string } }>('/rooms/:id/game', async (req) => ({ game: await games.forRoom(uuidParam(req.params.id)) }));
+    api.post<{ Params: { id: string } }>('/rooms/:id/games', async (req, reply) => {
+      const kind = ((req.body ?? {}) as { kind?: unknown }).kind;
+      return reply.status(201).send(await games.create(req.uid, uuidParam(req.params.id), typeof kind === 'string' ? kind : ''));
+    });
+    api.get<{ Params: { id: string } }>('/games/:id', async (req) => games.get(req.uid, uuidParam(req.params.id)));
+    api.post<{ Params: { id: string } }>('/games/:id/join', async (req, reply) => {
+      await games.join(req.uid, uuidParam(req.params.id));
+      return reply.status(204).send();
+    });
+    api.post<{ Params: { id: string } }>('/games/:id/leave', async (req, reply) => {
+      await games.leave(req.uid, uuidParam(req.params.id));
+      return reply.status(204).send();
+    });
+    api.post<{ Params: { id: string } }>('/games/:id/start', async (req, reply) => {
+      await games.start(req.uid, uuidParam(req.params.id));
+      return reply.status(204).send();
+    });
+    api.post<{ Params: { id: string } }>('/games/:id/cancel', async (req, reply) => {
+      await games.cancel(req.uid, uuidParam(req.params.id));
+      return reply.status(204).send();
+    });
+    api.post<{ Params: { id: string } }>('/games/:id/action', async (req) =>
+      games.action(req.uid, uuidParam(req.params.id), (req.body ?? {}) as { type?: unknown; card?: unknown; color?: unknown }));
 
     // الرسائل الخاصة
     api.get('/dm', async (req) => ({ threads: await dm.threads(req.uid) }));

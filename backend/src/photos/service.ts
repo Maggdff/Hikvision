@@ -13,7 +13,9 @@ export class SupabaseStore implements ObjectStore {
   constructor(private readonly url: string, private readonly serviceKey: string, private readonly bucket: string) {}
 
   private headers(extra: Record<string, string> = {}) {
-    return { Authorization: `Bearer ${this.serviceKey}`, apikey: this.serviceKey, ...extra };
+    // المفاتيح الجديدة sb_secret_* ليست JWT فتُرسل في apikey فقط؛ مفتاح service_role القديم (JWT) يُرسل أيضاً كـ Bearer
+    const jwt = this.serviceKey.startsWith('eyJ');
+    return { apikey: this.serviceKey, ...(jwt ? { Authorization: `Bearer ${this.serviceKey}` } : {}), ...extra };
   }
 
   async put(path: string, bytes: Buffer, contentType: string): Promise<void> {

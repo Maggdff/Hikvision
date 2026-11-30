@@ -317,6 +317,18 @@ export class RoomService {
     return { ok: true, voiceSynced: await this.sync(() => this.voice.closeRoom(roomId)) };
   }
 
+  /** هل يستطيع المستخدم دخول هذه الغرفة الآن (مفتوحة، غير محظور، وإذن الغرفة الخاصة)؟ يُستخدم للألعاب. */
+  async assertCanEnter(uid: string, roomId: string): Promise<void> {
+    const room = await this.openRoom(this.pool, roomId);
+    await this.assertNotBanned(this.pool, roomId, uid);
+    await this.assertPrivateAccess(this.pool, room, uid);
+  }
+
+  async staffRole(roomId: string, uid: string): Promise<boolean> {
+    const r = await this.roleOf(this.pool, roomId, uid);
+    return r === 'owner' || r === 'moderator';
+  }
+
   /** مسح الدردشة: للمضيف والمشرفين. تُحذف رسائل النص فقط، وتبقى إشعارات الهدايا في الدفتر. */
   async clearChat(actor: string, roomId: string): Promise<{ ok: true }> {
     await this.openRoom(this.pool, roomId);
