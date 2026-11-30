@@ -93,10 +93,10 @@ class _ShellState extends State<Shell> {
           Expanded(child: Text(r.title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(13.5, w: FontWeight.w500))),
           if (v != null && v.connected)
             GestureDetector(
-              onTap: () => v?.setMic(!(v.micOn)),
+              onTap: () => v.setMic(!v.micOn),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Icn(v != null && v.micOn ? Ic.mic : Ic.micOff, size: 20, color: v != null && v.micOn ? C.cream : C.muted),
+                child: Icn(v.micOn ? Ic.mic : Ic.micOff, size: 20, color: v.micOn ? C.cream : C.muted),
               ),
             ),
           GestureDetector(
