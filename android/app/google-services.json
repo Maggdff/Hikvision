@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "764523988239",
+    "project_id": "voice-up-84ee1",
+    "storage_bucket": "voice-up-84ee1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:764523988239:android:2c52fc3ba0485f34f56a7a",
+        "android_client_info": {
+          "package_name": "com.voiceup.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDk5OT5vHbSZVUoY2Mnp6VRfxsgxR8e9nI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
