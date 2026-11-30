@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -113,9 +115,7 @@ class _RoomScreenState extends State<RoomScreen> {
       }
       Profiles.get(s.ownerUid).then((_) => mounted ? setState(() {}) : null);
       if (mounted) setState(() => state = s);
-      final t = s.music?.trackId;
-      if (t != null && Catalog.trackUrl(t) == null) await Catalog.load();
-      music.apply(s.music, t == null ? null : Catalog.trackUrl(t), s.receivedAt);
+      music.apply(s.music, s.receivedAt);
     } on ApiException catch (e) {
       if (e.status == 404 || e.status == 403) {
         if (mounted) {
@@ -774,15 +774,40 @@ class _MusicSheet extends StatefulWidget {
   State<_MusicSheet> createState() => _MusicSheetState();
 }
 
+class _RoomTrack {
+  final String id, title;
+  _RoomTrack(Map j)
+      : id = j['id'] as String,
+        title = j['title'] as String;
+}
+
 class _MusicSheetState extends State<_MusicSheet> {
   late RoomMusic? cur = widget.current;
-  bool busy = false;
+  List<_RoomTrack> mine = [];
+  bool busy = false, uploading = false;
 
-  Future<void> _do(String action, {String? track}) async {
+  @override
+  void initState() {
+    super.initState();
+    _loadMine();
+  }
+
+  Future<void> _loadMine() async {
+    try {
+      final r = await Api.i.get('/rooms/${widget.roomId}/tracks') as Map;
+      if (mounted) setState(() => mine = (r['tracks'] as List).map((e) => _RoomTrack(e as Map)).toList());
+    } catch (_) {}
+  }
+
+  Future<void> _do(String action, {String? track, String? roomTrack}) async {
     if (busy) return;
     setState(() => busy = true);
     try {
-      await Api.i.post('/rooms/${widget.roomId}/music', body: {'action': action, if (track != null) 'trackId': track});
+      await Api.i.post('/rooms/${widget.roomId}/music', body: {
+        'action': action,
+        if (track != null) 'trackId': track,
+        if (roomTrack != null) 'roomTrackId': roomTrack,
+      });
       if (mounted) Navigator.pop(context);
     } on ApiException catch (e) {
       if (mounted) {
@@ -792,9 +817,85 @@ class _MusicSheetState extends State<_MusicSheet> {
     }
   }
 
+  static String _mime(String name) {
+    final n = name.toLowerCase();
+    if (n.endsWith('.mp3')) return 'audio/mpeg';
+    if (n.endsWith('.m4a') || n.endsWith('.mp4')) return 'audio/mp4';
+    if (n.endsWith('.aac')) return 'audio/aac';
+    if (n.endsWith('.ogg') || n.endsWith('.oga')) return 'audio/ogg';
+    if (n.endsWith('.wav')) return 'audio/wav';
+    return 'application/octet-stream'; // الخادم يتحقق من نوع الملف الفعلي
+  }
+
+  /// اختيار ملف صوتي من الجهاز ورفعه إلى الغرفة ثم تشغيله للجميع.
+  Future<void> _pickAndUpload() async {
+    if (uploading || busy) return;
+    final r = await FilePicker.platform.pickFiles(type: FileType.audio);
+    final f = r?.files.single;
+    final path = f?.path;
+    if (f == null || path == null) return;
+    if (f.size > 20 * 1000 * 1000) {
+      if (mounted) toast(context, 'الملف أكبر من 20MB');
+      return;
+    }
+    setState(() => uploading = true);
+    try {
+      final bytes = await File(path).readAsBytes();
+      final dot = f.name.lastIndexOf('.');
+      final title = (dot > 0 ? f.name.substring(0, dot) : f.name).trim();
+      final res = await Api.i.postBytes(
+        '/rooms/${widget.roomId}/tracks?title=${Uri.encodeQueryComponent(title.isEmpty ? 'مقطع' : title)}',
+        bytes,
+        contentType: _mime(f.name),
+        timeout: const Duration(minutes: 3),
+      ) as Map;
+      if (!mounted) return;
+      setState(() => uploading = false);
+      await _do('play', roomTrack: res['id'] as String);
+    } on ApiException catch (e) {
+      if (mounted) {
+        toast(context, e.message);
+        setState(() => uploading = false);
+      }
+    } catch (_) {
+      if (mounted) {
+        toast(context, 'تعذّر رفع الملف');
+        setState(() => uploading = false);
+      }
+    }
+  }
+
+  Future<void> _delete(_RoomTrack t) async {
+    try {
+      await Api.i.delete('/rooms/${widget.roomId}/tracks/${t.id}');
+      if (!mounted) return;
+      setState(() => mine.removeWhere((x) => x.id == t.id));
+      if (cur?.trackId == t.id) setState(() => cur = null);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  Widget _row(String title, bool on, VoidCallback onTap, {VoidCallback? onDelete}) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Row(children: [
+            Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(14.5, w: FontWeight.w500, color: on ? C.amber : C.cream))),
+            if (on) Text('الآن', style: plex(11.5, color: C.amber)),
+            if (onDelete != null)
+              GestureDetector(
+                onTap: onDelete,
+                child: const Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Icon(Icons.close, size: 18, color: C.muted)),
+              ),
+          ]),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final tracks = Catalog.tracks.entries.toList();
+    final library = Catalog.tracks.entries.toList();
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
@@ -802,13 +903,29 @@ class _MusicSheetState extends State<_MusicSheet> {
           Text('موسيقى الغرفة', style: kufi(17)),
           const SizedBox(height: 4),
           Text('يسمعها كل من في الغرفة معاً', style: plex(12, color: C.muted)),
-          const SizedBox(height: 10),
-          if (cur != null)
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: _pickAndUpload,
+            child: Container(
+              height: 46,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(14)),
+              child: uploading
+                  ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: C.onAmber)),
+                      const SizedBox(width: 10),
+                      Text('جارٍ الرفع...', style: plex(14, w: FontWeight.w600, color: C.onAmber)),
+                    ])
+                  : Text('اختر ملفاً صوتياً من جهازك', style: plex(14, w: FontWeight.w600, color: C.onAmber)),
+            ),
+          ),
+          if (cur != null) ...[
+            const SizedBox(height: 10),
             Row(children: [
               Expanded(child: GestureDetector(
                 onTap: () => _do(cur!.playing ? 'pause' : 'resume'),
-                child: Container(height: 42, alignment: Alignment.center, decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(12)),
-                    child: Text(cur!.playing ? 'إيقاف مؤقت' : 'استئناف', style: plex(14, w: FontWeight.w600, color: C.onAmber))),
+                child: Container(height: 42, alignment: Alignment.center, decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(12)),
+                    child: Text(cur!.playing ? 'إيقاف مؤقت' : 'استئناف', style: plex(14, w: FontWeight.w600))),
               )),
               const SizedBox(width: 10),
               Expanded(child: GestureDetector(
@@ -817,26 +934,18 @@ class _MusicSheetState extends State<_MusicSheet> {
                     child: Text('إيقاف', style: plex(14, w: FontWeight.w500, color: C.red))),
               )),
             ]),
+          ],
           const SizedBox(height: 8),
-          if (tracks.isEmpty)
-            Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text('لا توجد مقاطع في المكتبة بعد', style: plex(13, color: C.muted)))
-          else
-            Flexible(
-              child: ListView(shrinkWrap: true, children: [
-                for (final t in tracks)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _do('play', track: t.key),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      child: Row(children: [
-                        Expanded(child: Text(t.value, style: plex(14.5, w: FontWeight.w500, color: cur?.trackId == t.key ? C.amber : C.cream))),
-                        if (cur?.trackId == t.key) Text('الآن', style: plex(11.5, color: C.amber)),
-                      ]),
-                    ),
-                  ),
-              ]),
-            ),
+          Flexible(
+            child: ListView(shrinkWrap: true, children: [
+              if (mine.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('مقاطعك في هذه الغرفة', style: plex(12, color: C.muted))),
+              for (final t in mine) _row(t.title, cur?.trackId == t.id, () => _do('play', roomTrack: t.id), onDelete: () => _delete(t)),
+              if (library.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text('مكتبة التطبيق', style: plex(12, color: C.muted))),
+              for (final t in library) _row(t.value, cur?.trackId == t.key, () => _do('play', track: t.key)),
+              if (mine.isEmpty && library.isEmpty)
+                Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Text('لم ترفع مقاطع بعد', style: plex(13, color: C.muted))),
+            ]),
+          ),
         ]),
       ),
     );

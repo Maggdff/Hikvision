@@ -9,8 +9,9 @@ class RoomMusicPlayer {
   String? _track;
   bool muted = false;
 
-  Future<void> apply(RoomMusic? m, String? url, DateTime receivedAt) async {
+  Future<void> apply(RoomMusic? m, DateTime receivedAt) async {
     try {
+      final url = m?.url;
       if (m == null || url == null) {
         if (_track != null) {
           _track = null;

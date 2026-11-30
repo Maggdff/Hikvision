@@ -7,6 +7,7 @@ import { CatalogService } from './catalog/service.js';
 import { SocialService } from './social/service.js';
 import { DmService } from './dm/service.js';
 import { GameService } from './games/service.js';
+import { TrackService } from './tracks/service.js';
 import { PhotoService, type ObjectStore } from './photos/service.js';
 import { RoomService } from './rooms/service.js';
 import type { VoiceProvider } from './voice.js';
@@ -64,8 +65,24 @@ export function buildApp(deps?: AppDeps) {
   const social = new SocialService(deps.pool);
   const dm = new DmService(deps.pool);
   const games = new GameService(deps.pool, rooms);
+  const tracks = new TrackService(deps.pool, rooms, deps.photoStore);
+
+  /** يحوّل مسار موسيقى الغرفة إلى رابط كامل للمشغّل ويُخفي المسارات الداخلية. */
+  const withMusicUrl = <T extends { music: null | { source: 'room' | 'catalog'; catPath: string | null; catUpdatedMs: number | null; roomPath: string | null } }>(st: T) => {
+    const m = st.music;
+    if (!m) return { ...st, music: null };
+    const url = m.source === 'room'
+      ? (m.roomPath && deps.photoStore ? deps.photoStore.publicUrl(m.roomPath) : null)
+      : catalog.url(m.catPath, new Date(m.catUpdatedMs ?? 0));
+    const { catPath: _c, catUpdatedMs: _u, roomPath: _r, ...pub } = m;
+    return { ...st, music: { ...pub, url } };
+  };
   const photos = new PhotoService(deps.pool, deps.photoStore);
   // صور خام (يصغّرها التطبيق قبل الرفع؛ الحد 1.5MB)
+  // ملفات صوتية خام يرفعها المضيف/المشرف (الحد 20MB)
+  for (const t of ['audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'application/octet-stream']) {
+    app.addContentTypeParser(t, { parseAs: 'buffer', bodyLimit: 21_000_000 }, (_req, body, done) => done(null, body));
+  }
   for (const t of ['image/jpeg', 'image/png', 'image/webp']) {
     app.addContentTypeParser(t, { parseAs: 'buffer', bodyLimit: 1_550_000 }, (_req, body, done) => done(null, body));
   }
@@ -268,7 +285,7 @@ export function buildApp(deps?: AppDeps) {
     api.get('/banners', async () => ({ banners: await social.activeBanners() }));
 
     api.get<{ Params: { id: string } }>('/rooms/:id', async (req) =>
-      rooms.getRoomState(req.uid, uuidParam(req.params.id)));
+      withMusicUrl(await rooms.getRoomState(req.uid, uuidParam(req.params.id))));
 
     api.post<{ Params: { id: string } }>('/rooms/:id/join', async (req) => {
       const b = (req.body ?? {}) as { password?: unknown };
@@ -312,12 +329,26 @@ export function buildApp(deps?: AppDeps) {
     api.post<{ Params: { id: string } }>('/rooms/:id/music', async (req, reply) => {
       const b = (req.body ?? {}) as { action?: unknown; trackId?: unknown };
       if (typeof b.action !== 'string') throw badRequest('invalid_action');
-      await rooms.music(req.uid, uuidParam(req.params.id), b.action, typeof b.trackId === 'string' ? b.trackId : null);
+      const rt = (b as { roomTrackId?: unknown }).roomTrackId;
+      await rooms.music(req.uid, uuidParam(req.params.id), b.action, typeof b.trackId === 'string' ? b.trackId : null, typeof rt === 'string' ? rt : null);
       return reply.status(204).send();
     });
 
-    api.post<{ Params: { id: string } }>('/rooms/:id/close', async (req) =>
-      rooms.closeRoom(req.uid, uuidParam(req.params.id)));
+    api.post<{ Params: { id: string } }>('/rooms/:id/close', async (req) => {
+      const roomId = uuidParam(req.params.id);
+      const r = await rooms.closeRoom(req.uid, roomId);
+      tracks.cleanupRoom(roomId).catch(() => {});
+      return r;
+    });
+
+    // مقاطع الموسيقى التي يرفعها المضيف/المشرف من جهازه
+    api.get<{ Params: { id: string } }>('/rooms/:id/tracks', async (req) => ({ tracks: await tracks.list(req.uid, uuidParam(req.params.id)) }));
+    api.post<{ Params: { id: string }; Querystring: { title?: string } }>('/rooms/:id/tracks', async (req, reply) =>
+      reply.status(201).send(await tracks.upload(req.uid, uuidParam(req.params.id), String(req.query.title ?? ''), req.body)));
+    api.delete<{ Params: { id: string; trackId: string } }>('/rooms/:id/tracks/:trackId', async (req, reply) => {
+      await tracks.remove(req.uid, uuidParam(req.params.id), uuidParam(req.params.trackId));
+      return reply.status(204).send();
+    });
 
     api.post<{ Params: { id: string } }>('/rooms/:id/seat-requests', async (req, reply) =>
       reply.status(201).send(await rooms.requestSeat(req.uid, uuidParam(req.params.id))));

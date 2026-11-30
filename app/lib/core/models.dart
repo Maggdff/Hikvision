@@ -28,11 +28,14 @@ class Seat {
 }
 
 class RoomMusic {
-  final String trackId;
+  final String trackId, title;
+  final String? url;
   final bool playing;
   final int positionMs;
   RoomMusic.fromJson(Map j)
       : trackId = j['trackId'] as String,
+        title = (j['title'] ?? '') as String,
+        url = j['url'] as String?,
         playing = (j['playing'] ?? false) as bool,
         positionMs = ((j['positionMs'] ?? 0) as num).toInt();
 }

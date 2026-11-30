@@ -37,6 +37,10 @@ class ApiException implements Exception {
       case 'storage_not_configured': return 'رفع الصور غير مفعّل على الخادم بعد';
       case 'storage_failed': return 'تعذّر حفظ الصورة، حاول مجدداً';
       case 'invalid_slot': return 'خانة الصورة غير صالحة';
+      case 'invalid_audio': return 'الملف ليس صوتاً مدعوماً أو حجمه غير مناسب (حتى 20MB)';
+      case 'tracks_limit': return 'وصلت للحد الأقصى (15 مقطعاً)، احذف بعضها أولاً';
+      case 'invalid_title': return 'عنوان المقطع مطلوب';
+      case 'track_not_found': return 'المقطع غير موجود';
       case 'network': return 'تعذّر الاتصال بالخادم، تحقق من الإنترنت';
       case 'not_configured': return 'الخادم غير معدّ في هذا الإصدار';
       default: return 'حدث خطأ ($code)';
@@ -95,13 +99,13 @@ class Api {
   }
 
   /// رفع بايتات خام (صورة JPEG). المهلة أطول لأن الرفع يمر عبر الخادم إلى التخزين.
-  Future<dynamic> postBytes(String path, List<int> bytes, {String contentType = 'image/jpeg'}) async {
+  Future<dynamic> postBytes(String path, List<int> bytes, {String contentType = 'image/jpeg', Duration timeout = const Duration(seconds: 60)}) async {
     try {
       final req = await _client.openUrl('POST', _uri(path)).timeout(const Duration(seconds: 20));
       (await _headers()).forEach(req.headers.set);
       req.headers.set('Content-Type', contentType);
       req.add(bytes);
-      final res = await req.close().timeout(const Duration(seconds: 60));
+      final res = await req.close().timeout(timeout);
       final text = await res.transform(utf8.decoder).join();
       if (res.statusCode >= 200 && res.statusCode < 300) return text.isEmpty ? null : jsonDecode(text);
       var code = 'http_${res.statusCode}';

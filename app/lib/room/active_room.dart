@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/api.dart';
-import '../core/catalog.dart';
 import '../core/models.dart';
 import 'music.dart';
 import 'voice.dart';
@@ -51,9 +50,7 @@ class ActiveRoom extends ChangeNotifier {
     if (id == null) return;
     try {
       final s = RoomState.fromJson(await Api.i.get('/rooms/$id') as Map);
-      final t = s.music?.trackId;
-      if (t != null && Catalog.trackUrl(t) == null) await Catalog.load();
-      await music?.apply(s.music, t == null ? null : Catalog.trackUrl(t), s.receivedAt);
+      await music?.apply(s.music, s.receivedAt);
     } on ApiException catch (e) {
       if (e.status == 404 || e.status == 403) await leave();
     }

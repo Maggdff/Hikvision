@@ -245,17 +245,27 @@ export class RoomService {
   /** حالة الموسيقى المتزامنة: الموضع محسوب على ساعة الخادم، ويضبط كل جهاز نفسه عليها. */
   async getMusic(roomId: string) {
     const r = await this.pool.query(
-      `SELECT m.track_id, m.paused_ms,
+      `SELECT m.track_id, m.room_track_id, m.paused_ms,
               (EXTRACT(EPOCH FROM (now() - m.started_at)) * 1000)::bigint AS pos_ms,
-              (EXTRACT(EPOCH FROM now()) * 1000)::bigint AS server_ms
-         FROM room_music m JOIN music_tracks t ON t.id = m.track_id WHERE m.room_id = $1 AND t.active`,
+              (EXTRACT(EPOCH FROM now()) * 1000)::bigint AS server_ms,
+              COALESCE(t.title, rt.title) AS title, t.path AS cat_path,
+              (EXTRACT(EPOCH FROM t.updated_at) * 1000)::bigint AS cat_updated_ms, rt.path AS room_path
+         FROM room_music m
+         LEFT JOIN music_tracks t ON t.id = m.track_id AND t.active
+         LEFT JOIN room_tracks rt ON rt.id = m.room_track_id
+        WHERE m.room_id = $1 AND (t.id IS NOT NULL OR rt.id IS NOT NULL)`,
       [roomId],
     );
     const x = r.rows[0];
     if (!x) return null;
     const playing = x.paused_ms === null;
     return {
-      trackId: x.track_id as string,
+      trackId: (x.track_id ?? x.room_track_id) as string,
+      source: (x.room_track_id ? 'room' : 'catalog') as 'room' | 'catalog',
+      title: x.title as string,
+      catPath: (x.cat_path as string | null) ?? null,
+      catUpdatedMs: x.cat_updated_ms === null ? null : Number(x.cat_updated_ms),
+      roomPath: (x.room_path as string | null) ?? null,
       playing,
       positionMs: playing ? Number(x.pos_ms) : (x.paused_ms as number),
       serverTimeMs: Number(x.server_ms),
@@ -276,18 +286,23 @@ export class RoomService {
   }
 
   /** تحكم الموسيقى للمضيف والمشرفين: play(trackId) | pause | resume | stop. */
-  async music(actor: string, roomId: string, action: string, trackId: string | null) {
+  async music(actor: string, roomId: string, action: string, trackId: string | null, roomTrackId: string | null = null) {
     await this.tx(async (c) => {
       await this.openRoom(c, roomId, true);
       await this.requireStaff(c, roomId, actor);
       if (action === 'play') {
-        if (!trackId) throw badRequest('invalid_track');
-        const t = await c.query('SELECT 1 FROM music_tracks WHERE id = $1 AND active', [trackId]);
-        if (!t.rowCount) throw notFound('track_not_found');
+        if ((trackId === null) === (roomTrackId === null)) throw badRequest('invalid_track');
+        if (trackId !== null) {
+          const t = await c.query('SELECT 1 FROM music_tracks WHERE id = $1 AND active', [trackId]);
+          if (!t.rowCount) throw notFound('track_not_found');
+        } else {
+          const t = await c.query('SELECT 1 FROM room_tracks WHERE id = $1 AND room_id = $2', [roomTrackId, roomId]);
+          if (!t.rowCount) throw notFound('track_not_found');
+        }
         await c.query(
-          `INSERT INTO room_music(room_id, track_id, started_at, paused_ms, updated_by) VALUES ($1,$2,now(),NULL,$3)
-           ON CONFLICT (room_id) DO UPDATE SET track_id = $2, started_at = now(), paused_ms = NULL, updated_by = $3, updated_at = now()`,
-          [roomId, trackId, actor]);
+          `INSERT INTO room_music(room_id, track_id, room_track_id, started_at, paused_ms, updated_by) VALUES ($1,$2,$3,now(),NULL,$4)
+           ON CONFLICT (room_id) DO UPDATE SET track_id = $2, room_track_id = $3, started_at = now(), paused_ms = NULL, updated_by = $4, updated_at = now()`,
+          [roomId, trackId, roomTrackId, actor]);
       } else if (action === 'pause') {
         const r = await c.query(
           `UPDATE room_music SET paused_ms = (EXTRACT(EPOCH FROM (now() - started_at)) * 1000)::int, started_at = NULL,
