@@ -19,17 +19,21 @@ service cloud.firestore {
         && request.resource.data.bio is string
         && request.resource.data.bio.size() <= 160
         && request.resource.data.createdAt == request.time;
-      // تعديل الملف: للمالك فقط وللحقول الثلاثة فقط (username وcreatedAt ثابتان).
+      // تعديل الملف: للمالك فقط وللحقول الأربعة فقط (username وcreatedAt ثابتان).
       // قائمة الدول يجب أن تطابق backend/src/rooms/countries.ts.
       allow update: if isOwner(uid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'bio', 'country'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'bio', 'country', 'photoUrl'])
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() >= 1
         && request.resource.data.displayName.size() <= 30
         && request.resource.data.bio is string
         && request.resource.data.bio.size() <= 160
         && (!('country' in request.resource.data)
-            || request.resource.data.country in ['AE','BH','DJ','DZ','EG','IQ','JO','KM','KW','LB','LY','MA','MR','OM','PS','QA','SA','SD','SY','SO','TN','YE']);
+            || request.resource.data.country in ['AE','BH','DJ','DZ','EG','IQ','JO','KM','KW','LB','LY','MA','MR','OM','PS','QA','SA','SD','SY','SO','TN','YE'])
+        // الصورة الرمزية: رابط داخل مجلد المستخدم نفسه في Supabase فقط (أو فارغ للحذف)
+        && (!('photoUrl' in request.resource.data)
+            || request.resource.data.photoUrl == ''
+            || request.resource.data.photoUrl.matches('^https://mfyrvdouhpffepssohkp\\.supabase\\.co/storage/v1/object/public/avatars/' + uid + '/[A-Za-z0-9._-]+$'));
       allow delete: if false;
 
       // تاريخ الميلاد: للمالك فقط، يُنشأ مرة واحدة ولا يُعدَّل.

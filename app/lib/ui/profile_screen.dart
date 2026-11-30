@@ -6,6 +6,7 @@ import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/icons.dart';
 import '../core/models.dart';
+import '../core/profiles.dart';
 import 'admin_catalog_screen.dart';
 import 'edit_profile_screen.dart';
 import 'store_screen.dart';
@@ -41,6 +42,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final m = d.data();
       name = (m?['displayName'] ?? '') as String;
       username = (m?['username'] ?? '') as String;
+      Profiles.invalidate(uid);
+      await Profiles.get(uid);
       final w = await Api.i.get('/wallet') as Map;
       final lv = await Api.i.get('/levels') as Map;
       final so = await Api.i.get('/users/$uid/social') as Map;

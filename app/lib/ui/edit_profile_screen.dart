@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
+import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/countries.dart';
 import '../core/profiles.dart';
@@ -21,11 +23,110 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   String? country;
   bool loading = true, saving = false;
   String? error;
+  final picker = ImagePicker();
+  final Map<int, String> photos = {};
+  int? busySlot;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadPhotos();
+  }
+
+  Future<void> _loadPhotos() async {
+    try {
+      final r = await Api.i.get('/users/$uid/photos') as Map;
+      if (!mounted) return;
+      setState(() {
+        photos.clear();
+        for (final p in (r['photos'] as List).cast<Map>()) {
+          photos[(p['slot'] as num).toInt()] = p['url'] as String;
+        }
+      });
+    } catch (_) {}
+  }
+
+  /// الصورة الرمزية = الخانة 0؛ رابطها يُحفظ في Firestore (القواعد تسمح برابط مجلدك فقط).
+  Future<void> _syncAvatar(String url) async {
+    await FirebaseFirestore.instance.collection('users').doc(uid).update({'photoUrl': url});
+    Profiles.invalidate(uid);
+    await Profiles.get(uid);
+  }
+
+  Future<void> _pickPhoto(int slot) async {
+    if (busySlot != null) return;
+    final x = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1080, maxHeight: 1080, imageQuality: 80);
+    if (x == null) return;
+    setState(() => busySlot = slot);
+    try {
+      final bytes = await x.readAsBytes();
+      final isPng = bytes.length > 4 && bytes[0] == 0x89 && bytes[1] == 0x50;
+      final isWebp = bytes.length > 12 && bytes[8] == 0x57 && bytes[9] == 0x45;
+      final r = await Api.i.postBytes('/me/photos/$slot', bytes, contentType: isPng ? 'image/png' : (isWebp ? 'image/webp' : 'image/jpeg')) as Map;
+      if (slot == 0) await _syncAvatar(r['url'] as String);
+      await _loadPhotos();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } catch (_) {
+      if (mounted) toast(context, 'تعذّر رفع الصورة');
+    }
+    if (mounted) setState(() => busySlot = null);
+  }
+
+  Future<void> _removePhoto(int slot) async {
+    if (busySlot != null) return;
+    setState(() => busySlot = slot);
+    try {
+      await Api.i.delete('/me/photos/$slot');
+      if (slot == 0) await _syncAvatar('');
+      await _loadPhotos();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } catch (_) {
+      if (mounted) toast(context, 'تعذّر حذف الصورة');
+    }
+    if (mounted) setState(() => busySlot = null);
+  }
+
+  Widget _photoSlot(int slot) {
+    final url = photos[slot];
+    final busy = busySlot == slot;
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: AspectRatio(
+          aspectRatio: 1,
+          child: GestureDetector(
+            onTap: () => _pickPhoto(slot),
+            child: Stack(fit: StackFit.expand, children: [
+              Container(
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: slot == 0 && url != null ? C.amber : C.paperLine, width: slot == 0 && url != null ? 2 : 1)),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(13),
+                  child: url == null
+                      ? Center(child: Text(slot == 0 ? 'الرمزية +' : '+', style: plex(slot == 0 ? 11.5 : 20, color: C.paperMuted)))
+                      : Image.network(url, fit: BoxFit.cover, cacheWidth: 360, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                ),
+              ),
+              if (busy) Container(decoration: BoxDecoration(color: Colors.white70, borderRadius: BorderRadius.circular(14)), child: const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: C.ink)))),
+              if (url != null && !busy)
+                Positioned(
+                  top: 4, left: 4,
+                  child: GestureDetector(
+                    onTap: () => _removePhoto(slot),
+                    child: Container(
+                      width: 22, height: 22,
+                      decoration: const BoxDecoration(color: C.ink, shape: BoxShape.circle),
+                      child: const Icon(Icons.close, size: 14, color: C.cream),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -102,6 +203,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             : error != null
                 ? ErrorBox(message: error!, onRetry: () { setState(() { loading = true; error = null; }); _load(); })
                 : ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 24), children: [
+                    _label('الصور (الأولى هي صورتك الرمزية)'),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: Row(children: [for (var i = 0; i < 4; i++) _photoSlot(i)]),
+                    ),
                     _label('الاسم'),
                     _box(TextField(
                       controller: name,

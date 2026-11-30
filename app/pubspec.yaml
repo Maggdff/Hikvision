@@ -18,6 +18,7 @@ dependencies:
   firebase_auth: ^4.17.8
   cloud_firestore: ^4.15.8
   path_provider: ^2.1.2
+  image_picker: ^1.0.7
   just_audio: ^0.9.36
   livekit_client: ^2.1.0
 

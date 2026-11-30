@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../core/colors.dart';
 import '../core/catalog.dart';
+import '../core/profiles.dart';
 import 'svga.dart';
 
 TextStyle kufi(double size, {FontWeight w = FontWeight.w600, Color color = C.cream, double? height}) =>
@@ -32,6 +33,7 @@ class Avatar extends StatelessWidget {
 
   Widget _build(String? frameAsset) {
     final p = C.paletteFor(key2);
+    final photo = Profiles.peek(key2)?.photo;
     final letter = name.trim().isEmpty ? '؟' : String.fromCharCode(name.trim().runes.first);
     return SizedBox(
       width: size,
@@ -49,7 +51,16 @@ class Avatar extends StatelessWidget {
           height: size,
           alignment: Alignment.center,
           decoration: BoxDecoration(shape: BoxShape.circle, color: p[0]),
-          child: Text(letter, style: kufi(size * 0.38, color: p[1])),
+          child: photo == null
+              ? Text(letter, style: kufi(size * 0.38, color: p[1]))
+              : ClipOval(
+                  child: Image.network(
+                    photo,
+                    width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true,
+                    cacheWidth: (size * 3).round(),
+                    errorBuilder: (_, __, ___) => Text(letter, style: kufi(size * 0.38, color: p[1])),
+                  ),
+                ),
         ),
         // الإطار أكبر من الصورة بـ 1.7 مرة؛ فتحته الداخلية تطابق الصورة. يُرسم فوقها دون قص.
         if (frameAsset != null)

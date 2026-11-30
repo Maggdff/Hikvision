@@ -6,6 +6,7 @@ import { EconomyService } from './economy/service.js';
 import { CatalogService } from './catalog/service.js';
 import { SocialService } from './social/service.js';
 import { DmService } from './dm/service.js';
+import { PhotoService, type ObjectStore } from './photos/service.js';
 import { RoomService } from './rooms/service.js';
 import type { VoiceProvider } from './voice.js';
 
@@ -17,6 +18,8 @@ export interface AppDeps {
   adminUids?: string[];
   /** أساس روابط أصول الهدايا/الإطارات (Cloudflare R2/CDN)، مثل https://cdn.example.com */
   assetsBaseUrl?: string;
+  /** تخزين صور الملف (Supabase). غير مضبوط = ميزة الصور معطلة (503). */
+  photoStore?: ObjectStore;
 }
 
 declare module 'fastify' {
@@ -45,6 +48,9 @@ export function buildApp(deps?: AppDeps) {
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof HttpError) return reply.status(err.status).send({ error: err.code });
     if ((err as { validation?: unknown }).validation) return reply.status(400).send({ error: 'invalid_request' });
+    const sc = (err as { statusCode?: number }).statusCode;
+    if (sc === 413) return reply.status(413).send({ error: 'payload_too_large' });
+    if (sc && sc >= 400 && sc < 500) return reply.status(sc).send({ error: 'invalid_request' });
     req.log.error(err);
     return reply.status(500).send({ error: 'internal_error' });
   });
@@ -56,6 +62,11 @@ export function buildApp(deps?: AppDeps) {
   const economy = new EconomyService(deps.pool);
   const social = new SocialService(deps.pool);
   const dm = new DmService(deps.pool);
+  const photos = new PhotoService(deps.pool, deps.photoStore);
+  // صور خام (يصغّرها التطبيق قبل الرفع؛ الحد 1.5MB)
+  for (const t of ['image/jpeg', 'image/png', 'image/webp']) {
+    app.addContentTypeParser(t, { parseAs: 'buffer', bodyLimit: 1_550_000 }, (_req, body, done) => done(null, body));
+  }
   const catalog = new CatalogService(deps.pool, deps.assetsBaseUrl ?? '');
   const admins = new Set(deps.adminUids ?? []);
 
@@ -190,6 +201,15 @@ export function buildApp(deps?: AppDeps) {
       const kind = req.query.kind === 'wealth' ? 'wealth' : req.query.kind === 'charm' ? 'charm' : null;
       if (!kind) throw badRequest('invalid_kind');
       return { entries: await economy.leaderboard(kind) };
+    });
+
+    // صور الملف الشخصي (حتى 4؛ الخانة 0 = الصورة الرمزية)
+    api.get<{ Params: { uid: string } }>('/users/:uid/photos', async (req) => ({ photos: await photos.list(uidParam(req.params.uid)) }));
+    api.post<{ Params: { slot: string } }>('/me/photos/:slot', async (req, reply) =>
+      reply.status(201).send(await photos.set(req.uid, Number(req.params.slot), req.body)));
+    api.delete<{ Params: { slot: string } }>('/me/photos/:slot', async (req, reply) => {
+      await photos.remove(req.uid, Number(req.params.slot));
+      return reply.status(204).send();
     });
 
     // الرسائل الخاصة

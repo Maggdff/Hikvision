@@ -6,6 +6,7 @@ import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/countries.dart';
 import '../core/models.dart';
+import '../core/profiles.dart';
 import 'chat_screen.dart';
 import 'widgets.dart';
 
@@ -24,6 +25,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   int followers = 0, following = 0;
   bool iFollow = false, loading = true, busy = false;
   LevelInfo? wealth, charm;
+  List<String> photos = [];
   String? error;
 
   @override
@@ -44,6 +46,12 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       country = m['country'] as String?;
       final lv = await Api.i.get('/users/${widget.uid}/levels') as Map;
       final so = await Api.i.get('/users/${widget.uid}/social') as Map;
+      try {
+        final ph = await Api.i.get('/users/${widget.uid}/photos') as Map;
+        photos = (ph['photos'] as List).map((e) => (e as Map)['url'] as String).toList();
+      } catch (_) {}
+      Profiles.invalidate(widget.uid);
+      await Profiles.get(widget.uid);
       if (!mounted) return;
       setState(() {
         wealth = LevelInfo.fromJson(lv['wealth'] as Map);
@@ -165,6 +173,21 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                     if (bio.isNotEmpty) ...[
                       const SizedBox(height: 14),
                       Text(bio, style: plex(13.5, color: C.ink, height: 1.6)),
+                    ],
+                    if (photos.length > 1) ...[
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: 92,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: photos.length,
+                          separatorBuilder: (_, __) => const SizedBox(width: 8),
+                          itemBuilder: (_, i) => ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: Image.network(photos[i], width: 92, height: 92, fit: BoxFit.cover, cacheWidth: 300, errorBuilder: (_, __, ___) => const SizedBox(width: 92, height: 92)),
+                          ),
+                        ),
+                      ),
                     ],
                     const SizedBox(height: 24),
                     Row(children: [_stat('$followers', 'المعجبون'), _stat('$following', 'تمت المتابعة')]),

@@ -2,6 +2,7 @@ import pg from 'pg';
 import { buildApp } from './app.js';
 import { FirebaseTokenVerifier } from './auth.js';
 import { migrate } from './db/migrate.js';
+import { SupabaseStore } from './photos/service.js';
 import { LiveKitProvider } from './voice.js';
 
 function required(name: string): string {
@@ -25,6 +26,9 @@ const app = buildApp({
   verifier: new FirebaseTokenVerifier(required('FIREBASE_PROJECT_ID')),
   voice: new LiveKitProvider(required('LIVEKIT_URL'), required('LIVEKIT_API_KEY'), required('LIVEKIT_API_SECRET')),
   assetsBaseUrl: process.env.ASSETS_BASE_URL ?? '',
+  photoStore: process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
+    ? new SupabaseStore(process.env.SUPABASE_URL.replace(/\/+$/, ''), process.env.SUPABASE_SERVICE_KEY, process.env.SUPABASE_BUCKET ?? 'avatars')
+    : undefined,
   adminUids: (process.env.ADMIN_UIDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
 });
 
