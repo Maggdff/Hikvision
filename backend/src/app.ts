@@ -5,6 +5,7 @@ import { HttpError, badRequest } from './errors.js';
 import { EconomyService } from './economy/service.js';
 import { CatalogService } from './catalog/service.js';
 import { SocialService } from './social/service.js';
+import { DmService } from './dm/service.js';
 import { RoomService } from './rooms/service.js';
 import type { VoiceProvider } from './voice.js';
 
@@ -54,6 +55,7 @@ export function buildApp(deps?: AppDeps) {
 
   const economy = new EconomyService(deps.pool);
   const social = new SocialService(deps.pool);
+  const dm = new DmService(deps.pool);
   const catalog = new CatalogService(deps.pool, deps.assetsBaseUrl ?? '');
   const admins = new Set(deps.adminUids ?? []);
 
@@ -104,6 +106,20 @@ export function buildApp(deps?: AppDeps) {
       const body = (req.body ?? {}) as Record<string, unknown>;
       await catalog.upsertGift(req.params.id, body);
       purgeCdn(deps.assetsBaseUrl ?? '', [body.iconPath, body.effectPath]);
+      return reply.status(204).send();
+    });
+    api.put<{ Params: { id: string } }>('/admin/themes/:id', async (req, reply) => {
+      adminOnly(req.uid);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      await catalog.upsertTheme(req.params.id, body);
+      purgeCdn(deps.assetsBaseUrl ?? '', [body.imagePath]);
+      return reply.status(204).send();
+    });
+    api.put<{ Params: { id: string } }>('/admin/tracks/:id', async (req, reply) => {
+      adminOnly(req.uid);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      await catalog.upsertTrack(req.params.id, body);
+      purgeCdn(deps.assetsBaseUrl ?? '', [body.path]);
       return reply.status(204).send();
     });
     api.put<{ Params: { id: string } }>('/admin/frames/:id', async (req, reply) => {
@@ -170,6 +186,37 @@ export function buildApp(deps?: AppDeps) {
     });
     api.get('/me', async (req) => ({ uid: req.uid, isAdmin: admins.has(req.uid), frame: await economy.frameOf(req.uid) }));
 
+    api.get<{ Querystring: { kind?: string } }>('/leaderboard', async (req) => {
+      const kind = req.query.kind === 'wealth' ? 'wealth' : req.query.kind === 'charm' ? 'charm' : null;
+      if (!kind) throw badRequest('invalid_kind');
+      return { entries: await economy.leaderboard(kind) };
+    });
+
+    // الرسائل الخاصة
+    api.get('/dm', async (req) => ({ threads: await dm.threads(req.uid) }));
+    api.get('/dm/unread', async (req) => ({ unread: await dm.unreadTotal(req.uid) }));
+    api.get<{ Params: { uid: string }; Querystring: { after?: string } }>('/dm/:uid', async (req) => {
+      let after: number | null = null;
+      if (req.query.after !== undefined) {
+        after = Number(req.query.after);
+        if (!Number.isInteger(after) || after < 0) throw badRequest('invalid_after');
+      }
+      return { messages: await dm.list(req.uid, uidParam(req.params.uid), after) };
+    });
+    api.post<{ Params: { uid: string } }>('/dm/:uid', async (req, reply) => {
+      const b = (req.body ?? {}) as { body?: unknown };
+      if (typeof b.body !== 'string') throw badRequest('invalid_body');
+      return reply.status(201).send(await dm.send(req.uid, uidParam(req.params.uid), b.body));
+    });
+    api.put<{ Params: { uid: string } }>('/dm-blocks/:uid', async (req, reply) => {
+      await dm.block(req.uid, uidParam(req.params.uid));
+      return reply.status(204).send();
+    });
+    api.delete<{ Params: { uid: string } }>('/dm-blocks/:uid', async (req, reply) => {
+      await dm.unblock(req.uid, uidParam(req.params.uid));
+      return reply.status(204).send();
+    });
+
     api.get('/banners', async () => ({ banners: await social.activeBanners() }));
 
     api.get<{ Params: { id: string } }>('/rooms/:id', async (req) =>
@@ -195,6 +242,30 @@ export function buildApp(deps?: AppDeps) {
         after = Number(raw);
       }
       return { messages: await rooms.listMessages(req.uid, uuidParam(req.params.id), after) };
+    });
+
+    api.delete<{ Params: { id: string } }>('/rooms/:id/messages', async (req) =>
+      rooms.clearChat(req.uid, uuidParam(req.params.id)));
+
+    api.put<{ Params: { id: string } }>('/rooms/:id/password', async (req, reply) => {
+      const p = ((req.body ?? {}) as { password?: unknown }).password;
+      if (p !== null && typeof p !== 'string') throw badRequest('invalid_password');
+      await rooms.setPassword(req.uid, uuidParam(req.params.id), p as string | null);
+      return reply.status(204).send();
+    });
+
+    api.put<{ Params: { id: string } }>('/rooms/:id/theme', async (req, reply) => {
+      const t = ((req.body ?? {}) as { themeId?: unknown }).themeId;
+      if (t !== null && typeof t !== 'string') throw badRequest('invalid_theme');
+      await rooms.setTheme(req.uid, uuidParam(req.params.id), t as string | null);
+      return reply.status(204).send();
+    });
+
+    api.post<{ Params: { id: string } }>('/rooms/:id/music', async (req, reply) => {
+      const b = (req.body ?? {}) as { action?: unknown; trackId?: unknown };
+      if (typeof b.action !== 'string') throw badRequest('invalid_action');
+      await rooms.music(req.uid, uuidParam(req.params.id), b.action, typeof b.trackId === 'string' ? b.trackId : null);
+      return reply.status(204).send();
     });
 
     api.post<{ Params: { id: string } }>('/rooms/:id/close', async (req) =>

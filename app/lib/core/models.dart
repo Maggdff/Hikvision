@@ -27,9 +27,21 @@ class Seat {
         frame = j['frame'] as String?;
 }
 
+class RoomMusic {
+  final String trackId;
+  final bool playing;
+  final int positionMs;
+  RoomMusic.fromJson(Map j)
+      : trackId = j['trackId'] as String,
+        playing = (j['playing'] ?? false) as bool,
+        positionMs = ((j['positionMs'] ?? 0) as num).toInt();
+}
+
 class RoomState {
   final String id, title, ownerUid, myRole;
-  final String? topic, ownerFrame;
+  final String? topic, ownerFrame, themeId;
+  final RoomMusic? music;
+  final DateTime receivedAt = DateTime.now();
   final int maxSeats, giftTotal;
   final int? mySeat;
   final List<Seat> seats;
@@ -44,6 +56,8 @@ class RoomState {
         mySeat = j['mySeat'] as int?,
         seats = ((j['seats'] ?? []) as List).map((e) => Seat.fromJson(e as Map)).toList(),
         ownerFrame = j['ownerFrame'] as String?,
+        themeId = j['themeId'] as String?,
+        music = j['music'] == null ? null : RoomMusic.fromJson(j['music'] as Map),
         giftTotal = ((j['giftTotal'] ?? 0) as num).toInt(),
         createdAt = DateTime.tryParse((j['createdAt'] ?? '') as String);
   Seat? seatAt(int i) {

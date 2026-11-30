@@ -106,6 +106,20 @@ export class EconomyService {
     return { wealth: await info('wealth'), charm: await info('charm') };
   }
 
+  /** لوحة الصدارة من سجل الهدايا الفعلي: الثروة = ما أرسله، الجاذبية = ما استلمه. */
+  async leaderboard(kind: 'wealth' | 'charm', limit = 20): Promise<{ uid: string; points: number; level: number }[]> {
+    const col = kind === 'wealth' ? 'sender_uid' : 'recipient_uid';
+    const r = await this.pool.query(
+      `SELECT t.uid, t.points,
+              COALESCE((SELECT MAX(level) FROM level_thresholds WHERE kind = $1 AND min_points <= t.points), 1) AS level
+         FROM (SELECT ${col} AS uid, SUM(price_coins)::bigint AS points FROM room_gifts GROUP BY ${col}
+               ORDER BY SUM(price_coins) DESC, ${col} LIMIT $2) t
+        ORDER BY t.points DESC, t.uid`,
+      [kind, limit],
+    );
+    return r.rows.map((x) => ({ uid: x.uid as string, points: Number(x.points), level: Number(x.level) }));
+  }
+
   async listGifts(): Promise<Gift[]> {
     const r = await this.pool.query(
       `SELECT id, name_ar, name_en, price_coins, tier FROM gifts WHERE active ORDER BY sort_order, price_coins`,

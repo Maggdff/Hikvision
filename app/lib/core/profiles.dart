@@ -26,4 +26,5 @@ class Profiles {
   }
 
   static UserLite? peek(String uid) => _cache[uid];
+  static void invalidate(String uid) => _cache.remove(uid);
 }

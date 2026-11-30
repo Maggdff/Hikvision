@@ -266,4 +266,17 @@ d('economy: wallet, gifts, ledger (Postgres)', () => {
     expect((await call(null, 'GET', '/levels')).statusCode).toBe(401);
     expect((await call(fan, 'GET', '/users/bad%20uid/levels')).statusCode).toBe(400);
   });
+
+  it('leaderboard ranks senders (wealth) and recipients (charm) from real gifts', async () => {
+    const id = await room();
+    await grant(fan, 5000);
+    expect((await send(fan, id, 'rose')).statusCode).toBe(200);
+    const w = (await call(fan, 'GET', '/leaderboard?kind=wealth')).json().entries;
+    const c = (await call(fan, 'GET', '/leaderboard?kind=charm')).json().entries;
+    expect(w[0].uid).toBe(fan);
+    expect(c[0].uid).toBe('uid-owner');
+    expect(w[0].points).toBe(c[0].points);
+    expect(w[0].level).toBeGreaterThanOrEqual(1);
+    expect((await call(fan, 'GET', '/leaderboard?kind=x')).statusCode).toBe(400);
+  });
 });

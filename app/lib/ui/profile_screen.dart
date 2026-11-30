@@ -7,6 +7,7 @@ import '../core/colors.dart';
 import '../core/icons.dart';
 import '../core/models.dart';
 import 'admin_catalog_screen.dart';
+import 'edit_profile_screen.dart';
 import 'store_screen.dart';
 import 'widgets.dart';
 
@@ -199,6 +200,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const SizedBox(height: 8),
                       _row(Ic.crown, 'مستوى الجاذبية', trailing: _lvl(charm?.level ?? 1)),
                       const SizedBox(height: 8),
+                      _row(Ic.user, 'تعديل البيانات', onTap: () async {
+                        final ok = await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditProfileScreen()));
+                        if (ok == true) _load();
+                      }),
+                      const SizedBox(height: 8),
                       _row(Ic.crown, 'متجر الإطارات', onTap: () async {
                         await Navigator.push(context, MaterialPageRoute(builder: (_) => const StoreScreen()));
                         _load();
@@ -207,7 +213,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         const SizedBox(height: 8),
                         _row(Ic.gift, 'عملات تجريبية (50,000)', onTap: _testCoins),
                         const SizedBox(height: 8),
-                        _row(Ic.settings, 'إدارة الهدايا والإطارات', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminCatalogScreen()))),
+                        _row(Ic.settings, 'إدارة المحتوى (هدايا، إطارات، سمات، موسيقى)', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminCatalogScreen()))),
                       ],
                       const SizedBox(height: 8),
                       _row(Ic.power, 'تسجيل الخروج', onTap: _signOut),

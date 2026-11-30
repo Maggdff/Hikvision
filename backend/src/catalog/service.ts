@@ -55,7 +55,13 @@ export class CatalogService {
     const f = await this.pool.query(
       `SELECT id, name_ar, name_en, price_coins, asset_path, updated_at
          FROM frames WHERE active ORDER BY sort_order, price_coins`);
+    const th = await this.pool.query(
+      `SELECT id, name_ar, name_en, image_path, updated_at FROM room_themes WHERE active ORDER BY sort_order, id`);
+    const tr = await this.pool.query(
+      `SELECT id, title, artist, path, updated_at FROM music_tracks WHERE active ORDER BY sort_order, id`);
     return {
+      themes: th.rows.map((x) => ({ id: x.id, nameAr: x.name_ar, nameEn: x.name_en, imageUrl: this.url(x.image_path, x.updated_at) })),
+      tracks: tr.rows.map((x) => ({ id: x.id, title: x.title, artist: x.artist, url: this.url(x.path, x.updated_at) })),
       gifts: g.rows.map((x) => ({
         id: x.id, nameAr: x.name_ar, nameEn: x.name_en, priceCoins: x.price_coins, tier: x.tier,
         iconUrl: this.url(x.icon_path, x.updated_at), effectUrl: this.url(x.effect_path, x.updated_at),
@@ -67,12 +73,18 @@ export class CatalogService {
     };
   }
 
-  async adminCatalog(): Promise<{ gifts: GiftRow[]; frames: FrameRow[]; assetsBaseUrl: string }> {
+  async adminCatalog() {
     const g = await this.pool.query(
       `SELECT id, name_ar, name_en, price_coins, tier, active, sort_order, icon_path, effect_path FROM gifts ORDER BY sort_order, price_coins`);
     const f = await this.pool.query(
       `SELECT id, name_ar, name_en, price_coins, active, sort_order, asset_path FROM frames ORDER BY sort_order, price_coins`);
+    const th = await this.pool.query(
+      `SELECT id, name_ar, name_en, image_path, active, sort_order FROM room_themes ORDER BY sort_order, id`);
+    const tr = await this.pool.query(
+      `SELECT id, title, artist, path, active, sort_order FROM music_tracks ORDER BY sort_order, id`);
     return {
+      themes: th.rows.map((x) => ({ id: x.id as string, nameAr: x.name_ar as string, nameEn: x.name_en as string, imagePath: x.image_path as string | null, active: x.active as boolean, sortOrder: x.sort_order as number })),
+      tracks: tr.rows.map((x) => ({ id: x.id as string, title: x.title as string, artist: x.artist as string | null, path: x.path as string, active: x.active as boolean, sortOrder: x.sort_order as number })),
       assetsBaseUrl: this.baseUrl,
       gifts: g.rows.map((x) => ({
         id: x.id, nameAr: x.name_ar, nameEn: x.name_en, priceCoins: x.price_coins, tier: x.tier,
@@ -141,5 +153,46 @@ export class CatalogService {
       [id, v.nameAr ?? null, v.nameEn ?? null, v.priceCoins ?? null, v.active ?? null, v.sortOrder ?? null,
         v.assetPath !== undefined, v.assetPath ?? null]);
     if (!r.rowCount) throw notFound('frame_not_found');
+  }
+
+  async upsertTheme(id: string, b: Record<string, unknown>): Promise<void> {
+    if (!ID_RE.test(id)) throw badRequest('invalid_id');
+    const nameAr = cleanText(b.nameAr, 'name_ar'), nameEn = cleanText(b.nameEn, 'name_en');
+    const sortOrder = cleanInt(b.sortOrder, 'sort', -1000, 1000), imagePath = cleanPath(b.imagePath);
+    const active = b.active === undefined ? undefined : typeof b.active === 'boolean' ? b.active : (() => { throw badRequest('invalid_active'); })();
+    const exists = (await this.pool.query('SELECT 1 FROM room_themes WHERE id = $1', [id])).rowCount;
+    if (!exists) {
+      if (!nameAr || !nameEn) throw badRequest('missing_fields');
+      await this.pool.query(
+        `INSERT INTO room_themes(id, name_ar, name_en, image_path, active, sort_order) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [id, nameAr, nameEn, imagePath ?? null, active ?? true, sortOrder ?? 0]);
+      return;
+    }
+    await this.pool.query(
+      `UPDATE room_themes SET name_ar = COALESCE($2, name_ar), name_en = COALESCE($3, name_en),
+         active = COALESCE($4, active), sort_order = COALESCE($5, sort_order),
+         image_path = CASE WHEN $6::boolean THEN $7 ELSE image_path END, updated_at = now() WHERE id = $1`,
+      [id, nameAr ?? null, nameEn ?? null, active ?? null, sortOrder ?? null, imagePath !== undefined, imagePath ?? null]);
+  }
+
+  async upsertTrack(id: string, b: Record<string, unknown>): Promise<void> {
+    if (!ID_RE.test(id)) throw badRequest('invalid_id');
+    const title = cleanText(b.title, 'title');
+    const artist = b.artist === undefined ? undefined : b.artist === null || b.artist === '' ? null : cleanText(b.artist, 'artist');
+    const sortOrder = cleanInt(b.sortOrder, 'sort', -1000, 1000), path = cleanPath(b.path);
+    const active = b.active === undefined ? undefined : typeof b.active === 'boolean' ? b.active : (() => { throw badRequest('invalid_active'); })();
+    const exists = (await this.pool.query('SELECT 1 FROM music_tracks WHERE id = $1', [id])).rowCount;
+    if (!exists) {
+      if (!title || !path) throw badRequest('missing_fields');
+      await this.pool.query(
+        `INSERT INTO music_tracks(id, title, artist, path, active, sort_order) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [id, title, artist ?? null, path, active ?? true, sortOrder ?? 0]);
+      return;
+    }
+    if (path === null) throw badRequest('invalid_path');
+    await this.pool.query(
+      `UPDATE music_tracks SET title = COALESCE($2, title), active = COALESCE($3, active), sort_order = COALESCE($4, sort_order),
+         path = COALESCE($5, path), artist = CASE WHEN $6::boolean THEN $7 ELSE artist END, updated_at = now() WHERE id = $1`,
+      [id, title ?? null, active ?? null, sortOrder ?? null, path ?? null, artist !== undefined, artist ?? null]);
   }
 }

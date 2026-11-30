@@ -97,6 +97,32 @@ d('rooms API (Postgres)', () => {
     expect((await call('uid-a', 'GET', '/rooms')).json().rooms).toHaveLength(0);
   });
 
+  describe('owner tools', () => {
+    it('clears chat (staff only) and locks/unlocks the room (owner only)', async () => {
+      const id = (await call('uid-o', 'POST', '/rooms', { title: 'غرفة المالك' })).json().id as string;
+      await call('uid-o', 'POST', `/rooms/${id}/join`);
+      await call('uid-m', 'POST', `/rooms/${id}/join`);
+      expect((await call('uid-m', 'POST', `/rooms/${id}/messages`, { body: 'مرحبا' })).statusCode).toBe(201);
+      // عضو عادي لا يمسح الدردشة
+      const denied = await call('uid-m', 'DELETE', `/rooms/${id}/messages`);
+      expect(denied.statusCode).toBe(403);
+      expect(denied.json().error).toBe('staff_only');
+      expect((await call('uid-o', 'DELETE', `/rooms/${id}/messages`)).statusCode).toBe(200);
+      expect((await call('uid-o', 'GET', `/rooms/${id}/messages`)).json().messages).toHaveLength(0);
+
+      // القفل: المالك فقط، وكلمة صحيحة من 6 أرقام
+      expect((await call('uid-m', 'PUT', `/rooms/${id}/password`, { password: '123456' })).statusCode).toBe(403);
+      expect((await call('uid-o', 'PUT', `/rooms/${id}/password`, { password: '12' })).statusCode).toBe(400);
+      expect((await call('uid-o', 'PUT', `/rooms/${id}/password`, { password: '123456' })).statusCode).toBe(204);
+      // من دخل قبل القفل يحتاج الكلمة الآن
+      expect((await call('uid-m', 'POST', `/rooms/${id}/join`)).statusCode).toBe(403);
+      expect((await call('uid-m', 'POST', `/rooms/${id}/join`, { password: '123456' })).statusCode).toBe(200);
+      // الفتح
+      expect((await call('uid-o', 'PUT', `/rooms/${id}/password`, { password: null })).statusCode).toBe(204);
+      expect((await call('uid-z', 'POST', `/rooms/${id}/join`)).statusCode).toBe(200);
+    });
+  });
+
   describe('private rooms', () => {
     async function makePrivate(owner = 'uid-owner', password = '123456') {
       const res = await call(owner, 'POST', '/rooms', { title: 'غرفة خاصة', password });

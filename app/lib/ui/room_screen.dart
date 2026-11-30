@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -9,8 +10,12 @@ import '../core/colors.dart';
 import '../core/icons.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
+import '../room/active_room.dart';
+import '../room/music.dart';
 import '../room/voice.dart';
+import '../core/assets.dart';
 import 'gift_sheet.dart';
+import 'user_sheet.dart';
 import 'widgets.dart';
 
 class RoomScreen extends StatefulWidget {
@@ -23,7 +28,9 @@ class RoomScreen extends StatefulWidget {
 }
 
 class _RoomScreenState extends State<RoomScreen> {
-  final voice = VoiceSession();
+  late VoiceSession voice;
+  late RoomMusicPlayer music;
+  bool resumed = false, keep = false;
   final me = FirebaseAuth.instance.currentUser!.uid;
   RoomState? state;
   String? error;
@@ -39,8 +46,22 @@ class _RoomScreenState extends State<RoomScreen> {
   @override
   void initState() {
     super.initState();
-    voice.addListener(() => mounted ? setState(() {}) : null);
+    final held = ActiveRoom.i.take(widget.roomId);
+    if (held != null) {
+      voice = held.voice;
+      music = held.music;
+      resumed = true;
+    } else {
+      if (ActiveRoom.i.active) ActiveRoom.i.leave();
+      voice = VoiceSession();
+      music = RoomMusicPlayer();
+    }
+    voice.addListener(_onVoice);
     _join();
+  }
+
+  void _onVoice() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -48,8 +69,15 @@ class _RoomScreenState extends State<RoomScreen> {
     stateTimer?.cancel();
     msgTimer?.cancel();
     clock?.cancel();
-    voice.disconnect();
-    voice.dispose();
+    voice.removeListener(_onVoice);
+    if (keep && state != null) {
+      // «احتفظ»: تنتقل الجلسة إلى الغرفة المصغّرة ولا يُقطع الصوت ولا الموسيقى
+      ActiveRoom.i.adopt(id: widget.roomId, roomTitle: widget.title, pass: widget.password, v: voice, m: music);
+    } else {
+      music.dispose();
+      voice.disconnect();
+      voice.dispose();
+    }
     input.dispose();
     scroll.dispose();
     super.dispose();
@@ -64,7 +92,7 @@ class _RoomScreenState extends State<RoomScreen> {
       await _refreshState();
       if (!mounted) return;
       setState(() => joining = false);
-      voice.connect(j.url, j.token, canPublish: j.role != 'listener');
+      if (!resumed) voice.connect(j.url, j.token, canPublish: j.role != 'listener');
       stateTimer = Timer.periodic(const Duration(seconds: 4), (_) => _refreshState());
       msgTimer = Timer.periodic(const Duration(seconds: 2), (_) => _pollMessages());
       clock = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
@@ -84,6 +112,9 @@ class _RoomScreenState extends State<RoomScreen> {
       }
       Profiles.get(s.ownerUid).then((_) => mounted ? setState(() {}) : null);
       if (mounted) setState(() => state = s);
+      final t = s.music?.trackId;
+      if (t != null && Catalog.trackUrl(t) == null) await Catalog.load();
+      music.apply(s.music, t == null ? null : Catalog.trackUrl(t), s.receivedAt);
     } on ApiException catch (e) {
       if (e.status == 404 || e.status == 403) {
         if (mounted) {
@@ -175,6 +206,18 @@ class _RoomScreenState extends State<RoomScreen> {
       }
     } else if (occupant.uid == me) {
       await voice.setMic(!voice.micOn);
+    } else {
+      await showModalBottomSheet(
+        context: context,
+        backgroundColor: Colors.transparent,
+        barrierColor: Colors.black.withOpacity(.45),
+        isScrollControlled: true,
+        builder: (_) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: UserSheet(roomId: widget.roomId, myRole: s.myRole, seat: occupant),
+        ),
+      );
+      _refreshState();
     }
   }
 
@@ -210,9 +253,52 @@ class _RoomScreenState extends State<RoomScreen> {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
-        child: _MenuSheet(roomId: widget.roomId, state: s, onChanged: () { _refreshState(); }, onClosed: () { Navigator.pop(ctx); Navigator.pop(context); }),
+        child: _MenuSheet(
+          roomId: widget.roomId, state: s, musicMuted: music.muted,
+          onChanged: () { _refreshState(); },
+          onClosed: () { Navigator.pop(ctx); Navigator.pop(context); },
+          onMusic: () { Navigator.pop(ctx); _openMusic(); },
+          onTheme: () { Navigator.pop(ctx); _openThemes(); },
+          onMuteMusic: () async { await music.setMuted(!music.muted); if (ctx.mounted) Navigator.pop(ctx); },
+        ),
       ),
     );
+  }
+
+  Future<void> _openMusic() async {
+    final s = state;
+    if (s == null) return;
+    await Catalog.load();
+    if (!mounted) return;
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: C.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: _MusicSheet(roomId: widget.roomId, current: s.music),
+      ),
+    );
+    _refreshState();
+  }
+
+  Future<void> _openThemes() async {
+    final s = state;
+    if (s == null) return;
+    await Catalog.load();
+    if (!mounted) return;
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: C.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: _ThemeSheet(roomId: widget.roomId, current: s.themeId),
+      ),
+    );
+    _refreshState();
   }
 
   String _elapsed() {
@@ -234,9 +320,14 @@ class _RoomScreenState extends State<RoomScreen> {
   @override
   Widget build(BuildContext context) {
     final s = state;
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop) { if (!didPop) _exit(); },
+      child: Scaffold(
       backgroundColor: C.ink,
-      body: SafeArea(
+      body: Stack(children: [
+        if (s?.themeId != null) Positioned.fill(child: _ThemeBackdrop(themeId: s!.themeId!)),
+        SafeArea(
         child: joining
             ? const Loading()
             : error != null
@@ -247,12 +338,40 @@ class _RoomScreenState extends State<RoomScreen> {
                 : s == null
                     ? const Loading()
                     : Stack(children: [_content(s), if (effect != null) Positioned.fill(child: GiftEffect(gift: effect!, onDone: () => setState(() => effect = null)))]),
-      ),
+        ),
+      ]),
+    ),
     );
   }
 
+  /// «احتفظ» = غرفة مصغّرة تبقى تعمل، «خروج» = مغادرة كاملة.
+  Future<void> _exit() async {
+    if (state == null || !voice.connected) {
+      Navigator.pop(context);
+      return;
+    }
+    final r = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: C.surface,
+          title: Text('مغادرة الغرفة', style: kufi(17)),
+          content: Text('هل تريد إبقاء الغرفة مصغّرة لتسمعها أثناء تصفح التطبيق؟', style: plex(14)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, 'leave'), child: Text('خروج', style: plex(14, color: C.muted))),
+            TextButton(onPressed: () => Navigator.pop(ctx, 'keep'), child: Text('احتفظ', style: plex(14, w: FontWeight.w600, color: C.amber))),
+          ],
+        ),
+      ),
+    );
+    if (r == null || !mounted) return;
+    keep = r == 'keep';
+    Navigator.pop(context);
+  }
+
   Widget _exitBtn() => GestureDetector(
-        onTap: () => Navigator.pop(context),
+        onTap: _exit,
         child: Container(
           width: 40, height: 40,
           alignment: Alignment.center,
@@ -461,8 +580,12 @@ class _RoomScreenState extends State<RoomScreen> {
 class _MenuSheet extends StatefulWidget {
   final String roomId;
   final RoomState state;
-  final VoidCallback onChanged, onClosed;
-  const _MenuSheet({required this.roomId, required this.state, required this.onChanged, required this.onClosed});
+  final VoidCallback onChanged, onClosed, onMusic, onTheme, onMuteMusic;
+  final bool musicMuted;
+  const _MenuSheet({
+    required this.roomId, required this.state, required this.onChanged, required this.onClosed,
+    required this.onMusic, required this.onTheme, required this.onMuteMusic, required this.musicMuted,
+  });
   @override
   State<_MenuSheet> createState() => _MenuSheetState();
 }
@@ -495,6 +618,62 @@ class _MenuSheetState extends State<_MenuSheet> {
       await Api.i.post('/rooms/${widget.roomId}/seat-requests/${q['id']}/${ok ? 'approve' : 'reject'}');
       widget.onChanged();
       _loadReq();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  bool get isStaff => widget.state.myRole == 'owner' || widget.state.myRole == 'moderator';
+
+  Future<void> _clearChat() async {
+    try {
+      await Api.i.delete('/rooms/${widget.roomId}/messages');
+      widget.onChanged();
+      if (mounted) {
+        toast(context, 'تم مسح الدردشة');
+        Navigator.pop(context);
+      }
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  Future<void> _lockDialog() async {
+    final c = TextEditingController();
+    final r = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: C.surface,
+          title: Text('كلمة سر الغرفة', style: kufi(17)),
+          content: TextField(
+            controller: c,
+            keyboardType: TextInputType.number,
+            maxLength: 6,
+            obscureText: true,
+            style: plex(14),
+            decoration: InputDecoration(hintText: '6 أرقام', hintStyle: plex(14, color: C.muted), counterText: ''),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, 'remove'), child: Text('إزالة القفل', style: plex(14, color: C.muted))),
+            TextButton(onPressed: () => Navigator.pop(ctx, 'set'), child: Text('حفظ', style: plex(14, w: FontWeight.w600, color: C.amber))),
+          ],
+        ),
+      ),
+    );
+    if (r == null) return;
+    final pass = c.text.trim();
+    if (r == 'set' && !RegExp(r'^[0-9]{6}$').hasMatch(pass)) {
+      if (mounted) toast(context, 'كلمة السر 6 أرقام بالضبط');
+      return;
+    }
+    try {
+      await Api.i.put('/rooms/${widget.roomId}/password', body: {'password': r == 'set' ? pass : null});
+      if (mounted) {
+        toast(context, r == 'set' ? 'تم قفل الغرفة' : 'تم فتح الغرفة');
+        Navigator.pop(context);
+      }
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     }
@@ -537,6 +716,11 @@ class _MenuSheetState extends State<_MenuSheet> {
                 if (mounted) toast(context, e.message);
               }
             }),
+          if (isStaff) _row('الموسيقى', widget.onMusic),
+          if (isHost) _row('سمة الغرفة', widget.onTheme),
+          if (widget.state.music != null) _row(widget.musicMuted ? 'تشغيل الموسيقى عندي' : 'كتم الموسيقى عندي', widget.onMuteMusic),
+          if (isStaff) _row('مسح الدردشة', _clearChat),
+          if (isHost) _row('كلمة سر الغرفة', _lockDialog),
           if (isHost)
             _row('إغلاق الغرفة', () async {
               try {
@@ -547,6 +731,154 @@ class _MenuSheetState extends State<_MenuSheet> {
               }
             }, color: C.red),
           _row('مغادرة الغرفة', widget.onClosed),
+        ]),
+      ),
+    );
+  }
+}
+
+
+/// خلفية سمة الغرفة: صورة من مستودع الأصول مع تعتيم للحفاظ على وضوح النص.
+class _ThemeBackdrop extends StatelessWidget {
+  final String themeId;
+  const _ThemeBackdrop({required this.themeId});
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: Catalog.rev,
+      builder: (_, __, ___) {
+        final url = Catalog.themeImage(themeId);
+        if (url == null) return const SizedBox.shrink();
+        return FutureBuilder<Uint8List>(
+          future: RemoteAssets.bytes(url),
+          builder: (_, snap) {
+            if (!snap.hasData) return const SizedBox.shrink();
+            return Stack(fit: StackFit.expand, children: [
+              Image.memory(snap.data!, fit: BoxFit.cover, gaplessPlayback: true),
+              Container(color: C.ink.withOpacity(.55)),
+            ]);
+          },
+        );
+      },
+    );
+  }
+}
+
+class _MusicSheet extends StatefulWidget {
+  final String roomId;
+  final RoomMusic? current;
+  const _MusicSheet({required this.roomId, required this.current});
+  @override
+  State<_MusicSheet> createState() => _MusicSheetState();
+}
+
+class _MusicSheetState extends State<_MusicSheet> {
+  late RoomMusic? cur = widget.current;
+  bool busy = false;
+
+  Future<void> _do(String action, {String? track}) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await Api.i.post('/rooms/${widget.roomId}/music', body: {'action': action, if (track != null) 'trackId': track});
+      if (mounted) Navigator.pop(context);
+    } on ApiException catch (e) {
+      if (mounted) {
+        toast(context, e.message);
+        setState(() => busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tracks = Catalog.tracks.entries.toList();
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('موسيقى الغرفة', style: kufi(17)),
+          const SizedBox(height: 4),
+          Text('يسمعها كل من في الغرفة معاً', style: plex(12, color: C.muted)),
+          const SizedBox(height: 10),
+          if (cur != null)
+            Row(children: [
+              Expanded(child: GestureDetector(
+                onTap: () => _do(cur!.playing ? 'pause' : 'resume'),
+                child: Container(height: 42, alignment: Alignment.center, decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(12)),
+                    child: Text(cur!.playing ? 'إيقاف مؤقت' : 'استئناف', style: plex(14, w: FontWeight.w600, color: C.onAmber))),
+              )),
+              const SizedBox(width: 10),
+              Expanded(child: GestureDetector(
+                onTap: () => _do('stop'),
+                child: Container(height: 42, alignment: Alignment.center, decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(12)),
+                    child: Text('إيقاف', style: plex(14, w: FontWeight.w500, color: C.red))),
+              )),
+            ]),
+          const SizedBox(height: 8),
+          if (tracks.isEmpty)
+            Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text('لا توجد مقاطع في المكتبة بعد', style: plex(13, color: C.muted)))
+          else
+            Flexible(
+              child: ListView(shrinkWrap: true, children: [
+                for (final t in tracks)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _do('play', track: t.key),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      child: Row(children: [
+                        Expanded(child: Text(t.value, style: plex(14.5, w: FontWeight.w500, color: cur?.trackId == t.key ? C.amber : C.cream))),
+                        if (cur?.trackId == t.key) Text('الآن', style: plex(11.5, color: C.amber)),
+                      ]),
+                    ),
+                  ),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _ThemeSheet extends StatelessWidget {
+  final String roomId;
+  final String? current;
+  const _ThemeSheet({required this.roomId, required this.current});
+
+  Future<void> _set(BuildContext context, String? id) async {
+    try {
+      await Api.i.put('/rooms/$roomId/theme', body: {'themeId': id});
+      if (context.mounted) Navigator.pop(context);
+    } on ApiException catch (e) {
+      if (context.mounted) toast(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = Catalog.themes.entries.toList();
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('سمة الغرفة', style: kufi(17)),
+          const SizedBox(height: 8),
+          Flexible(
+            child: ListView(shrinkWrap: true, children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _set(context, null),
+                child: Padding(padding: const EdgeInsets.symmetric(vertical: 13), child: Text('بدون سمة', style: plex(14.5, w: FontWeight.w500, color: current == null ? C.amber : C.cream))),
+              ),
+              for (final t in items)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _set(context, t.key),
+                  child: Padding(padding: const EdgeInsets.symmetric(vertical: 13), child: Text(t.value, style: plex(14.5, w: FontWeight.w500, color: current == t.key ? C.amber : C.cream))),
+                ),
+            ]),
+          ),
         ]),
       ),
     );

@@ -6,8 +6,8 @@ import '../core/colors.dart';
 import '../core/icons.dart';
 import 'widgets.dart';
 
-/// إدارة الهدايا والإطارات (للمشرفين فقط): الأسماء والأسعار والفئة والترتيب والتفعيل ومسارات الأصول على Cloudflare.
-/// رفع الملفات نفسها يتم من لوحة الاستضافة R2؛ هنا نكتب مسار الملف داخل الـ bucket.
+/// إدارة المحتوى (للمشرفين فقط): الهدايا والإطارات والسمات والموسيقى — الأسماء والأسعار والترتيب والتفعيل ومسارات الأصول.
+/// رفع الملفات نفسها يتم إلى مستودع الأصول على GitHub؛ هنا نكتب مسار الملف داخله.
 class AdminCatalogScreen extends StatefulWidget {
   const AdminCatalogScreen({super.key});
   @override
@@ -16,6 +16,7 @@ class AdminCatalogScreen extends StatefulWidget {
 
 class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
   List<Map>? gifts, frames;
+  List<Map> themes = [], tracks = [];
   String base = '';
   String? error;
 
@@ -32,6 +33,8 @@ class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
       setState(() {
         gifts = (r['gifts'] as List).cast<Map>();
         frames = (r['frames'] as List).cast<Map>();
+        themes = ((r['themes'] ?? []) as List).cast<Map>();
+        tracks = ((r['tracks'] ?? []) as List).cast<Map>();
         base = (r['assetsBaseUrl'] ?? '') as String;
         error = null;
       });
@@ -126,6 +129,100 @@ class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
     }
   }
 
+  /// السمات (themes) والمقاطع (tracks): حقول أبسط بلا أسعار.
+  Future<void> _editMedia({required bool isTheme, Map? item}) async {
+    final isNew = item == null;
+    String str(Object? v) => (v is String) ? v : '';
+    final id = TextEditingController(text: str(item?['id']));
+    final kA = isTheme ? 'nameAr' : 'title';
+    final kB = isTheme ? 'nameEn' : 'artist';
+    final kP = isTheme ? 'imagePath' : 'path';
+    final a = TextEditingController(text: str(item?[kA]));
+    final b = TextEditingController(text: str(item?[kB]));
+    final path = TextEditingController(text: str(item?[kP]));
+    final existingId = str(item?['id']);
+    final sort = TextEditingController(text: '${item?['sortOrder'] ?? 0}');
+    var active = (item?['active'] as bool?) ?? true;
+    InputDecoration dec(String h) => InputDecoration(labelText: h, labelStyle: plex(12, color: C.muted), isDense: true);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: StatefulBuilder(
+          builder: (ctx, setD) => AlertDialog(
+            backgroundColor: C.surface,
+            title: Text(isNew ? (isTheme ? 'سمة جديدة' : 'مقطع جديد') : 'تعديل', style: kufi(16)),
+            content: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (isNew) TextField(controller: id, style: plex(13), decoration: dec('المعرّف (a-z و 0-9 و _)')),
+                TextField(controller: a, style: plex(13), decoration: dec(isTheme ? 'الاسم بالعربية' : 'عنوان المقطع')),
+                TextField(controller: b, style: plex(13), decoration: dec(isTheme ? 'الاسم بالإنجليزية' : 'الفنان (اختياري)')),
+                TextField(controller: path, style: plex(13), decoration: dec(isTheme ? 'مسار الصورة (مثل themes/night.webp)' : 'مسار الملف (مثل music/song1.mp3)')),
+                TextField(controller: sort, keyboardType: const TextInputType.numberWithOptions(signed: true), style: plex(13), decoration: dec('الترتيب')),
+                SwitchListTile(
+                  value: active,
+                  onChanged: (v) => setD(() => active = v),
+                  activeColor: C.amber,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('مفعّل', style: plex(13)),
+                ),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('إلغاء', style: plex(14, color: C.muted))),
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('حفظ', style: plex(14, w: FontWeight.w600, color: C.amber))),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final itemId = isNew ? id.text.trim() : existingId;
+    final so = int.tryParse(sort.text.trim()) ?? 0;
+    String? nz(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+    final body = <String, Object?>{
+      'sortOrder': so, 'active': active,
+      if (isTheme) ...{'nameAr': a.text.trim(), 'nameEn': b.text.trim(), 'imagePath': nz(path)}
+      else ...{'title': a.text.trim(), 'artist': nz(b), 'path': nz(path)},
+    };
+    try {
+      await Api.i.put('/admin/${isTheme ? 'themes' : 'tracks'}/$itemId', body: body);
+      if (!mounted) return;
+      toast(context, 'تم الحفظ');
+      await _load();
+      Catalog.load();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, _msg(e));
+    }
+  }
+
+  Widget _mediaSection(String title, bool isTheme, List<Map> items) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text(title, style: kufi(15))),
+          GestureDetector(onTap: () => _editMedia(isTheme: isTheme), child: const Icn('<path d="M12 5v14M5 12h14"/>', size: 22, color: C.amber)),
+        ]),
+        const SizedBox(height: 10),
+        if (items.isEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('لا شيء بعد', style: plex(12, color: C.muted))),
+        for (final it in items)
+          GestureDetector(
+            onTap: () => _editMedia(isTheme: isTheme, item: it),
+            child: Opacity(
+              opacity: (it['active'] as bool) ? 1 : .5,
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${isTheme ? it['nameAr'] : it['title']}  ·  ${it['id']}', style: plex(13.5, w: FontWeight.w500)),
+                  const SizedBox(height: 3),
+                  Text('${isTheme ? it['imagePath'] : it['path']}', style: plex(11, color: C.muted)),
+                ]),
+              ),
+            ),
+          ),
+        const SizedBox(height: 16),
+      ]);
+
   String _msg(ApiException e) {
     switch (e.code) {
       case 'invalid_path': return 'المسار غير صالح: حروف إنجليزية وأرقام و / و . و _ و - فقط، أو رابط https كامل';
@@ -203,7 +300,7 @@ class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
                 ),
               ),
               const SizedBox(width: 12),
-              Expanded(child: Text('إدارة الهدايا والإطارات', style: kufi(17))),
+              Expanded(child: Text('إدارة المحتوى', style: kufi(17))),
             ]),
           ),
           Expanded(
@@ -223,6 +320,8 @@ class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
                           Padding(padding: const EdgeInsets.only(bottom: 14), child: Text('أساس الروابط: $base', style: plex(11.5, color: C.muted))),
                         _section('الهدايا', true, gifts!),
                         _section('الإطارات', false, frames!),
+                        _mediaSection('سمات الغرف', true, themes),
+                        _mediaSection('مكتبة الموسيقى', false, tracks),
                       ]),
           ),
         ]),

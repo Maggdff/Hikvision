@@ -195,7 +195,7 @@ export class RoomService {
   /** حالة الغرفة للعرض: المقاعد وأدوار أصحابها، مع دور المستدعي. لا تكشف أي بيانات خاصة. */
   async getRoomState(uid: string, roomId: string) {
     const room = await this.pool.query(
-      `SELECT id, title, topic, owner_uid, max_seats, created_at, (password_hash IS NOT NULL) AS is_private
+      `SELECT id, title, topic, owner_uid, max_seats, created_at, theme_id, (password_hash IS NOT NULL) AS is_private
          FROM rooms WHERE id = $1 AND status = 'open'`,
       [roomId],
     );
@@ -237,7 +237,73 @@ export class RoomService {
         frame: frames.get(x.uid as string) ?? null,
       })),
       ownerFrame: frames.get(room.rows[0].owner_uid as string) ?? null,
+      themeId: (room.rows[0].theme_id as string | null) ?? null,
+      music: await this.getMusic(roomId),
     };
+  }
+
+  /** حالة الموسيقى المتزامنة: الموضع محسوب على ساعة الخادم، ويضبط كل جهاز نفسه عليها. */
+  async getMusic(roomId: string) {
+    const r = await this.pool.query(
+      `SELECT m.track_id, m.paused_ms,
+              (EXTRACT(EPOCH FROM (now() - m.started_at)) * 1000)::bigint AS pos_ms,
+              (EXTRACT(EPOCH FROM now()) * 1000)::bigint AS server_ms
+         FROM room_music m JOIN music_tracks t ON t.id = m.track_id WHERE m.room_id = $1 AND t.active`,
+      [roomId],
+    );
+    const x = r.rows[0];
+    if (!x) return null;
+    const playing = x.paused_ms === null;
+    return {
+      trackId: x.track_id as string,
+      playing,
+      positionMs: playing ? Number(x.pos_ms) : (x.paused_ms as number),
+      serverTimeMs: Number(x.server_ms),
+    };
+  }
+
+  /** سمة الغرفة: للمضيف فقط. null يزيل السمة. */
+  async setTheme(actor: string, roomId: string, themeId: string | null): Promise<void> {
+    await this.tx(async (c) => {
+      await this.openRoom(c, roomId, true);
+      if ((await this.roleOf(c, roomId, actor)) !== 'owner') throw forbidden('owner_only');
+      if (themeId !== null) {
+        const t = await c.query('SELECT 1 FROM room_themes WHERE id = $1 AND active', [themeId]);
+        if (!t.rowCount) throw notFound('theme_not_found');
+      }
+      await c.query('UPDATE rooms SET theme_id = $2 WHERE id = $1', [roomId, themeId]);
+    });
+  }
+
+  /** تحكم الموسيقى للمضيف والمشرفين: play(trackId) | pause | resume | stop. */
+  async music(actor: string, roomId: string, action: string, trackId: string | null) {
+    await this.tx(async (c) => {
+      await this.openRoom(c, roomId, true);
+      await this.requireStaff(c, roomId, actor);
+      if (action === 'play') {
+        if (!trackId) throw badRequest('invalid_track');
+        const t = await c.query('SELECT 1 FROM music_tracks WHERE id = $1 AND active', [trackId]);
+        if (!t.rowCount) throw notFound('track_not_found');
+        await c.query(
+          `INSERT INTO room_music(room_id, track_id, started_at, paused_ms, updated_by) VALUES ($1,$2,now(),NULL,$3)
+           ON CONFLICT (room_id) DO UPDATE SET track_id = $2, started_at = now(), paused_ms = NULL, updated_by = $3, updated_at = now()`,
+          [roomId, trackId, actor]);
+      } else if (action === 'pause') {
+        const r = await c.query(
+          `UPDATE room_music SET paused_ms = (EXTRACT(EPOCH FROM (now() - started_at)) * 1000)::int, started_at = NULL,
+                  updated_by = $2, updated_at = now() WHERE room_id = $1 AND started_at IS NOT NULL`, [roomId, actor]);
+        if (!r.rowCount) throw conflict('not_playing');
+      } else if (action === 'resume') {
+        const r = await c.query(
+          `UPDATE room_music SET started_at = now() - (paused_ms || ' milliseconds')::interval, paused_ms = NULL,
+                  updated_by = $2, updated_at = now() WHERE room_id = $1 AND paused_ms IS NOT NULL`, [roomId, actor]);
+        if (!r.rowCount) throw conflict('not_paused');
+      } else if (action === 'stop') {
+        await c.query('DELETE FROM room_music WHERE room_id = $1', [roomId]);
+      } else {
+        throw badRequest('invalid_action');
+      }
+    });
   }
 
   async closeRoom(actor: string, roomId: string): Promise<ActionResult> {
@@ -249,6 +315,25 @@ export class RoomService {
       await c.query('DELETE FROM room_seats WHERE room_id = $1', [roomId]);
     });
     return { ok: true, voiceSynced: await this.sync(() => this.voice.closeRoom(roomId)) };
+  }
+
+  /** مسح الدردشة: للمضيف والمشرفين. تُحذف رسائل النص فقط، وتبقى إشعارات الهدايا في الدفتر. */
+  async clearChat(actor: string, roomId: string): Promise<{ ok: true }> {
+    await this.openRoom(this.pool, roomId);
+    await this.requireStaff(this.pool, roomId, actor);
+    await this.pool.query(`DELETE FROM room_messages WHERE room_id = $1 AND kind = 'text'`, [roomId]);
+    return { ok: true };
+  }
+
+  /** قفل/فتح الغرفة بكلمة سر من 6 أرقام (المضيف فقط). تغيير الكلمة يُبطل إذن من دخلوا قبلها. */
+  async setPassword(actor: string, roomId: string, password: string | null): Promise<void> {
+    if (password !== null && !isValidRoomPassword(password)) throw badRequest('invalid_password');
+    await this.tx(async (c) => {
+      await this.openRoom(c, roomId, true);
+      if ((await this.roleOf(c, roomId, actor)) !== 'owner') throw forbidden('owner_only');
+      await c.query('UPDATE rooms SET password_hash = $2 WHERE id = $1', [roomId, password === null ? null : hashRoomPassword(password)]);
+      await c.query('DELETE FROM room_access WHERE room_id = $1', [roomId]);
+    });
   }
 
   // ---------- الانضمام ----------
