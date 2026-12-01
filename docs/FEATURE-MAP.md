@@ -82,3 +82,9 @@
 - GameService.withCoins: locks player wallets (sorted), injects balances into the engine, runs the move, then posts ONE ledger transaction per player per resolved round (net win/loss vs house). No balance is written outside the ledger.
 - Limits: 2000 coins max total bet per round; bets validated against live balance; if a balance dropped before settlement the player's round is voided (no charge, no payout).
 - There is no cash-out in the codebase. Keep game winnings non-withdrawable (see store policy notes) — real-money gambling rules apply otherwise.
+
+## Public games + global Greedy Cat
+- Migration 017: `games.room_id` nullable (public tables), `cat_rounds`, `cat_bets`.
+- API: `GET/POST /games` (public tables), `GET /cat`, `POST /cat/bet`, `POST /cat/clear`. Room-bound games unchanged.
+- Greedy Cat is a global table: 30s cycle (22s betting, 8s result), stakes escrowed to `platform:games` at bet time, winners paid lazily on the first request after close (advisory lock serializes; idempotent).
+- Flutter: Explore → "الألعاب" → `games_hub_screen.dart`; `cat_table_screen.dart` reuses the CatBoard UI (instant mode).

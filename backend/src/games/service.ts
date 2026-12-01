@@ -5,7 +5,7 @@ import { ENGINES } from './registry.js';
 import type { Rng } from './uno.js';
 
 interface GameRow {
-  id: string; room_id: string; kind: string; status: string; host_uid: string;
+  id: string; room_id: string | null; kind: string; status: string; host_uid: string;
   state: any; version: number; winner_uid: string | null;
   deadline_ms: string | null; server_ms: string;
 }
@@ -137,9 +137,15 @@ export class GameService {
     return this.load(c, g.id, true);
   }
 
-  async create(uid: string, roomId: string, kind: string) {
+  async create(uid: string, roomId: string | null, kind: string) {
     this.engine(kind);
-    await this.rooms.assertCanEnter(uid, roomId);
+    if (roomId) await this.rooms.assertCanEnter(uid, roomId);
+    else {
+      // طاولة عامة: لكل مضيف طاولة نشطة واحدة
+      const own = await this.pool.query(`SELECT 1 FROM games WHERE room_id IS NULL AND host_uid = $1 AND status IN ('lobby','playing') AND updated_at > now() - interval '30 minutes'`, [uid]);
+      if (own.rowCount) throw conflict('game_active');
+      await this.pool.query(`UPDATE games SET status = 'cancelled' WHERE room_id IS NULL AND host_uid = $1 AND status IN ('lobby','playing')`, [uid]);
+    }
     try {
       return await this.tx(async (c) => {
         const r = await c.query(`INSERT INTO games(room_id, kind, host_uid) VALUES ($1,$2,$3) RETURNING id`, [roomId, kind, uid]);
@@ -154,7 +160,7 @@ export class GameService {
 
   async join(uid: string, gameId: string): Promise<void> {
     const g0 = await this.load(this.pool, gameId, false);
-    await this.rooms.assertCanEnter(uid, g0.room_id);
+    if (g0.room_id) await this.rooms.assertCanEnter(uid, g0.room_id);
     await this.tx(async (c) => {
       const g = await this.load(c, gameId, true);
       if (g.status !== 'lobby') throw conflict('game_started');
@@ -190,7 +196,7 @@ export class GameService {
 
   async cancel(uid: string, gameId: string): Promise<void> {
     const g0 = await this.load(this.pool, gameId, false);
-    if (g0.host_uid !== uid && !(await this.rooms.staffRole(g0.room_id, uid))) throw forbidden('host_or_staff_only');
+    if (g0.host_uid !== uid && !(g0.room_id && (await this.rooms.staffRole(g0.room_id, uid)))) throw forbidden('host_or_staff_only');
     await this.pool.query(`UPDATE games SET status = 'cancelled', updated_at = now() WHERE id = $1 AND status IN ('lobby','playing')`, [gameId]);
   }
 
@@ -233,6 +239,15 @@ export class GameService {
       min: this.engine(g.kind).min,
       max: this.engine(g.kind).max,
     };
+  }
+
+  /** الطاولات العامة المفتوحة (خارج الغرف): انتظار لاعبين أو قيد اللعب، خلال آخر 30 دقيقة. */
+  async listPublic() {
+    const r = await this.pool.query(
+      `SELECT g.id, g.kind, g.status, g.host_uid, (SELECT count(*)::int FROM game_players p WHERE p.game_id = g.id) AS players
+         FROM games g WHERE g.room_id IS NULL AND g.status IN ('lobby','playing') AND g.updated_at > now() - interval '30 minutes'
+        ORDER BY (g.status = 'lobby') DESC, g.created_at DESC LIMIT 30`);
+    return r.rows.map((x) => ({ id: x.id as string, kind: x.kind as string, status: x.status as string, hostUid: x.host_uid as string, players: x.players as number, max: this.engine(x.kind).max }));
   }
 
   /** اللعبة النشطة للغرفة (أو آخر لعبة منتهية خلال 5 دقائق ليرى الجميع الفائز). */

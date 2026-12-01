@@ -22,8 +22,9 @@ const _colorNames = <String, String>{'R': 'أحمر', 'Y': 'أصفر', 'G': 'أ�
 
 /// لعبة UNO داخل الغرفة. الخادم هو الحَكَم: التطبيق يعرض الحالة ويرسل الحركات فقط.
 class GameScreen extends StatefulWidget {
-  final String roomId;
-  const GameScreen({super.key, required this.roomId});
+  final String? roomId; // null = طاولة عامة خارج الغرف
+  final String? initialGameId;
+  const GameScreen({super.key, this.roomId, this.initialGameId});
   @override
   State<GameScreen> createState() => _GameScreenState();
 }
@@ -40,6 +41,7 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void initState() {
     super.initState();
+    gameId = widget.initialGameId;
     _poll();
     poll = Timer.periodic(const Duration(milliseconds: 1500), (_) => _poll());
     tick = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() {}); });
@@ -52,9 +54,11 @@ class _GameScreenState extends State<GameScreen> {
     super.dispose();
   }
 
+  String get _createPath => widget.roomId == null ? '/games' : '/rooms/${widget.roomId}/games';
+
   Future<void> _poll() async {
     try {
-      if (gameId == null) {
+      if (gameId == null && widget.roomId != null) {
         final r = await Api.i.get('/rooms/${widget.roomId}/game') as Map;
         final g = r['game'] as Map?;
         if (g != null) gameId = g['id'] as String;
@@ -107,6 +111,7 @@ class _GameScreenState extends State<GameScreen> {
       case 'draw_first': return 'اسحب ورقة أولاً';
       case 'not_enough_players': return 'عدد اللاعبين غير كافٍ';
       case 'no_points': return 'نفدت نقاطك';
+      case 'betting_closed': return 'أُغلق الرهان لهذه الجولة';
       case 'insufficient_funds': return 'رصيدك من العملات لا يكفي لهذا الرهان';
       case 'bet_limit': return 'تجاوزت سقف الرهان في الجولة (2000 عملة)';
       case 'game_full': return 'اللعبة ممتلئة';
@@ -310,7 +315,7 @@ class _GameScreenState extends State<GameScreen> {
         ),
       if (over != null && g['hostUid'] == me)
         Padding(padding: const EdgeInsets.only(top: 4), child: _btn('لعبة جديدة', () => _do(() async {
-              final r = await Api.i.post('/rooms/${widget.roomId}/games', body: {'kind': 'chess'}) as Map;
+              final r = await Api.i.post(_createPath, body: {'kind': 'chess'}) as Map;
               gameId = r['id'] as String;
             }))),
     ]);
@@ -363,7 +368,7 @@ class _GameScreenState extends State<GameScreen> {
         ),
       if (over && g['hostUid'] == me)
         Padding(padding: const EdgeInsets.only(top: 8), child: _btn('لعبة جديدة', () => _do(() async {
-              final r = await Api.i.post('/rooms/${widget.roomId}/games', body: {'kind': 'wheel'}) as Map;
+              final r = await Api.i.post(_createPath, body: {'kind': 'wheel'}) as Map;
               gameId = r['id'] as String;
             }))),
     ]);
@@ -408,6 +413,7 @@ class _GameScreenState extends State<GameScreen> {
       chips: chips,
       last: last,
       log: ((b['log'] as List?) ?? const []).cast<Map>(),
+      history: ((b['history'] as List?) ?? const []).map((e) => (e as num).toInt()).toList(),
       myBets: myBets,
       chip: catChip,
       score: score - spent,
@@ -428,7 +434,7 @@ class _GameScreenState extends State<GameScreen> {
       onBack: () => Navigator.maybePop(context),
       onEnd: () => _do(() => Api.i.post('/games/$gameId/cancel')),
       onNewGame: () => _do(() async {
-        final r = await Api.i.post('/rooms/${widget.roomId}/games', body: {'kind': 'cat'}) as Map;
+        final r = await Api.i.post(_createPath, body: {'kind': 'cat'}) as Map;
         gameId = r['id'] as String;
       }),
       extra: extra,
@@ -481,7 +487,7 @@ class _GameScreenState extends State<GameScreen> {
             Text(winner == me ? 'فزت!' : 'فاز ${_name(winner)}', style: kufi(26, color: C.amber)),
             const SizedBox(height: 14),
             _btn('لعبة جديدة', () => _do(() async {
-                  final r = await Api.i.post('/rooms/${widget.roomId}/games', body: {'kind': 'uno'}) as Map;
+                  final r = await Api.i.post(_createPath, body: {'kind': 'uno'}) as Map;
                   gameId = r['id'] as String;
                 })),
             const SizedBox(height: 18),
@@ -549,11 +555,11 @@ class _GameScreenState extends State<GameScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text('لا توجد لعبة نشطة في الغرفة', style: plex(14, color: C.muted)),
           const SizedBox(height: 16),
-          for (final k in const [['uno', 'ابدأ UNO'], ['chess', 'ابدأ الشطرنج'], ['wheel', 'ابدأ عجلة الحظ'], ['cat', 'ابدأ القط الجشع']])
+          for (final k in const [['uno', 'ابدأ UNO'], ['chess', 'ابدأ الشطرنج'], ['wheel', 'ابدأ عجلة الحظ']])
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: _btn(k[1], () => _do(() async {
-                    final r = await Api.i.post('/rooms/${widget.roomId}/games', body: {'kind': k[0]}) as Map;
+                    final r = await Api.i.post(_createPath, body: {'kind': k[0]}) as Map;
                     gameId = r['id'] as String;
                   })),
             ),

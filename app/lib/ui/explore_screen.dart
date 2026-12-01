@@ -6,6 +6,7 @@ import '../core/colors.dart';
 import '../core/icons.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
+import 'games_hub_screen.dart';
 import 'public_profile_screen.dart';
 import 'widgets.dart';
 
@@ -115,6 +116,31 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 ),
               ),
             ]),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: GestureDetector(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GamesHubScreen())),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [C.surface2, C.surface]),
+                border: Border.all(color: C.amber.withOpacity(.6)),
+              ),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('الألعاب', style: kufi(16, color: C.amber)),
+                    const SizedBox(height: 2),
+                    Text('القط الجشع وUNO والشطرنج وعجلة الحظ — للجميع', style: plex(12, color: C.muted)),
+                  ]),
+                ),
+                const Icon(Icons.chevron_left_rounded, color: C.amber),
+              ]),
+            ),
           ),
         ),
         const SizedBox(height: 16),

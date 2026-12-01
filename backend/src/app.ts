@@ -7,6 +7,7 @@ import { CatalogService } from './catalog/service.js';
 import { SocialService } from './social/service.js';
 import { DmService } from './dm/service.js';
 import { GameService } from './games/service.js';
+import { CatTableService } from './games/cat-table.js';
 import { TrackService } from './tracks/service.js';
 import { PhotoService, type ObjectStore } from './photos/service.js';
 import { RoomService } from './rooms/service.js';
@@ -65,6 +66,7 @@ export function buildApp(deps?: AppDeps) {
   const social = new SocialService(deps.pool);
   const dm = new DmService(deps.pool);
   const games = new GameService(deps.pool, rooms);
+  const catTable = new CatTableService(deps.pool);
   const tracks = new TrackService(deps.pool, rooms, deps.photoStore);
 
   /** يحوّل مسار موسيقى الغرفة إلى رابط كامل للمشغّل ويُخفي المسارات الداخلية. */
@@ -243,6 +245,17 @@ export function buildApp(deps?: AppDeps) {
       const kind = ((req.body ?? {}) as { kind?: unknown }).kind;
       return reply.status(201).send(await games.create(req.uid, uuidParam(req.params.id), typeof kind === 'string' ? kind : ''));
     });
+    api.get('/games', async () => ({ games: await games.listPublic() }));
+    api.post('/games', async (req, reply) => {
+      const kind = (req.body as { kind?: unknown } | undefined)?.kind;
+      return reply.status(201).send(await games.create(req.uid, null, typeof kind === 'string' ? kind : ''));
+    });
+    api.get('/cat', async (req) => catTable.state(req.uid));
+    api.post('/cat/bet', async (req) => {
+      const b = (req.body ?? {}) as { item?: unknown; amount?: unknown };
+      return catTable.bet(req.uid, b.item, b.amount);
+    });
+    api.post('/cat/clear', async (req) => catTable.clear(req.uid));
     api.get<{ Params: { id: string } }>('/games/:id', async (req) => games.get(req.uid, uuidParam(req.params.id)));
     api.post<{ Params: { id: string } }>('/games/:id/join', async (req, reply) => {
       await games.join(req.uid, uuidParam(req.params.id));

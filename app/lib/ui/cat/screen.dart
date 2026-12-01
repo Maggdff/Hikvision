@@ -12,6 +12,8 @@ class CatBoard extends StatefulWidget {
   final List<int> chips;
   final Map? last; // {seq, item, deltas}
   final List<Map> log; // [{item, delta, round}] بالأقدم أولاً
+  final List<int> history; // آخر النتائج العامة (أطباق)
+  final bool instant; // طاولة عالمية: الرهان فوري بلا زر تأكيد
   final List<int> myBets;
   final int chip, score, spent, round, rounds, secondsLeft, myDelta;
   final bool canBet, ready, over, isHost;
@@ -25,6 +27,8 @@ class CatBoard extends StatefulWidget {
     required this.chips,
     required this.last,
     required this.log,
+    required this.history,
+    this.instant = false,
     required this.myBets,
     required this.chip,
     required this.score,
@@ -159,7 +163,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
               ),
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 const Text('جولة', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: CC.wood, height: 1)),
-                Text('${widget.round}/${widget.rounds}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: CC.ink, height: 1.1)),
+                Text(widget.rounds == 0 ? '#${widget.round}' : '${widget.round}/${widget.rounds}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: CC.ink, height: 1.1)),
               ]),
             ),
           ),
@@ -326,7 +330,16 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
                 Row(children: [
                   SizedBox(width: 92, child: _btn('مسح', Icons.refresh_rounded, CC.gold, CC.goldDark, widget.canBet && widget.spent > 0 ? widget.onClear : null)),
                   const SizedBox(width: 10),
-                  Expanded(child: _btn(widget.ready ? 'تم — بانتظار الباقين' : 'BET  ${fmt(widget.spent)}', null, CC.green, CC.greenDark, widget.canBet && !widget.ready && widget.spent > 0 ? widget.onReady : null)),
+                  Expanded(
+                    child: widget.instant
+                        ? Container(
+                            height: 50,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(color: CC.woodDark.withOpacity(.4), borderRadius: BorderRadius.circular(16), border: Border.all(color: CC.goldLight.withOpacity(.7), width: 1.6)),
+                            child: Text('اضغط على الطبق لتراهن — رهانك ${fmt(widget.spent)}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: CC.goldLight)),
+                          )
+                        : _btn(widget.ready ? 'تم — بانتظار الباقين' : 'BET  ${fmt(widget.spent)}', null, CC.green, CC.greenDark, widget.canBet && !widget.ready && widget.spent > 0 ? widget.onReady : null),
+                  ),
                 ]),
               ]),
             ),
@@ -455,7 +468,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
 
   // ───────── النتائج الأخيرة ─────────
   Widget _results(double w) {
-    final recent = widget.log.length > 8 ? widget.log.sublist(widget.log.length - 8) : widget.log;
+    final recent = widget.history.length > 8 ? widget.history.sublist(widget.history.length - 8) : widget.history;
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 14, 10, 0),
       child: Stack(clipBehavior: Clip.none, children: [
@@ -493,7 +506,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
                                       border: Border.all(color: i == recent.length - 1 ? CC.goldLight : CC.woodDark, width: i == recent.length - 1 ? 3 : 2),
                                     ),
                                     padding: const EdgeInsets.all(4),
-                                    child: FoodIcon((recent[i]['item'] as num).toInt(), 32),
+                                    child: FoodIcon(recent[i], 32),
                                   ),
                                   if (i == recent.length - 1)
                                     Positioned(
