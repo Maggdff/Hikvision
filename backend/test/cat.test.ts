@@ -12,6 +12,7 @@ describe('greedy cat engine', () => {
     expect(s.scores['A']).toBe(START + 750);
     expect(s.round).toBe(2);
     expect(s.history).toEqual([1]);
+    expect((E.view(s, 'A') as any).log).toEqual([{ item: 1, round: 1, delta: 750 }]);
     bet(s, 'A', 0, 10);
     E.act(s, 'A', { type: 'ready' }, at(5)); // خسارة 10
     expect(s.scores['A']).toBe(START + 740);

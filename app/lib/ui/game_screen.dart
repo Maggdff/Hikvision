@@ -6,8 +6,9 @@ import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/profiles.dart';
-import 'cat_board.dart';
+import 'cat/screen.dart';
 import 'chess_board.dart';
+import 'uno_card.dart';
 import 'wheel_board.dart';
 import 'widgets.dart';
 
@@ -154,41 +155,11 @@ class _GameScreenState extends State<GameScreen> {
   // ---------- عناصر العرض ----------
 
   Widget _card(Map c, {double w = 58, bool dim = false, bool lifted = false}) {
-    final col = c['c'] as String;
-    final v = c['v'] as String;
-    final base = col == 'W' ? const Color(0xFF1B1B1B) : _cardColors[col]!;
-    final fg = col == 'Y' ? const Color(0xFF2A1A00) : Colors.white;
-    Widget face;
-    if (v == 'S') {
-      face = Icon(Icons.block, color: fg, size: w * .5);
-    } else if (v == 'R') {
-      face = Icon(Icons.swap_horiz, color: fg, size: w * .55);
-    } else if (v == 'D') {
-      face = Text('+2', style: plex(w * .36, w: FontWeight.w700, color: fg));
-    } else if (v == 'F') {
-      face = Text('+4', style: plex(w * .36, w: FontWeight.w700, color: fg));
-    } else if (v == 'W') {
-      face = SizedBox(
-        width: w * .5, height: w * .5,
-        child: GridView.count(
-          crossAxisCount: 2, physics: const NeverScrollableScrollPhysics(),
-          children: [for (final k in ['R', 'Y', 'G', 'B']) Container(color: _cardColors[k])],
-        ),
-      );
-    } else {
-      face = Text(v, style: plex(w * .5, w: FontWeight.w700, color: fg));
-    }
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
-      width: w, height: w * 1.45,
-      margin: EdgeInsets.only(bottom: lifted ? 12 : 0),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: dim ? base.withOpacity(.4) : base,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.white.withOpacity(dim ? .25 : .9), width: 2),
-      ),
-      child: face,
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOut,
+      margin: EdgeInsets.only(bottom: lifted ? 14 : 0),
+      child: UnoCard(c: c['c'] as String, v: c['v'] as String, w: w, dim: dim),
     );
   }
 
@@ -405,55 +376,61 @@ class _GameScreenState extends State<GameScreen> {
     final winner = b['winnerUid'] as String?;
     final last = b['last'] as Map?;
     final items = (b['items'] as List).cast<Map>();
-    final chips = (b['chips'] as List).cast<int>();
-    final myBets = ((b['myBets'] as List?) ?? const []).cast<int>();
+    final chips = (b['chips'] as List).map((e) => (e as num).toInt()).toList();
+    if (!chips.contains(catChip)) catChip = chips.first;
+    final myBets = ((b['myBets'] as List?) ?? const []).map((e) => (e as num).toInt()).toList();
     final mine = players.where((p) => p['uid'] == me);
     final score = mine.isEmpty ? 0 : (mine.first['score'] as num).toInt();
     final ready = mine.isNotEmpty && mine.first['ready'] == true;
     final spent = myBets.fold<int>(0, (a, x) => a + x);
     final myDelta = last == null ? 0 : (((last['deltas'] as Map)[me]) as num?)?.toInt() ?? 0;
-    return ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 24), children: [
-      CatBoard(
-        items: items,
-        chips: chips,
-        last: last,
-        history: ((b['history'] as List?) ?? const []).cast<int>(),
-        myBets: myBets,
-        chip: catChip,
-        canBet: !over && !busy && mine.isNotEmpty,
-        ready: ready,
-        secondsLeft: _secondsLeft(g),
-        score: score - spent,
-        round: (b['round'] as num).toInt(),
-        rounds: (b['rounds'] as num).toInt(),
-        myDelta: myDelta,
-        onChip: (v) => setState(() => catChip = v),
-        onBet: (i) => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'bet', 'item': i, 'amount': catChip})),
-        onReady: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'ready'})),
-        onClear: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'clear'})),
-      ),
-      const SizedBox(height: 14),
-      if (over) Center(child: Text(winner == null ? 'انتهت اللعبة — تعادل!' : 'انتهت اللعبة — الفائز: ${_name(winner)}', style: plex(15, w: FontWeight.w700, color: C.amber))),
-      const SizedBox(height: 10),
+    final extra = Column(children: [
       for (final p in players)
         Container(
           margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(color: C.surface.withOpacity(.92), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
           child: Row(children: [
-            Avatar(name: Profiles.peek(p['uid'] as String)?.name ?? '', key2: p['uid'] as String, size: 34),
+            Avatar(name: Profiles.peek(p['uid'] as String)?.name ?? '', key2: p['uid'] as String, size: 32),
             const SizedBox(width: 10),
             Expanded(child: Text(_name(p['uid'] as String), style: plex(14, w: FontWeight.w500))),
             if (!over && p['ready'] == true) Padding(padding: const EdgeInsetsDirectional.only(end: 10), child: Text('جاهز', style: plex(11.5, color: C.amber))),
-            Text('${p['score']}', style: kufi(18, color: C.amber)),
+            Text('${p['score']}', style: kufi(17, color: C.amber)),
           ]),
         ),
-      if (over && g['hostUid'] == me)
-        Padding(padding: const EdgeInsets.only(top: 8), child: _btn('لعبة جديدة', () => _do(() async {
-              final r = await Api.i.post('/rooms/${widget.roomId}/games', body: {'kind': 'cat'}) as Map;
-              gameId = r['id'] as String;
-            }))),
+      if (!over && g['hostUid'] == me)
+        TextButton(onPressed: () => _do(() => Api.i.post('/games/$gameId/cancel')), child: Text('إنهاء اللعبة', style: plex(13, color: C.red))),
     ]);
+    return CatBoard(
+      mults: items.map((e) => (e['m'] as num).toInt()).toList(),
+      chips: chips,
+      last: last,
+      log: ((b['log'] as List?) ?? const []).cast<Map>(),
+      myBets: myBets,
+      chip: catChip,
+      score: score - spent,
+      spent: spent,
+      round: (b['round'] as num).toInt(),
+      rounds: (b['rounds'] as num).toInt(),
+      secondsLeft: _secondsLeft(g),
+      myDelta: myDelta,
+      canBet: !over && !busy && mine.isNotEmpty,
+      ready: ready,
+      over: over,
+      isHost: g['hostUid'] == me,
+      winnerText: over ? (winner == null ? 'انتهت اللعبة — تعادل!' : 'انتهت اللعبة — الفائز: ${_name(winner)}') : null,
+      onChip: (v) => setState(() => catChip = v),
+      onBet: (i) => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'bet', 'item': i, 'amount': catChip})),
+      onReady: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'ready'})),
+      onClear: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'clear'})),
+      onBack: () => Navigator.maybePop(context),
+      onEnd: () => _do(() => Api.i.post('/games/$gameId/cancel')),
+      onNewGame: () => _do(() async {
+        final r = await Api.i.post('/rooms/${widget.roomId}/games', body: {'kind': 'cat'}) as Map;
+        gameId = r['id'] as String;
+      }),
+      extra: extra,
+    );
   }
 
   Widget _board(Map g) {
@@ -511,19 +488,19 @@ class _GameScreenState extends State<GameScreen> {
             GestureDetector(
               onTap: myTurn && !drawn && winner == null ? () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'draw'})) : null,
               child: Column(children: [
-                Container(
-                  width: 70, height: 101,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(10), border: Border.all(color: C.line, width: 2)),
-                  child: Text('${b['deckCount']}', style: plex(16, color: C.muted)),
-                ),
+                UnoBack(w: 70, child: Text('${b['deckCount']}', style: plex(16, w: FontWeight.w700, color: C.ink))),
                 const SizedBox(height: 6),
                 Text('سحب', style: plex(12, color: myTurn && !drawn ? C.amber : C.muted)),
               ]),
             ),
             const SizedBox(width: 28),
             Column(children: [
-              _card(b['top'] as Map, w: 70),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 320),
+                switchInCurve: Curves.easeOutBack,
+                transitionBuilder: (ch, a) => ScaleTransition(scale: a, child: RotationTransition(turns: Tween(begin: -.06, end: 0.0).animate(a), child: FadeTransition(opacity: a, child: ch))),
+                child: KeyedSubtree(key: ValueKey('${(b['top'] as Map)['c']}${(b['top'] as Map)['v']}${b['color']}${b['turnUid']}'), child: _card(b['top'] as Map, w: 70)),
+              ),
               const SizedBox(height: 6),
               Row(mainAxisSize: MainAxisSize.min, children: [
                 Container(width: 11, height: 11, decoration: BoxDecoration(color: _cardColors[color], shape: BoxShape.circle)),
@@ -585,11 +562,12 @@ class _GameScreenState extends State<GameScreen> {
   Widget build(BuildContext context) {
     final g = game;
     final host = g?['hostUid'] == me;
+    final fullCat = g != null && g['kind'] == 'cat' && g['status'] != 'lobby' && g['board'] != null;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: C.ink,
-        appBar: AppBar(
+        appBar: fullCat ? null : AppBar(
           backgroundColor: C.ink,
           elevation: 0,
           iconTheme: const IconThemeData(color: C.cream),

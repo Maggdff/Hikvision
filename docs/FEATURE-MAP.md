@@ -71,3 +71,8 @@
 - Chess: server-authoritative on chess.js (BSD-2). 2 players, random colors, 180s per move (timeout = loss), resign, draw offer/accept. Legal moves are computed on the server and sent only to the player on turn.
 - Flutter: `ui/chess_board.dart` (tap-to-move, promotion picker, flipped for black); game picker in `game_screen.dart`.
 - Tests: 113 backend tests (chess engine + 3-client HTTP game incl. scholar's mate).
+
+## Greedy Cat redesign (ui/cat/)
+- `art.dart` (painters: farm backdrop, wood, food ×8, crowned cat, chips, coin, basket, pot, coin burst), `wheel.dart` (8 plates on wide wooden spokes, lit hub, rotates then returns upright), `screen.dart` (header, bet panel, info pills, results strip, history sheet, win popup).
+- Server: 8 items (دجاجة ×45, طماطم ×5, بقرة ×15, فلفل ×5, سمكة ×25, جزر ×5, جمبري ×10, ذرة ×5), multi-bet per round, `log` per viewer. Game points only.
+- Not yet compiled or run on a device; CI log is the first check.

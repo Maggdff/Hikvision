@@ -8,7 +8,7 @@ import type { GameEngine } from './engine.js';
 export const ITEMS = [
   { n: 'دجاجة', m: 45, w: 20 },
   { n: 'طماطم', m: 5, w: 180 },
-  { n: 'لحم', m: 15, w: 60 },
+  { n: 'بقرة', m: 15, w: 60 },
   { n: 'فلفل', m: 5, w: 180 },
   { n: 'سمكة', m: 25, w: 36 },
   { n: 'جزر', m: 5, w: 180 },
@@ -27,6 +27,7 @@ export interface CatState {
   ready: Record<string, boolean>;
   last: { seq: number; item: number; deltas: Record<string, number> } | null;
   history: number[];
+  log: { item: number; deltas: Record<string, number>; round: number }[];
 }
 
 const draw = (rng: () => number) => {
@@ -53,6 +54,7 @@ function resolve(s: CatState, rng: () => number) {
   }
   s.last = { seq: (s.last?.seq ?? 0) + 1, item, deltas };
   s.history = [...s.history, item].slice(-10);
+  s.log = [...s.log, { item, deltas, round: s.round }].slice(-20);
   s.round += 1;
 }
 
@@ -69,6 +71,7 @@ export const catEngine: GameEngine<CatState> = {
     ready: Object.fromEntries(players.map((u) => [u, false])),
     last: null,
     history: [],
+    log: [],
   }),
   players: (s) => s.order,
   act(s, uid, a, rng) {
@@ -118,6 +121,7 @@ export const catEngine: GameEngine<CatState> = {
       myBets: s.bets[viewer] ?? null, // رهانات الآخرين مخفية
       last: s.last,
       history: s.history,
+      log: (s.log ?? []).map((e) => ({ item: e.item, round: e.round, delta: e.deltas[viewer] ?? 0 })),
       turnUid: null,
       over,
       winnerUid: over && w.length === 1 ? w[0]! : null,
