@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/profiles.dart';
+import 'cat_board.dart';
 import 'chess_board.dart';
 import 'wheel_board.dart';
 import 'widgets.dart';
@@ -103,7 +104,8 @@ class _GameScreenState extends State<GameScreen> {
       case 'only_drawn_card': return 'يمكنك لعب الورقة التي سحبتها فقط، أو التمرير';
       case 'already_drew': return 'سحبت بالفعل في هذا الدور';
       case 'draw_first': return 'اسحب ورقة أولاً';
-      case 'not_enough_players': return 'تحتاج لاعبَين على الأقل';
+      case 'not_enough_players': return 'عدد اللاعبين غير كافٍ';
+      case 'no_points': return 'نفدت نقاطك';
       case 'game_full': return 'اللعبة ممتلئة';
       case 'illegal_move': case 'invalid_move': return 'حركة غير قانونية';
       case 'no_draw_offer': return 'لا يوجد عرض تعادل';
@@ -216,7 +218,7 @@ class _GameScreenState extends State<GameScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('بانتظار اللاعبين', style: kufi(18)),
         const SizedBox(height: 4),
-        Text(g['min'] == g['max'] ? 'لاعبان' : 'من ${g['min']} إلى ${g['max']} لاعبين', style: plex(12.5, color: C.muted)),
+        Text(g['min'] == g['max'] ? 'لاعبان' : g['min'] == 1 ? 'لاعب واحد أو أكثر (حتى ${g['max']})' : 'من ${g['min']} إلى ${g['max']} لاعبين', style: plex(12.5, color: C.muted)),
         const SizedBox(height: 16),
         for (final p in players)
           Padding(
@@ -233,7 +235,7 @@ class _GameScreenState extends State<GameScreen> {
           if (!joined) Expanded(child: _btn('انضمام', () => _do(() => Api.i.post('/games/$gameId/join')))),
           if (joined && host != me) Expanded(child: _btn('مغادرة', () => _do(() => Api.i.post('/games/$gameId/leave')), filled: false)),
           if (host == me) ...[
-            Expanded(child: _btn('ابدأ اللعبة', players.length >= 2 ? () => _do(() => Api.i.post('/games/$gameId/start')) : null)),
+            Expanded(child: _btn('ابدأ اللعبة', players.length >= (g['min'] as int) ? () => _do(() => Api.i.post('/games/$gameId/start')) : null)),
             const SizedBox(width: 10),
             _btn('إلغاء', () => _do(() => Api.i.post('/games/$gameId/cancel')), filled: false),
           ],
@@ -394,7 +396,68 @@ class _GameScreenState extends State<GameScreen> {
     ]);
   }
 
+  int catChip = 10;
+
+  Widget _cat(Map g) {
+    final b = g['board'] as Map;
+    final players = (b['players'] as List).cast<Map>();
+    final over = b['over'] == true;
+    final winner = b['winnerUid'] as String?;
+    final last = b['last'] as Map?;
+    final items = (b['items'] as List).cast<Map>();
+    final chips = (b['chips'] as List).cast<int>();
+    final myBets = ((b['myBets'] as List?) ?? const []).cast<int>();
+    final mine = players.where((p) => p['uid'] == me);
+    final score = mine.isEmpty ? 0 : (mine.first['score'] as num).toInt();
+    final ready = mine.isNotEmpty && mine.first['ready'] == true;
+    final spent = myBets.fold<int>(0, (a, x) => a + x);
+    final myDelta = last == null ? 0 : (((last['deltas'] as Map)[me]) as num?)?.toInt() ?? 0;
+    return ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 24), children: [
+      CatBoard(
+        items: items,
+        chips: chips,
+        last: last,
+        history: ((b['history'] as List?) ?? const []).cast<int>(),
+        myBets: myBets,
+        chip: catChip,
+        canBet: !over && !busy && mine.isNotEmpty,
+        ready: ready,
+        secondsLeft: _secondsLeft(g),
+        score: score - spent,
+        round: (b['round'] as num).toInt(),
+        rounds: (b['rounds'] as num).toInt(),
+        myDelta: myDelta,
+        onChip: (v) => setState(() => catChip = v),
+        onBet: (i) => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'bet', 'item': i, 'amount': catChip})),
+        onReady: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'ready'})),
+        onClear: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'clear'})),
+      ),
+      const SizedBox(height: 14),
+      if (over) Center(child: Text(winner == null ? 'انتهت اللعبة — تعادل!' : 'انتهت اللعبة — الفائز: ${_name(winner)}', style: plex(15, w: FontWeight.w700, color: C.amber))),
+      const SizedBox(height: 10),
+      for (final p in players)
+        Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
+          child: Row(children: [
+            Avatar(name: Profiles.peek(p['uid'] as String)?.name ?? '', key2: p['uid'] as String, size: 34),
+            const SizedBox(width: 10),
+            Expanded(child: Text(_name(p['uid'] as String), style: plex(14, w: FontWeight.w500))),
+            if (!over && p['ready'] == true) Padding(padding: const EdgeInsetsDirectional.only(end: 10), child: Text('جاهز', style: plex(11.5, color: C.amber))),
+            Text('${p['score']}', style: kufi(18, color: C.amber)),
+          ]),
+        ),
+      if (over && g['hostUid'] == me)
+        Padding(padding: const EdgeInsets.only(top: 8), child: _btn('لعبة جديدة', () => _do(() async {
+              final r = await Api.i.post('/rooms/${widget.roomId}/games', body: {'kind': 'cat'}) as Map;
+              gameId = r['id'] as String;
+            }))),
+    ]);
+  }
+
   Widget _board(Map g) {
+    if (g['kind'] == 'cat') return _cat(g);
     if (g['kind'] == 'chess') return _chess(g);
     if (g['kind'] == 'wheel') return _wheel(g);
     final b = g['board'] as Map;
@@ -507,7 +570,7 @@ class _GameScreenState extends State<GameScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text('لا توجد لعبة نشطة في الغرفة', style: plex(14, color: C.muted)),
           const SizedBox(height: 16),
-          for (final k in const [['uno', 'ابدأ UNO'], ['chess', 'ابدأ الشطرنج'], ['wheel', 'ابدأ عجلة الحظ']])
+          for (final k in const [['uno', 'ابدأ UNO'], ['chess', 'ابدأ الشطرنج'], ['wheel', 'ابدأ عجلة الحظ'], ['cat', 'ابدأ القط الجشع']])
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: _btn(k[1], () => _do(() async {
@@ -530,7 +593,7 @@ class _GameScreenState extends State<GameScreen> {
           backgroundColor: C.ink,
           elevation: 0,
           iconTheme: const IconThemeData(color: C.cream),
-          title: Text(g?['kind'] == 'chess' ? 'الشطرنج' : g?['kind'] == 'wheel' ? 'عجلة الحظ' : (g?['kind'] == 'uno' ? 'UNO' : 'الألعاب'), style: kufi(18)),
+          title: Text(g?['kind'] == 'chess' ? 'الشطرنج' : g?['kind'] == 'wheel' ? 'عجلة الحظ' : g?['kind'] == 'cat' ? 'القط الجشع' : (g?['kind'] == 'uno' ? 'UNO' : 'الألعاب'), style: kufi(18)),
           actions: [
             if (g != null && g['status'] == 'playing' && host)
               TextButton(onPressed: () => _do(() => Api.i.post('/games/$gameId/cancel')), child: Text('إنهاء اللعبة', style: plex(13, color: C.red))),

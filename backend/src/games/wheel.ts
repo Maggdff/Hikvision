@@ -36,7 +36,7 @@ function spin(s: WheelState, uid: string, rng: () => number) {
 
 export const wheelEngine: GameEngine<WheelState> = {
   kind: 'wheel',
-  min: 2,
+  min: 1,
   max: 6,
   turnMs: 20_000,
   init(players, rng) {
@@ -64,7 +64,7 @@ export const wheelEngine: GameEngine<WheelState> = {
     if (turnUid(s) !== null) return null;
     const top = Math.max(...Object.values(s.scores));
     const w = s.order.filter((u) => s.scores[u] === top);
-    return w.length === 1 ? w[0]! : null; // تعادل = لا فائز
+    return w.length === 1 ? w[0]! : null; // تعادل = لا فائز (واللاعب المنفرد هو الفائز دائماً)
   },
   view(s) {
     const done = turnUid(s) === null;
