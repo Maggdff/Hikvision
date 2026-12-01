@@ -233,59 +233,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _banner(PromoBanner b) => Container(
-        height: 138,
-        margin: const EdgeInsets.only(bottom: 17),
+        height: 132,
+        margin: const EdgeInsets.only(bottom: 16),
         clipBehavior: Clip.antiAlias,
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF34483B), Color(0xFF18251E), Color(0xFF111A15)],
-            begin: Alignment.topRight,
-            end: Alignment.bottomLeft,
-          ),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: C.amber.withOpacity(.28)),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(.18), blurRadius: 18, offset: const Offset(0, 8))],
-        ),
+        decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(20)),
         child: Stack(clipBehavior: Clip.none, children: [
           PositionedDirectional(
-            top: -58,
-            end: -28,
-            child: Container(
-              width: 174,
-              height: 174,
-              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: C.amber.withOpacity(.12), width: 1.5)),
-            ),
+            bottom: -44, end: -38,
+            child: Opacity(opacity: .9, child: const Icn(Ic.crown, size: 120, color: C.onAmber, sw: 1.2)),
           ),
-          PositionedDirectional(
-            bottom: -43,
-            end: -24,
-            child: Opacity(opacity: .22, child: const Icn(Ic.crown, size: 132, color: C.amber, sw: 1.1)),
-          ),
-          PositionedDirectional(
-            top: 4,
-            end: 15,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(color: C.amber.withOpacity(.12), borderRadius: BorderRadius.circular(20), border: Border.all(color: C.amber.withOpacity(.24))),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icn(Ic.star, size: 13, color: C.amber),
-                const SizedBox(width: 5),
-                Text('VOICEUP', style: plex(9, w: FontWeight.w700, color: C.amber)),
-              ]),
-            ),
-          ),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 235),
-              child: Text(b.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: kufi(20, w: FontWeight.w700, color: C.cream, height: 1.45)),
-            ),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(b.title, style: kufi(24, w: FontWeight.w700, color: C.onAmber, height: 1.35)),
             if (b.subtitle != null) ...[
-              const SizedBox(height: 7),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 230),
-                child: Text(b.subtitle!, maxLines: 2, overflow: TextOverflow.ellipsis, style: plex(11.5, w: FontWeight.w500, color: C.muted)),
-              ),
+              const SizedBox(height: 8),
+              Text(b.subtitle!, style: plex(12, w: FontWeight.w500, color: C.onAmber)),
             ],
           ]),
         ]),
@@ -333,24 +295,9 @@ class _RoomCard extends StatelessWidget {
         Container(
           height: 158,
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [p[0], Color.lerp(p[0], C.ink, .62)!], begin: Alignment.topLeft, end: Alignment.bottomRight),
-            borderRadius: BorderRadius.circular(19),
-            border: Border.all(color: Colors.white.withOpacity(.07)),
-            boxShadow: [BoxShadow(color: Colors.black.withOpacity(.16), blurRadius: 12, offset: const Offset(0, 6))],
-          ),
+          decoration: BoxDecoration(color: p[0], borderRadius: BorderRadius.circular(18)),
           child: Stack(children: [
-            PositionedDirectional(
-              top: -25,
-              end: -18,
-              child: Container(width: 112, height: 112, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p[1].withOpacity(.12), width: 1.4))),
-            ),
-            PositionedDirectional(
-              bottom: -26,
-              start: -20,
-              child: Opacity(opacity: .10, child: const Icn(Ic.headset, size: 100, color: C.cream, sw: 1.1)),
-            ),
-            Center(child: Opacity(opacity: .9, child: Text(letter, style: kufi(48, w: FontWeight.w700, color: p[1])))),
+            Center(child: Opacity(opacity: .85, child: Text(letter, style: kufi(44, w: FontWeight.w700, color: p[1])))),
             PositionedDirectional(
               top: 10, start: 10,
               child: Container(

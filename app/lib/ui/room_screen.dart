@@ -426,42 +426,18 @@ class _RoomScreenState extends State<RoomScreen> {
           _chipBox(Row(children: [Text(compactNumber(s.giftTotal), style: plex(11.5, color: C.muted)), const SizedBox(width: 5), const DiamondIcon(12, color: C.cream, opacity: .9)])),
         ]),
       ),
-      const SizedBox(height: 18),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 14),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF343027), C.surface]),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: C.amber.withOpacity(.22)),
-            boxShadow: [BoxShadow(color: C.amber.withOpacity(.06), blurRadius: 22, spreadRadius: 1)],
-          ),
-          child: Row(children: [
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(color: C.amber.withOpacity(.13), shape: BoxShape.circle),
-              child: const Icon(Icons.workspace_premium_rounded, color: C.amber, size: 17),
-            ),
-            const SizedBox(width: 10),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('مضيف الغرفة', style: plex(10, color: C.muted)),
-              const SizedBox(height: 3),
-              Text(hostName.isEmpty ? 'المضيف' : hostName, maxLines: 1, overflow: TextOverflow.ellipsis, style: kufi(13)),
-              const SizedBox(height: 6),
-              Align(alignment: AlignmentDirectional.centerStart, child: _points(host?.points ?? 0, 10, 9, 17)),
-            ])),
-            const SizedBox(width: 10),
-            Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
-              Avatar(name: hostName, key2: s.ownerUid, size: 68, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame),
-              const Positioned(top: -9, child: Icn(Ic.crown, size: 19, color: C.amber, sw: 1.8)),
-            ]),
-          ]),
-        ),
-      ),
-      const SizedBox(height: 18),
+      const SizedBox(height: 24),
+      Column(children: [
+        Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+          Avatar(name: hostName, key2: s.ownerUid, size: 80, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame),
+          const Positioned(top: -10, child: Icn(Ic.crown, size: 18, color: C.amber, sw: 1.8)),
+        ]),
+        const SizedBox(height: 12),
+        Text(hostName.isEmpty ? 'المضيف' : hostName, style: kufi(14)),
+        const SizedBox(height: 5),
+        _points(host?.points ?? 0, 10.5, 10, 17),
+      ]),
+      const SizedBox(height: 34),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 7),
         child: GridView.count(
@@ -469,7 +445,7 @@ class _RoomScreenState extends State<RoomScreen> {
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: 14,
-          childAspectRatio: 82 / 120,
+          childAspectRatio: 82 / 108,
           children: [for (var i = 1; i < s.maxSeats; i++) _seat(s, i, speaking, muted)],
         ),
       ),
@@ -499,133 +475,40 @@ class _RoomScreenState extends State<RoomScreen> {
 
   Widget _seat(RoomState s, int i, Set<String> speaking, Set<String> muted) {
     final seat = s.seatAt(i);
-    final occupied = seat != null;
-    final isSpeaking = seat != null && speaking.contains(seat.uid);
-    final isMuted = seat != null && (muted.contains(seat.uid) || (seat.uid == me && !voice.micOn));
-    final name = seat == null ? 'مقعد ${i + 1}' : (Profiles.peek(seat.uid)?.name ?? 'مستخدم');
-    final roleLabel = seat == null ? null : (seat.role == 'moderator' ? 'مشرف' : (seat.role == 'owner' || seat.role == 'host') ? 'مضيف' : null);
-
-    return Semantics(
-      button: true,
-      label: occupied ? '$name، ${isMuted ? 'الميكروفون مكتوم' : 'على المقعد'}' : 'مقعد فارغ ${i + 1}',
-      child: InkWell(
-        onTap: () => _seatTap(i),
-        borderRadius: BorderRadius.circular(19),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-          padding: const EdgeInsets.fromLTRB(4, 9, 4, 7),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: occupied
-                  ? [C.surface2.withOpacity(.98), C.surface.withOpacity(.94)]
-                  : [C.surface.withOpacity(.72), C.ink.withOpacity(.55)],
-            ),
-            borderRadius: BorderRadius.circular(19),
-            border: Border.all(
-              color: isSpeaking ? C.amber : (occupied ? C.line : C.cream.withOpacity(.12)),
-              width: isSpeaking ? 1.7 : 1,
-            ),
-            boxShadow: isSpeaking
-                ? [BoxShadow(color: C.amber.withOpacity(.22), blurRadius: 15, spreadRadius: 1)]
-                : const [],
-          ),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            SizedBox(
-              width: 58,
-              height: 58,
-              child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
-                if (isSpeaking)
-                  Container(
-                    width: 62,
-                    height: 62,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: C.amber.withOpacity(.7), width: 1.4),
-                      boxShadow: [BoxShadow(color: C.amber.withOpacity(.18), blurRadius: 12)],
-                    ),
-                  ),
-                if (seat != null)
-                  Avatar(
-                    name: name,
-                    key2: seat.uid,
-                    size: 52,
-                    ring: isSpeaking,
-                    frame: seat.frame,
-                  )
-                else
-                  Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: C.ink.withOpacity(.48),
-                      border: Border.all(color: C.cream.withOpacity(.2), width: 1.2),
-                    ),
-                    child: const Icon(Icons.add_rounded, color: C.muted, size: 25),
-                  ),
-                if (seat != null)
-                  Positioned(
-                    bottom: -1,
-                    right: -1,
-                    child: Container(
-                      width: 19,
-                      height: 19,
-                      decoration: BoxDecoration(
-                        color: isMuted ? C.red : (isSpeaking ? const Color(0xFF45B979) : C.surface2),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: C.surface, width: 2),
-                      ),
-                      child: Icon(
-                        isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
-                        size: 10,
-                        color: Colors.white,
+    return GestureDetector(
+      onTap: () => _seatTap(i),
+      child: Column(children: [
+        SizedBox(
+          width: 56, height: 56,
+          child: seat == null
+              ? Container(
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: C.cream.withOpacity(.28), width: 1.5)),
+                  alignment: Alignment.center,
+                  child: const Icn(Ic.mic, size: 21.28, color: C.muted, sw: 1.5),
+                )
+              : Stack(clipBehavior: Clip.none, children: [
+                  Avatar(name: Profiles.peek(seat.uid)?.name ?? '', key2: seat.uid, size: 56, ring: speaking.contains(seat.uid), frame: seat.frame),
+                  if (muted.contains(seat.uid) || (seat.uid == me && !voice.micOn))
+                    Positioned(
+                      bottom: -1, right: -1,
+                      child: Container(
+                        width: 18, height: 18,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: C.red, shape: BoxShape.circle, border: Border.all(color: C.ink, width: 2)),
+                        child: const Icn(Ic.micOff, size: 10, color: Colors.white, sw: 2.2),
                       ),
                     ),
-                  ),
-                if (!occupied)
-                  Positioned(
-                    top: -2,
-                    left: -1,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                      decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(8)),
-                      child: Text('${i + 1}', style: plex(9, w: FontWeight.w700, color: C.onAmber)),
-                    ),
-                  ),
-              ]),
-            ),
-            const SizedBox(height: 7),
-            SizedBox(
-              width: double.infinity,
-              child: Text(
-                name,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: plex(10.5, w: occupied ? FontWeight.w600 : FontWeight.w400, color: occupied ? C.cream : C.muted),
-              ),
-            ),
-            const SizedBox(height: 4),
-            if (seat != null)
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                if (roleLabel != null) ...[
-                  Icon((seat.role == 'owner' || seat.role == 'host') ? Icons.workspace_premium_rounded : Icons.shield_rounded, size: 10, color: C.amber),
-                  const SizedBox(width: 3),
-                  Text(roleLabel, style: plex(9, color: C.amber)),
-                ] else ...[
-                  const CoinIcon(9),
-                  const SizedBox(width: 3),
-                  Text(compactNumber(seat.points), style: plex(9.5, color: C.muted)),
-                ],
-              ])
-            else
-              Text('اطلب الصعود', style: plex(9, color: C.muted)),
-          ]),
+                ]),
         ),
-      ),
+        const SizedBox(height: 7),
+        SizedBox(
+          width: 80,
+          child: Text(seat == null ? '${i + 1}' : (Profiles.peek(seat.uid)?.name ?? ''),
+              textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: plex(11.5, w: FontWeight.w500, color: seat == null ? C.muted : C.cream)),
+        ),
+        if (seat != null) ...[const SizedBox(height: 4), _points(seat.points, 10, 9, 16)],
+      ]),
     );
   }
 
@@ -658,112 +541,40 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   Widget _bottomBar(RoomState s) => Container(
-        height: 82,
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-        decoration: BoxDecoration(
-          color: C.surface.withOpacity(.98),
-          border: const Border(top: BorderSide(color: C.line)),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(.12), blurRadius: 18, offset: const Offset(0, -5))],
-        ),
+        height: 76,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: const BoxDecoration(color: C.surface, border: Border(top: BorderSide(color: C.line))),
         child: Row(children: [
-          _roomTool(
-            icon: Ic.grid,
-            label: 'المزيد',
+          GestureDetector(
             onTap: _openMenu,
+            child: const SizedBox(width: 44, height: 44, child: Center(child: Icn(Ic.grid, size: 24, color: C.cream))),
           ),
-          const SizedBox(width: 8),
           Expanded(
             child: Container(
-              height: 46,
-              padding: const EdgeInsetsDirectional.only(start: 15, end: 5),
-              decoration: BoxDecoration(
-                color: C.surface2,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: C.line),
+              height: 42,
+              margin: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(21)),
+              child: TextField(
+                controller: input,
+                onSubmitted: (_) => _sendText(),
+                maxLength: 300,
+                style: plex(13),
+                cursorColor: C.amber,
+                decoration: InputDecoration(border: InputBorder.none, counterText: '', hintText: 'اكتب رسالة…', hintStyle: plex(13, color: C.muted)),
               ),
-              child: Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: input,
-                    onSubmitted: (_) => _sendText(),
-                    maxLength: 300,
-                    style: plex(13),
-                    cursorColor: C.amber,
-                    decoration: InputDecoration(
-                      border: InputBorder.none,
-                      counterText: '',
-                      hintText: 'اكتب رسالة…',
-                      hintStyle: plex(13, color: C.muted),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'إرسال الرسالة',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _sendText,
-                  icon: const Icon(Icons.send_rounded, size: 19, color: C.amber),
-                ),
-              ]),
             ),
           ),
-          const SizedBox(width: 8),
-          _roomTool(
-            icon: s.mySeat != null && voice.micOn ? Ic.mic : Ic.micOff,
-            label: s.mySeat == null ? 'اطلب مقعد' : (voice.micOn ? 'الميكروفون' : 'مكتوم'),
-            active: s.mySeat != null && voice.micOn,
-            onTap: voice.connected ? () {
-              if (s.mySeat != null) {
-                voice.setMic(!voice.micOn);
-              } else {
-                var requested = false;
-                for (var i = 1; i < s.maxSeats; i++) {
-                  if (s.seatAt(i) == null) {
-                    _seatTap(i);
-                    requested = true;
-                    break;
-                  }
-                }
-                if (!requested) toast(context, 'لا توجد مقاعد فارغة');
-              }
-            } : null,
-          ),
-          const SizedBox(width: 8),
           GestureDetector(
             onTap: _openGifts,
             child: Container(
               width: 48, height: 48,
               alignment: Alignment.center,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(colors: [Color(0xFFFFD27A), C.amber], begin: Alignment.topLeft, end: Alignment.bottomRight),
-                shape: BoxShape.circle,
-                boxShadow: [BoxShadow(color: C.amber.withOpacity(.22), blurRadius: 12, offset: const Offset(0, 4))],
-              ),
-              child: const Icn(Ic.gift, size: 23, color: C.onAmber, sw: 1.9),
+              decoration: const BoxDecoration(color: C.amber, shape: BoxShape.circle),
+              child: const Icn(Ic.gift, size: 24, color: C.onAmber, sw: 1.8),
             ),
           ),
         ]),
-      );
-
-  Widget _roomTool({required String icon, required String label, required VoidCallback? onTap, bool active = false}) =>
-      Semantics(
-        button: true,
-        label: label,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(15),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            width: 46,
-            height: 48,
-            decoration: BoxDecoration(
-              color: active ? C.amber.withOpacity(.13) : C.surface2,
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(color: active ? C.amber.withOpacity(.35) : C.line),
-            ),
-            child: Center(child: Icn(icon, size: 21, color: active ? C.amber : C.cream, sw: 1.7)),
-          ),
-        ),
       );
 }
 

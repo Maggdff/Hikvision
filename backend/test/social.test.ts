@@ -85,3 +85,19 @@ d('social: follows, followed-rooms feed, banners (Postgres)', () => {
     expect(b).toEqual([{ id: expect.any(Number), title: 'فعالة', subtitle: 'تفاصيل' }]);
   });
 });
+
+describe('empty JSON bodies', () => {
+  it('PUT/DELETE/POST with Content-Type JSON and no body are accepted (follow, moderator)', async () => {
+    if (!process.env.TEST_DATABASE_URL) return;
+    const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 3 });
+    const app = buildApp({ pool, verifier: new FakeVerifier(), voice: new FakeVoice() });
+    const send = (uid: string, method: 'PUT' | 'DELETE' | 'POST', path: string) =>
+      app.inject({ method, url: `/v1${path}`, headers: { authorization: `Bearer ${uid}`, 'content-type': 'application/json' } });
+    expect((await send('uid-a', 'PUT', '/follows/uid-b')).statusCode).toBe(204);
+    expect((await send('uid-a', 'DELETE', '/follows/uid-b')).statusCode).toBe(204);
+    const bad = await app.inject({ method: 'POST', url: '/v1/dm/uid-b', headers: { authorization: 'Bearer uid-a', 'content-type': 'application/json' }, payload: '{oops' });
+    expect(bad.statusCode).toBe(400);
+    await app.close();
+    await pool.end();
+  });
+});

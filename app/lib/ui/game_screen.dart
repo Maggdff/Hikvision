@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/profiles.dart';
+import 'chess_board.dart';
+import 'wheel_board.dart';
 import 'widgets.dart';
 
 const _cardColors = <String, Color>{
@@ -72,7 +74,8 @@ class _GameScreenState extends State<GameScreen> {
     final board = g['board'] as Map?;
     final ids = <String>{
       ...((g['lobbyPlayers'] as List?) ?? const []).cast<String>(),
-      if (board != null) ...((board['players'] as List).map((p) => (p as Map)['uid'] as String)),
+      if (board != null && board['players'] is List) ...((board['players'] as List).map((p) => (p as Map)['uid'] as String)),
+      if (board != null && board['white'] is String) ...[board['white'] as String, board['black'] as String],
     };
     for (final id in ids) {
       if (Profiles.peek(id) == null) Profiles.get(id).then((_) { if (mounted) setState(() {}); });
@@ -101,7 +104,9 @@ class _GameScreenState extends State<GameScreen> {
       case 'already_drew': return 'سحبت بالفعل في هذا الدور';
       case 'draw_first': return 'اسحب ورقة أولاً';
       case 'not_enough_players': return 'تحتاج لاعبَين على الأقل';
-      case 'game_full': return 'اللعبة ممتلئة (6 لاعبين)';
+      case 'game_full': return 'اللعبة ممتلئة';
+      case 'illegal_move': case 'invalid_move': return 'حركة غير قانونية';
+      case 'no_draw_offer': return 'لا يوجد عرض تعادل';
       case 'game_started': return 'بدأت اللعبة بالفعل';
       case 'host_only': return 'البدء للمضيف فقط';
       case 'host_or_staff_only': return 'الإلغاء لمنشئ اللعبة أو مشرف الغرفة';
@@ -149,65 +154,39 @@ class _GameScreenState extends State<GameScreen> {
   Widget _card(Map c, {double w = 58, bool dim = false, bool lifted = false}) {
     final col = c['c'] as String;
     final v = c['v'] as String;
-    final base = col == 'W' ? const Color(0xFF25252D) : _cardColors[col]!;
-    final light = Color.lerp(base, Colors.white, .18)!;
+    final base = col == 'W' ? const Color(0xFF1B1B1B) : _cardColors[col]!;
     final fg = col == 'Y' ? const Color(0xFF2A1A00) : Colors.white;
     Widget face;
     if (v == 'S') {
-      face = Icon(Icons.block_rounded, color: fg, size: w * .5);
+      face = Icon(Icons.block, color: fg, size: w * .5);
     } else if (v == 'R') {
-      face = Icon(Icons.swap_horiz_rounded, color: fg, size: w * .58);
+      face = Icon(Icons.swap_horiz, color: fg, size: w * .55);
     } else if (v == 'D') {
-      face = Text('+2', style: plex(w * .36, w: FontWeight.w800, color: fg));
+      face = Text('+2', style: plex(w * .36, w: FontWeight.w700, color: fg));
     } else if (v == 'F') {
-      face = Text('+4', style: plex(w * .36, w: FontWeight.w800, color: fg));
+      face = Text('+4', style: plex(w * .36, w: FontWeight.w700, color: fg));
     } else if (v == 'W') {
       face = SizedBox(
-        width: w * .52,
-        height: w * .52,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(7),
-          child: GridView.count(
-            crossAxisCount: 2,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: EdgeInsets.zero,
-            children: [for (final k in ['R', 'Y', 'G', 'B']) Container(color: _cardColors[k])],
-          ),
+        width: w * .5, height: w * .5,
+        child: GridView.count(
+          crossAxisCount: 2, physics: const NeverScrollableScrollPhysics(),
+          children: [for (final k in ['R', 'Y', 'G', 'B']) Container(color: _cardColors[k])],
         ),
       );
     } else {
-      face = Text(v, style: plex(w * .5, w: FontWeight.w800, color: fg));
+      face = Text(v, style: plex(w * .5, w: FontWeight.w700, color: fg));
     }
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      width: w,
-      height: w * 1.45,
+      duration: const Duration(milliseconds: 150),
+      width: w, height: w * 1.45,
       margin: EdgeInsets.only(bottom: lifted ? 12 : 0),
+      alignment: Alignment.center,
       decoration: BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [dim ? light.withOpacity(.45) : light, dim ? base.withOpacity(.42) : base]),
-        borderRadius: BorderRadius.circular(13),
+        color: dim ? base.withOpacity(.4) : base,
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.white.withOpacity(dim ? .25 : .9), width: 2),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(dim ? .04 : .24), blurRadius: lifted ? 16 : 8, offset: Offset(0, lifted ? 8 : 4)),
-          if (lifted) BoxShadow(color: base.withOpacity(.28), blurRadius: 15, spreadRadius: 1),
-        ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(11),
-        child: Stack(alignment: Alignment.center, children: [
-          Transform.rotate(
-            angle: -.38,
-            child: Container(
-              width: w * .78,
-              height: w * 1.05,
-              decoration: BoxDecoration(color: Colors.white.withOpacity(dim ? .08 : .16), borderRadius: BorderRadius.circular(w)),
-            ),
-          ),
-          Positioned(top: 4, left: 5, child: Text(v == 'S' ? '⊘' : v, style: plex(w * .17, w: FontWeight.w800, color: fg.withOpacity(.85)))),
-          face,
-          Positioned(bottom: 4, right: 5, child: Transform.rotate(angle: 3.14159, child: Text(v == 'S' ? '⊘' : v, style: plex(w * .17, w: FontWeight.w800, color: fg.withOpacity(.85))))),
-        ]),
-      ),
+      child: face,
     );
   }
 
@@ -233,74 +212,29 @@ class _GameScreenState extends State<GameScreen> {
     final host = g['hostUid'] as String;
     final joined = players.contains(me);
     return Padding(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF34305A), C.surface]),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: const Color(0xFF8C7BE0).withOpacity(.35)),
+        Text('بانتظار اللاعبين', style: kufi(18)),
+        const SizedBox(height: 4),
+        Text(g['min'] == g['max'] ? 'لاعبان' : 'من ${g['min']} إلى ${g['max']} لاعبين', style: plex(12.5, color: C.muted)),
+        const SizedBox(height: 16),
+        for (final p in players)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Row(children: [
+              Avatar(name: Profiles.peek(p)?.name ?? '', key2: p, size: 40),
+              const SizedBox(width: 12),
+              Expanded(child: Text(_name(p), style: plex(14.5, w: FontWeight.w500))),
+              if (p == host) Text('المضيف', style: plex(11.5, color: C.amber)),
+            ]),
           ),
-          child: Row(children: [
-            Container(
-              width: 58,
-              height: 72,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: Colors.white.withOpacity(.1), borderRadius: BorderRadius.circular(14)),
-              child: Text('UNO', style: plex(17, w: FontWeight.w800, color: Colors.white)),
-            ),
-            const SizedBox(width: 14),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('طاولة UNO', style: kufi(18)),
-              const SizedBox(height: 4),
-              Text('اجمع أصدقاءك وابدأ التحدي', style: plex(12, color: C.muted)),
-              const SizedBox(height: 8),
-              Text('${players.length} من 6 لاعبين', style: plex(11, w: FontWeight.w700, color: C.amber)),
-            ])),
-          ]),
-        ),
-        const SizedBox(height: 18),
+        const Spacer(),
         Row(children: [
-          Text('اللاعبون', style: kufi(15)),
-          const Spacer(),
-          Text('تبدأ اللعبة عند انضمام لاعبين', style: plex(10.5, color: C.muted)),
-        ]),
-        const SizedBox(height: 10),
-        Expanded(
-          child: GridView.builder(
-            itemCount: 6,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 9, crossAxisSpacing: 9, mainAxisExtent: 82),
-            itemBuilder: (_, i) {
-              final p = i < players.length ? players[i] : null;
-              final isHost = p != null && p == host;
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-                decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: isHost ? C.amber.withOpacity(.5) : C.line)),
-                child: Row(children: [
-                  if (p == null)
-                    Container(width: 43, height: 43, decoration: BoxDecoration(color: C.surface2, shape: BoxShape.circle), child: const Icon(Icons.person_add_alt_1_rounded, color: C.muted, size: 19))
-                  else
-                    Avatar(name: Profiles.peek(p)?.name ?? '', key2: p, size: 43, ring: isHost),
-                  const SizedBox(width: 9),
-                  Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(p == null ? 'مقعد متاح' : _name(p), maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(11.5, w: FontWeight.w600, color: p == null ? C.muted : C.cream)),
-                    const SizedBox(height: 3),
-                    Text(isHost ? 'منشئ اللعبة' : (p == null ? 'بانتظار لاعب' : 'جاهز'), style: plex(9.5, color: isHost ? C.amber : C.muted)),
-                  ])),
-                  if (isHost) const Icon(Icons.workspace_premium_rounded, color: C.amber, size: 17),
-                ]),
-              );
-            },
-          ),
-        ),
-        Row(children: [
-          if (!joined) Expanded(child: _btn('انضمام للطاولة', () => _do(() => Api.i.post('/games/$gameId/join')))),
-          if (joined && host != me) Expanded(child: _btn('مغادرة الطاولة', () => _do(() => Api.i.post('/games/$gameId/leave')), filled: false)),
+          if (!joined) Expanded(child: _btn('انضمام', () => _do(() => Api.i.post('/games/$gameId/join')))),
+          if (joined && host != me) Expanded(child: _btn('مغادرة', () => _do(() => Api.i.post('/games/$gameId/leave')), filled: false)),
           if (host == me) ...[
             Expanded(child: _btn('ابدأ اللعبة', players.length >= 2 ? () => _do(() => Api.i.post('/games/$gameId/start')) : null)),
-            const SizedBox(width: 9),
+            const SizedBox(width: 10),
             _btn('إلغاء', () => _do(() => Api.i.post('/games/$gameId/cancel')), filled: false),
           ],
         ]),
@@ -330,7 +264,139 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  Widget _chess(Map g) {
+    final b = g['board'] as Map;
+    final white = b['white'] as String, black = b['black'] as String;
+    final you = b['you'] as String?;
+    final over = b['over'] as Map?;
+    final turnUid = b['turnUid'] as String?;
+    final myTurn = turnUid == me;
+    final legal = <String, List<String>>{
+      for (final e in (b['legal'] as Map).entries) e.key as String: (e.value as List).cast<String>(),
+    };
+    final flipped = you == 'b';
+    final top = flipped ? white : black, bottom = flipped ? black : white;
+    final offer = b['drawOfferBy'] as String?;
+    Widget side(String uid, bool isTop) => Padding(
+          padding: EdgeInsets.fromLTRB(16, isTop ? 4 : 10, 16, isTop ? 10 : 4),
+          child: Row(children: [
+            Avatar(name: Profiles.peek(uid)?.name ?? '', key2: uid, size: 36),
+            const SizedBox(width: 10),
+            Expanded(child: Text(_name(uid), style: plex(14, w: FontWeight.w500))),
+            Text(uid == white ? 'الأبيض' : 'الأسود', style: plex(11.5, color: C.muted)),
+            if (turnUid == uid) ...[
+              const SizedBox(width: 10),
+              Text('${_secondsLeft(g)}ث', style: plex(12.5, w: FontWeight.w600, color: C.amber)),
+            ],
+          ]),
+        );
+    String status() {
+      if (over != null) {
+        final w = over['winner'] as String?;
+        final why = const {
+          'checkmate': 'كش مات', 'stalemate': 'تعادل (لا حركات)', 'draw': 'تعادل', 'resign': 'استسلام',
+          'timeout': 'انتهى الوقت', 'agreement': 'تعادل بالاتفاق',
+        }[over['reason']] ?? '';
+        return w == null ? why : '$why — الفائز: ${_name(w)}';
+      }
+      if (b['inCheck'] == true) return myTurn ? 'كش! دورك' : 'كش على ${_name(turnUid ?? '')}';
+      return myTurn ? 'دورك' : (you == null ? 'دور ${_name(turnUid ?? '')}' : 'بانتظار الخصم');
+    }
+    return Column(children: [
+      side(top, true),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: ChessBoard(
+          fen: b['fen'] as String,
+          flipped: flipped,
+          legal: legal,
+          lastMove: b['lastMove'] as Map?,
+          inCheck: b['inCheck'] == true,
+          turn: b['turn'] as String,
+          enabled: myTurn && over == null && !busy,
+          onMove: (f, t, p) => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'move', 'from': f, 'to': t, if (p != null) 'promotion': p})),
+        ),
+      ),
+      side(bottom, false),
+      Text(status(), style: plex(14, w: FontWeight.w600, color: over != null ? C.amber : C.cream)),
+      const SizedBox(height: 12),
+      if (you != null && over == null)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(children: [
+            Expanded(child: _btn('استسلام', () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'resign'})), filled: false)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: offer != null && offer != me
+                  ? _btn('قبول التعادل', () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'acceptDraw'})))
+                  : _btn(offer == me ? 'تم عرض التعادل' : 'عرض تعادل', offer == me ? null : () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'offerDraw'})), filled: false),
+            ),
+          ]),
+        ),
+      if (over != null && g['hostUid'] == me)
+        Padding(padding: const EdgeInsets.only(top: 4), child: _btn('لعبة جديدة', () => _do(() async {
+              final r = await Api.i.post('/rooms/${widget.roomId}/games', body: {'kind': 'chess'}) as Map;
+              gameId = r['id'] as String;
+            }))),
+    ]);
+  }
+
+  Widget _wheel(Map g) {
+    final b = g['board'] as Map;
+    final players = (b['players'] as List).cast<Map>();
+    final turn = b['turnUid'] as String?;
+    final over = b['over'] == true;
+    final winner = b['winnerUid'] as String?;
+    final last = b['last'] as Map?;
+    String lastText() {
+      if (last == null) return 'ابدأ — اللاعب صاحب الدور يلفّ العجلة';
+      final gained = (last['gained'] as num).toInt();
+      return '${_name(last['uid'] as String)}: ${gained >= 0 ? '+$gained' : '$gained'} نقطة';
+    }
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+      Center(child: Text(over ? 'انتهت اللعبة' : 'الجولة ${b['round']} من ${b['rounds']}', style: plex(13, color: C.muted))),
+      const SizedBox(height: 8),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: WheelBoard(
+          segments: (b['segments'] as List).cast<Map>(),
+          last: last,
+          canSpin: turn == me && !over && !busy,
+          onSpin: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'spin'})),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Center(child: Text(lastText(), style: plex(14, w: FontWeight.w600, color: C.amber))),
+      const SizedBox(height: 4),
+      Center(child: Text(over ? (winner == null ? 'تعادل!' : 'الفائز: ${_name(winner)}') : (turn == me ? 'دورك — ${_secondsLeft(g)}ث' : 'دور ${_name(turn ?? '')} — ${_secondsLeft(g)}ث'), style: plex(13, color: C.cream))),
+      const SizedBox(height: 14),
+      for (final p in players)
+        Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: C.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: p['uid'] == turn ? C.amber : C.line, width: p['uid'] == turn ? 2 : 1),
+          ),
+          child: Row(children: [
+            Avatar(name: Profiles.peek(p['uid'] as String)?.name ?? '', key2: p['uid'] as String, size: 34),
+            const SizedBox(width: 10),
+            Expanded(child: Text(_name(p['uid'] as String), style: plex(14, w: FontWeight.w500))),
+            Text('${p['score']}', style: kufi(18, color: C.amber)),
+          ]),
+        ),
+      if (over && g['hostUid'] == me)
+        Padding(padding: const EdgeInsets.only(top: 8), child: _btn('لعبة جديدة', () => _do(() async {
+              final r = await Api.i.post('/rooms/${widget.roomId}/games', body: {'kind': 'wheel'}) as Map;
+              gameId = r['id'] as String;
+            }))),
+    ]);
+  }
+
   Widget _board(Map g) {
+    if (g['kind'] == 'chess') return _chess(g);
+    if (g['kind'] == 'wheel') return _wheel(g);
     final b = g['board'] as Map;
     final players = (b['players'] as List).cast<Map>();
     final turn = b['turnUid'] as String?;
@@ -343,29 +409,25 @@ class _GameScreenState extends State<GameScreen> {
     final color = b['color'] as String;
     return Column(children: [
       SizedBox(
-        height: 104,
+        height: 84,
         child: ListView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           children: [
             for (final p in players)
               Container(
-                width: 92,
+                width: 78,
                 margin: const EdgeInsetsDirectional.only(end: 8),
-                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 5),
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  gradient: p['uid'] == turn ? LinearGradient(colors: [C.amber.withOpacity(.16), C.surface]) : null,
-                  color: p['uid'] == turn ? null : C.surface,
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(color: p['uid'] == turn ? C.amber : C.line, width: p['uid'] == turn ? 1.6 : 1),
-                  boxShadow: p['uid'] == turn ? [BoxShadow(color: C.amber.withOpacity(.12), blurRadius: 12)] : const [],
+                  color: C.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: p['uid'] == turn ? C.amber : C.line, width: p['uid'] == turn ? 2 : 1),
                 ),
                 child: Column(children: [
-                  Avatar(name: Profiles.peek(p['uid'] as String)?.name ?? '', key2: p['uid'] as String, size: 34, ring: p['uid'] == turn),
-                  const SizedBox(height: 4),
-                  Text(_name(p['uid'] as String), maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(10, w: FontWeight.w600)),
-                  const SizedBox(height: 2),
-                  Text('${p['cards']} ورقة', style: plex(9.5, color: (p['cards'] as int) == 1 ? C.amber : C.muted)),
+                  Text(_name(p['uid'] as String), maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(12, w: FontWeight.w500)),
+                  const SizedBox(height: 6),
+                  Text('${p['cards']} ورقة', style: plex(11.5, color: (p['cards'] as int) == 1 ? C.amber : C.muted)),
                 ]),
               ),
           ],
@@ -445,10 +507,14 @@ class _GameScreenState extends State<GameScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text('لا توجد لعبة نشطة في الغرفة', style: plex(14, color: C.muted)),
           const SizedBox(height: 16),
-          _btn('ابدأ UNO', () => _do(() async {
-                final r = await Api.i.post('/rooms/${widget.roomId}/games', body: {'kind': 'uno'}) as Map;
-                gameId = r['id'] as String;
-              })),
+          for (final k in const [['uno', 'ابدأ UNO'], ['chess', 'ابدأ الشطرنج'], ['wheel', 'ابدأ عجلة الحظ']])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _btn(k[1], () => _do(() async {
+                    final r = await Api.i.post('/rooms/${widget.roomId}/games', body: {'kind': k[0]}) as Map;
+                    gameId = r['id'] as String;
+                  })),
+            ),
         ]),
       );
 
@@ -464,7 +530,7 @@ class _GameScreenState extends State<GameScreen> {
           backgroundColor: C.ink,
           elevation: 0,
           iconTheme: const IconThemeData(color: C.cream),
-          title: Text('UNO', style: kufi(18)),
+          title: Text(g?['kind'] == 'chess' ? 'الشطرنج' : g?['kind'] == 'wheel' ? 'عجلة الحظ' : (g?['kind'] == 'uno' ? 'UNO' : 'الألعاب'), style: kufi(18)),
           actions: [
             if (g != null && g['status'] == 'playing' && host)
               TextButton(onPressed: () => _do(() => Api.i.post('/games/$gameId/cancel')), child: Text('إنهاء اللعبة', style: plex(13, color: C.red))),

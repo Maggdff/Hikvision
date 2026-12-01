@@ -56,7 +56,7 @@ d('games API: UNO in a room (Postgres)', () => {
 
   it('lobby: one active game per room, join/leave, host-only start, min players', async () => {
     const rid = await room();
-    expect((await call('uid-h', 'POST', `/rooms/${rid}/games`, { kind: 'chess' })).statusCode).toBe(400);
+    expect((await call('uid-h', 'POST', `/rooms/${rid}/games`, { kind: 'xyz' })).statusCode).toBe(400);
     const gid = (await call('uid-h', 'POST', `/rooms/${rid}/games`, { kind: 'uno' })).json().id as string;
     expect((await call('uid-b', 'POST', `/rooms/${rid}/games`, { kind: 'uno' })).statusCode).toBe(409);
     expect((await call('uid-b', 'GET', `/rooms/${rid}/game`)).json().game).toMatchObject({ id: gid, status: 'lobby', players: 1 });

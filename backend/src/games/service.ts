@@ -1,12 +1,12 @@
 import type pg from 'pg';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
-import * as uno from './uno.js';
-
-const TURN_MS = 40_000;
+import type { GameEngine } from './engine.js';
+import { ENGINES } from './registry.js';
+import type { Rng } from './uno.js';
 
 interface GameRow {
   id: string; room_id: string; kind: string; status: string; host_uid: string;
-  state: uno.UnoState | null; version: number; winner_uid: string | null;
+  state: any; version: number; winner_uid: string | null;
   deadline_ms: string | null; server_ms: string;
 }
 
@@ -20,7 +20,7 @@ export class GameService {
   constructor(
     private readonly pool: pg.Pool,
     private readonly rooms: RoomChecks,
-    private readonly rng: uno.Rng = Math.random,
+    private readonly rng: Rng = Math.random,
   ) {}
 
   private async tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
@@ -55,14 +55,21 @@ export class GameService {
     return r.rows.map((x) => x.uid as string);
   }
 
-  private async save(c: pg.PoolClient, g: GameRow, state: uno.UnoState): Promise<void> {
-    const finished = state.winner !== null;
+  private engine(kind: string): GameEngine<any> {
+    const e = ENGINES[kind];
+    if (!e) throw badRequest('invalid_kind');
+    return e;
+  }
+
+  private async save(c: pg.PoolClient, g: GameRow, state: unknown): Promise<void> {
+    const e = this.engine(g.kind);
+    const finished = e.finished(state);
     await c.query(
       `UPDATE games SET state = $2, version = version + 1, updated_at = now(),
               status = CASE WHEN $3 THEN 'finished' ELSE status END, winner_uid = $4,
               turn_deadline = CASE WHEN $3 THEN NULL ELSE now() + ($5 || ' milliseconds')::interval END
         WHERE id = $1`,
-      [g.id, JSON.stringify(state), finished, state.winner, String(TURN_MS)],
+      [g.id, JSON.stringify(state), finished, e.winner(state), String(e.turnMs)],
     );
   }
 
@@ -70,13 +77,13 @@ export class GameService {
   private async expire(c: pg.PoolClient, g: GameRow): Promise<GameRow> {
     if (g.status !== 'playing' || !g.state || g.deadline_ms === null) return g;
     if (Number(g.server_ms) <= Number(g.deadline_ms)) return g;
-    uno.autoPlay(g.state, this.rng);
+    this.engine(g.kind).timeout(g.state, this.rng);
     await this.save(c, g, g.state);
     return this.load(c, g.id, true);
   }
 
   async create(uid: string, roomId: string, kind: string) {
-    if (kind !== 'uno') throw badRequest('invalid_kind');
+    this.engine(kind);
     await this.rooms.assertCanEnter(uid, roomId);
     try {
       return await this.tx(async (c) => {
@@ -98,7 +105,7 @@ export class GameService {
       if (g.status !== 'lobby') throw conflict('game_started');
       const ps = await this.players(c, gameId);
       if (ps.includes(uid)) return;
-      if (ps.length >= uno.MAX_PLAYERS) throw conflict('game_full');
+      if (ps.length >= this.engine(g.kind).max) throw conflict('game_full');
       await c.query('INSERT INTO game_players(game_id, uid) VALUES ($1,$2)', [gameId, uid]);
     });
   }
@@ -118,8 +125,9 @@ export class GameService {
       if (g.host_uid !== uid) throw forbidden('host_only');
       if (g.status !== 'lobby') throw conflict('game_started');
       const ps = await this.players(c, gameId);
-      if (ps.length < uno.MIN_PLAYERS) throw conflict('not_enough_players');
-      const state = uno.newGame(ps, this.rng);
+      const e = this.engine(g.kind);
+      if (ps.length < e.min) throw conflict('not_enough_players');
+      const state = e.init(ps, this.rng);
       await c.query(`UPDATE games SET status = 'playing' WHERE id = $1`, [gameId]);
       await this.save(c, g, state);
     });
@@ -131,23 +139,16 @@ export class GameService {
     await this.pool.query(`UPDATE games SET status = 'cancelled', updated_at = now() WHERE id = $1 AND status IN ('lobby','playing')`, [gameId]);
   }
 
-  async action(uid: string, gameId: string, b: { type?: unknown; card?: unknown; color?: unknown }) {
+  async action(uid: string, gameId: string, b: Record<string, unknown>) {
     await this.tx(async (c) => {
       let g = await this.load(c, gameId, true);
       if (g.status !== 'playing' || !g.state) throw conflict('game_not_playing');
-      if (!g.state.order.includes(uid)) throw forbidden('not_a_player');
+      const e = this.engine(g.kind);
+      if (!e.players(g.state).includes(uid)) throw forbidden('not_a_player');
       g = await this.expire(c, g);
       const s = g.state!;
       if (g.status !== 'playing') throw conflict('game_not_playing');
-      if (b.type === 'play') {
-        uno.play(s, uid, Number(b.card), typeof b.color === 'string' ? b.color : null, this.rng);
-      } else if (b.type === 'draw') {
-        uno.draw(s, uid, this.rng);
-      } else if (b.type === 'pass') {
-        uno.pass(s, uid);
-      } else {
-        throw badRequest('invalid_action');
-      }
+      e.act(s, uid, b, this.rng);
       await this.save(c, g, s);
     });
     return this.get(uid, gameId);
@@ -171,7 +172,9 @@ export class GameService {
       version: g.version,
       deadlineMs: g.status === 'playing' && g.deadline_ms !== null ? Number(g.deadline_ms) : null,
       serverTimeMs: Number((await this.pool.query('SELECT (EXTRACT(EPOCH FROM now()) * 1000)::bigint AS t')).rows[0].t),
-      board: g.state ? uno.view(g.state, uid) : null,
+      board: g.state ? this.engine(g.kind).view(g.state, uid) : null,
+      min: this.engine(g.kind).min,
+      max: this.engine(g.kind).max,
     };
   }
 

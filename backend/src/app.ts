@@ -79,6 +79,12 @@ export function buildApp(deps?: AppDeps) {
   };
   const photos = new PhotoService(deps.pool, deps.photoStore);
   // صور خام (يصغّرها التطبيق قبل الرفع؛ الحد 1.5MB)
+  // جسم JSON فارغ مقبول (PUT/DELETE/POST بلا جسم تحمل Content-Type: application/json) بدل رفضه بـ 400
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    const text = typeof body === 'string' ? body : body.toString('utf8');
+    if (text.trim() === '') return done(null, undefined);
+    try { done(null, JSON.parse(text)); } catch { done(new HttpError(400, 'invalid_json'), undefined); }
+  });
   // ملفات صوتية خام يرفعها المضيف/المشرف (الحد 20MB)
   for (const t of ['audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'application/octet-stream']) {
     app.addContentTypeParser(t, { parseAs: 'buffer', bodyLimit: 21_000_000 }, (_req, body, done) => done(null, body));
@@ -255,7 +261,7 @@ export function buildApp(deps?: AppDeps) {
       return reply.status(204).send();
     });
     api.post<{ Params: { id: string } }>('/games/:id/action', async (req) =>
-      games.action(req.uid, uuidParam(req.params.id), (req.body ?? {}) as { type?: unknown; card?: unknown; color?: unknown }));
+      games.action(req.uid, uuidParam(req.params.id), (req.body ?? {}) as Record<string, unknown>));
 
     // الرسائل الخاصة
     api.get('/dm', async (req) => ({ threads: await dm.threads(req.uid) }));

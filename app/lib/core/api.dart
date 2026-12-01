@@ -77,6 +77,8 @@ class Api {
     try {
       final req = await _client.openUrl(method, _uri(path)).timeout(const Duration(seconds: 20));
       (await _headers(idemKey: idemKey)).forEach(req.headers.set);
+      // طلب بلا جسم (مثل PUT/DELETE للمتابعة وتعيين المشرف) لا يحمل Content-Type: JSON وإلا يرفضه Fastify كجسم فارغ
+      if (body == null) req.headers.removeAll('Content-Type');
       if (body != null) req.add(utf8.encode(jsonEncode(body)));
       final res = await req.close().timeout(const Duration(seconds: 20));
       final text = await res.transform(utf8.decoder).join();
