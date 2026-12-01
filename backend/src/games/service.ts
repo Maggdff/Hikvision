@@ -61,6 +61,61 @@ export class GameService {
     return e;
   }
 
+  private async walletBalances(q: pg.Pool | pg.PoolClient, uids: string[]): Promise<Record<string, number>> {
+    const r = await q.query(
+      `SELECT a.code, COALESCE(SUM(e.amount) FILTER (WHERE e.direction = 'credit'), 0)
+                    - COALESCE(SUM(e.amount) FILTER (WHERE e.direction = 'debit'), 0) AS bal
+         FROM ledger_accounts a LEFT JOIN ledger_entries e ON e.account_id = a.id
+        WHERE a.code = ANY($1) GROUP BY a.code`,
+      [uids.map((u) => `wallet:${u}`)],
+    );
+    const out: Record<string, number> = Object.fromEntries(uids.map((u) => [u, 0]));
+    for (const x of r.rows) out[(x.code as string).slice(7)] = Number(x.bal);
+    return out;
+  }
+
+  /**
+   * ألعاب العملات: يقفل محافظ اللاعبين (بترتيب ثابت)، يحقن الرصيد في المحرك، ينفّذ الحركة،
+   * ثم يسجّل صافي كل جولة محسومة في الدفتر داخل نفس المعاملة (فلا رصيد يُكتب خارج الدفتر).
+   */
+  private async withCoins(c: pg.PoolClient, g: GameRow, state: any, run: () => void): Promise<void> {
+    const e = this.engine(g.kind);
+    if (!e.usesCoins || !e.sync || !e.settlements) {
+      run();
+      return;
+    }
+    const uids = [...e.players(state)].sort();
+    const ids: Record<string, number> = {};
+    for (const u of uids) {
+      await c.query(
+        `INSERT INTO ledger_accounts(code, name, kind, currency) VALUES ($1,$2,'wallet_points','COIN') ON CONFLICT (code) DO NOTHING`,
+        [`wallet:${u}`, `Wallet ${u}`],
+      );
+      ids[u] = Number((await c.query('SELECT id FROM ledger_accounts WHERE code = $1 FOR UPDATE', [`wallet:${u}`])).rows[0].id);
+    }
+    const bal = await this.walletBalances(c, uids);
+    e.sync(state, bal);
+    const prev = state.last?.seq ?? 0;
+    run();
+    const house = Number((await c.query(`SELECT id FROM ledger_accounts WHERE code = 'platform:games'`)).rows[0].id);
+    for (const st of e.settlements(state, prev)) {
+      if (bal[st.uid]! < st.stake) {
+        e.voidPlayer?.(state, st.uid); // رصيد لم يعد يكفي (صُرف في مكان آخر): تُلغى جولته
+        continue;
+      }
+      const net = st.payout - st.stake;
+      if (net === 0) continue;
+      const t = await c.query(
+        `INSERT INTO ledger_transactions(idempotency_key, type, metadata) VALUES ($1,'game_round',$2) RETURNING id`,
+        [`game:${g.id}:${state.last.seq}:${st.uid}`, JSON.stringify({ gameId: g.id, kind: g.kind, uid: st.uid, stake: st.stake, payout: st.payout })],
+      );
+      const [from, to] = net > 0 ? [house, ids[st.uid]!] : [ids[st.uid]!, house];
+      const amt = Math.abs(net);
+      await c.query(`INSERT INTO ledger_entries(transaction_id, account_id, direction, amount) VALUES ($1,$2,'debit',$3)`, [t.rows[0].id, from, amt]);
+      await c.query(`INSERT INTO ledger_entries(transaction_id, account_id, direction, amount) VALUES ($1,$2,'credit',$3)`, [t.rows[0].id, to, amt]);
+    }
+  }
+
   private async save(c: pg.PoolClient, g: GameRow, state: unknown): Promise<void> {
     const e = this.engine(g.kind);
     const finished = e.finished(state);
@@ -77,7 +132,7 @@ export class GameService {
   private async expire(c: pg.PoolClient, g: GameRow): Promise<GameRow> {
     if (g.status !== 'playing' || !g.state || g.deadline_ms === null) return g;
     if (Number(g.server_ms) <= Number(g.deadline_ms)) return g;
-    this.engine(g.kind).timeout(g.state, this.rng);
+    await this.withCoins(c, g, g.state, () => this.engine(g.kind).timeout(g.state, this.rng));
     await this.save(c, g, g.state);
     return this.load(c, g.id, true);
   }
@@ -148,7 +203,7 @@ export class GameService {
       g = await this.expire(c, g);
       const s = g.state!;
       if (g.status !== 'playing') throw conflict('game_not_playing');
-      e.act(s, uid, b, this.rng);
+      await this.withCoins(c, g, s, () => e.act(s, uid, b, this.rng));
       await this.save(c, g, s);
     });
     return this.get(uid, gameId);
@@ -161,6 +216,8 @@ export class GameService {
       g = await this.tx(async (c) => this.expire(c, await this.load(c, gameId, true)));
     }
     const ps = await this.players(this.pool, gameId);
+    const e0 = this.engine(g.kind);
+    if (g.state && e0.usesCoins && e0.sync) e0.sync(g.state, await this.walletBalances(this.pool, e0.players(g.state)));
     return {
       id: g.id,
       roomId: g.room_id,

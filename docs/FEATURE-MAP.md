@@ -76,3 +76,9 @@
 - `art.dart` (painters: farm backdrop, wood, food ×8, crowned cat, chips, coin, basket, pot, coin burst), `wheel.dart` (8 plates on wide wooden spokes, lit hub, rotates then returns upright), `screen.dart` (header, bet panel, info pills, results strip, history sheet, win popup).
 - Server: 8 items (دجاجة ×45, طماطم ×5, بقرة ×15, فلفل ×5, سمكة ×25, جزر ×5, جمبري ×10, ذرة ×5), multi-bet per round, `log` per viewer. Game points only.
 - Not yet compiled or run on a device; CI log is the first check.
+
+## Greedy Cat uses real wallet coins
+- Migration 016: ledger type `game_round` + house account `platform:games`.
+- GameService.withCoins: locks player wallets (sorted), injects balances into the engine, runs the move, then posts ONE ledger transaction per player per resolved round (net win/loss vs house). No balance is written outside the ledger.
+- Limits: 2000 coins max total bet per round; bets validated against live balance; if a balance dropped before settlement the player's round is voided (no charge, no payout).
+- There is no cash-out in the codebase. Keep game winnings non-withdrawable (see store policy notes) — real-money gambling rules apply otherwise.

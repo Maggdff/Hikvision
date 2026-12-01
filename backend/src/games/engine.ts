@@ -16,4 +16,11 @@ export interface GameEngine<S = unknown> {
   winner(s: S): string | null;
   /** عرض لمشاهد: لا يكشف ما يخفيه اللاعبون. */
   view(s: S, viewer: string): unknown;
+
+  // ألعاب العملات: الخادم يحقن أرصدة المحفظة قبل كل حركة ويسوّي الدفتر بعد حسم الجولة.
+  readonly usesCoins?: boolean;
+  sync?(s: S, balances: Record<string, number>): void;
+  settlements?(s: S, prevSeq: number): { uid: string; stake: number; payout: number }[];
+  /** إبطال جولة لاعب عجز رصيده عند التسوية (سباق نادر): لا خصم ولا ربح. */
+  voidPlayer?(s: S, uid: string): void;
 }

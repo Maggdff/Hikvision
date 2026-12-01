@@ -107,6 +107,8 @@ class _GameScreenState extends State<GameScreen> {
       case 'draw_first': return 'اسحب ورقة أولاً';
       case 'not_enough_players': return 'عدد اللاعبين غير كافٍ';
       case 'no_points': return 'نفدت نقاطك';
+      case 'insufficient_funds': return 'رصيدك من العملات لا يكفي لهذا الرهان';
+      case 'bet_limit': return 'تجاوزت سقف الرهان في الجولة (2000 عملة)';
       case 'game_full': return 'اللعبة ممتلئة';
       case 'illegal_move': case 'invalid_move': return 'حركة غير قانونية';
       case 'no_draw_offer': return 'لا يوجد عرض تعادل';
