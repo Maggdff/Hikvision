@@ -27,6 +27,7 @@ class _GiftSheetState extends State<GiftSheet> {
   String? error;
   Gift? picked;
   String? recipient;
+  String tierFilter = 'all';
   bool sending = false;
 
   @override
@@ -45,9 +46,11 @@ class _GiftSheetState extends State<GiftSheet> {
       final g = await Api.i.get('/gifts') as Map;
       final w = await Api.i.get('/wallet') as Map;
       if (!mounted) return;
+      final loaded = (g['gifts'] as List).map((e) => Gift.fromJson(e as Map)).toList();
       setState(() {
-        gifts = (g['gifts'] as List).map((e) => Gift.fromJson(e as Map)).toList();
+        gifts = loaded;
         balance = (w['balance'] as num).toInt();
+        if (picked != null && !loaded.any((x) => x.id == picked!.id)) picked = null;
       });
     } on ApiException catch (e) {
       if (mounted) setState(() => error = e.message);
@@ -72,121 +75,230 @@ class _GiftSheetState extends State<GiftSheet> {
     }
   }
 
+  List<Gift> get visibleGifts {
+    final all = gifts ?? const <Gift>[];
+    if (tierFilter == 'all') return all;
+    return all.where((g) => g.tier == tierFilter).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final others = widget.seats.where((s) => s.uid != widget.myUid).toList();
+    final recipientName = recipient == null ? 'اختر مستلماً' : (Profiles.peek(recipient!)?.name ?? 'مستخدم');
     return Container(
-      height: 520,
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+      height: MediaQuery.of(context).size.height * .76,
+      constraints: const BoxConstraints(maxHeight: 680, minHeight: 470),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
       decoration: const BoxDecoration(
         color: C.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         boxShadow: [BoxShadow(color: Color(0x80000000), blurRadius: 40, offset: Offset(0, -12))],
       ),
       child: Column(children: [
-        Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 14), decoration: BoxDecoration(color: C.cream.withOpacity(.18), borderRadius: BorderRadius.circular(2))),
-        if (others.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text('لا يوجد أحد على المقاعد لاستلام الهدية', style: plex(12, color: C.muted)),
-          )
-        else
-          Wrap(spacing: 10, alignment: WrapAlignment.center, children: [
-            for (final s in others)
-              GestureDetector(
-                onTap: () => setState(() => recipient = s.uid),
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Avatar(name: Profiles.peek(s.uid)?.name ?? '', key2: s.uid, size: 40, ring: recipient == s.uid),
+        Container(width: 38, height: 4, margin: const EdgeInsets.only(bottom: 15), decoration: BoxDecoration(color: C.cream.withOpacity(.2), borderRadius: BorderRadius.circular(3))),
+        Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('إرسال هدية', style: kufi(17)),
+            const SizedBox(height: 3),
+            Text('اختر شخصاً وهدية لإرسالها إلى الغرفة', style: plex(11.5, color: C.muted)),
+          ])),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line)),
+            child: Row(children: [
+              const CoinIcon(16),
+              const SizedBox(width: 6),
+              Text(balance == null ? '—' : groupedNumber(balance!), style: plex(13, w: FontWeight.w700, color: C.amber)),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 16),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(11),
+          decoration: BoxDecoration(
+            color: C.surface2.withOpacity(.72),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: C.line),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Text('المستلم', style: plex(11.5, color: C.muted)),
+              const Spacer(),
+              Text(recipientName, style: plex(11.5, w: FontWeight.w600, color: C.amber)),
+            ]),
+            const SizedBox(height: 9),
+            if (others.isEmpty)
+              Text('لا يوجد مستخدم آخر على المقاعد حالياً', style: plex(11.5, color: C.muted))
+            else
+              SizedBox(
+                height: 57,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: others.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                  itemBuilder: (_, i) {
+                    final seat = others[i];
+                    final selected = recipient == seat.uid;
+                    final name = Profiles.peek(seat.uid)?.name ?? 'مستخدم';
+                    return InkWell(
+                      onTap: () => setState(() => recipient = seat.uid),
+                      borderRadius: BorderRadius.circular(13),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: selected ? C.amber.withOpacity(.12) : Colors.transparent,
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(color: selected ? C.amber : Colors.transparent),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Avatar(name: name, key2: seat.uid, size: 38, ring: selected, frame: seat.frame),
+                          const SizedBox(width: 6),
+                          Text(name, style: plex(10.5, color: selected ? C.amber : C.cream)),
+                        ]),
+                      ),
+                    );
+                  },
                 ),
               ),
-          ]),
-        Container(
-          margin: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.line))),
-          child: Row(children: [
-            Container(
-              padding: const EdgeInsets.only(bottom: 10),
-              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.amber, width: 2))),
-              child: Text('الهدايا', style: plex(14, w: FontWeight.w600)),
-            ),
           ]),
         ),
+        const SizedBox(height: 15),
+        Row(children: [
+          Text('اختر الهدية', style: plex(13.5, w: FontWeight.w700)),
+          const Spacer(),
+          Text('${visibleGifts.length} هدية', style: plex(10.5, color: C.muted)),
+        ]),
+        const SizedBox(height: 9),
+        SizedBox(
+          height: 34,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              _filterChip('all', 'الكل'),
+              const SizedBox(width: 7),
+              _filterChip('small', 'عادية'),
+              const SizedBox(width: 7),
+              _filterChip('medium', 'مميزة'),
+              const SizedBox(width: 7),
+              _filterChip('large', 'فاخرة'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
         Expanded(child: _grid()),
-        Padding(
-          padding: EdgeInsets.fromLTRB(4, 8, 4, 12 + MediaQuery.of(context).padding.bottom),
-          child: Row(children: [
-            Container(
-              height: 46,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(children: [
-                Text(balance == null ? '—' : groupedNumber(balance!), style: plex(15, w: FontWeight.w600)),
-                const SizedBox(width: 8),
-                const CoinIcon(18),
-              ]),
-            ),
-            const Spacer(),
-            GestureDetector(
-              onTap: (picked == null || recipient == null) ? null : _send,
-              child: Opacity(
-                opacity: (picked == null || recipient == null) ? .5 : 1,
-                child: Container(
-                  height: 46,
-                  width: 120,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(23)),
-                  child: sending
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: C.onAmber))
-                      : Text('إرسال', style: plex(15, w: FontWeight.w600, color: C.onAmber)),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 9, 0, 12),
+            child: Row(children: [
+              Expanded(child: picked == null
+                  ? Text('لم يتم اختيار هدية', style: plex(11.5, color: C.muted))
+                  : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Text(picked!.nameAr, style: plex(12.5, w: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      Row(children: [const CoinIcon(11), const SizedBox(width: 4), Text(groupedNumber(picked!.priceCoins), style: plex(11, color: C.amber))]),
+                    ])),
+              const SizedBox(width: 10),
+              SizedBox(
+                height: 46,
+                width: 132,
+                child: ElevatedButton.icon(
+                  onPressed: (picked == null || recipient == null || sending) ? null : _send,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: C.amber,
+                    foregroundColor: C.onAmber,
+                    disabledBackgroundColor: C.surface2,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    elevation: 0,
+                  ),
+                  icon: sending ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: C.onAmber)) : const Icon(Icons.card_giftcard_rounded, size: 18),
+                  label: Text(sending ? 'جارٍ الإرسال' : 'إرسال الهدية', style: plex(12, w: FontWeight.w700, color: (picked == null || recipient == null) ? C.muted : C.onAmber)),
                 ),
               ),
-            ),
-          ]),
+            ]),
+          ),
         ),
       ]),
+    );
+  }
+
+  Widget _filterChip(String value, String label) {
+    final selected = tierFilter == value;
+    return ChoiceChip(
+      label: Text(label, style: plex(10.5, w: FontWeight.w600, color: selected ? C.onAmber : C.muted)),
+      selected: selected,
+      onSelected: (_) => setState(() => tierFilter = value),
+      selectedColor: C.amber,
+      backgroundColor: C.surface2,
+      side: BorderSide(color: selected ? C.amber : C.line),
+      padding: const EdgeInsets.symmetric(horizontal: 7),
+      visualDensity: VisualDensity.compact,
+      showCheckmark: false,
     );
   }
 
   Widget _grid() {
     if (error != null) return ErrorBox(message: error!, onRetry: _load);
     if (gifts == null) return const Loading();
+    final list = visibleGifts;
+    if (list.isEmpty) return Center(child: Text('لا توجد هدايا في هذا التصنيف', style: plex(12, color: C.muted)));
     return GridView.builder(
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, crossAxisSpacing: 4, mainAxisSpacing: 4, mainAxisExtent: 124),
-      itemCount: gifts!.length,
+      padding: const EdgeInsets.only(top: 3, bottom: 8),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, crossAxisSpacing: 7, mainAxisSpacing: 8, mainAxisExtent: 130),
+      itemCount: list.length,
       itemBuilder: (_, i) {
-        final g = gifts![i];
-        final on = picked?.id == g.id;
-        return GestureDetector(
-          onTap: () => setState(() => picked = g),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(2, 12, 2, 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: on ? C.amber : Colors.transparent, width: 1.5),
-              color: on ? C.amber.withOpacity(.08) : Colors.transparent,
-            ),
-            child: Column(children: [
-              Container(
-                width: 56, height: 56,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(16)),
-                child: g.iconUrl != null
-                    ? ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: Image.network(g.iconUrl!, width: 56, height: 56, fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Icn(Ic.forGift(g.id), size: 30, color: C.amber, sw: 1.5)),
-                      )
-                    : Icn(Ic.forGift(g.id), size: 30, color: C.amber, sw: 1.5),
+        final g = list[i];
+        final selected = picked?.id == g.id;
+        final tierColor = g.tier == 'large' ? const Color(0xFFE5B85C) : g.tier == 'medium' ? const Color(0xFF9F8BDA) : C.amber;
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => setState(() => picked = g),
+            borderRadius: BorderRadius.circular(17),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.fromLTRB(4, 9, 4, 7),
+              decoration: BoxDecoration(
+                gradient: selected ? LinearGradient(colors: [tierColor.withOpacity(.2), C.surface2]) : null,
+                color: selected ? null : C.surface2.withOpacity(.42),
+                borderRadius: BorderRadius.circular(17),
+                border: Border.all(color: selected ? tierColor : C.line, width: selected ? 1.5 : 1),
+                boxShadow: selected ? [BoxShadow(color: tierColor.withOpacity(.13), blurRadius: 12)] : const [],
               ),
-              const SizedBox(height: 8),
-              Text(g.nameAr, style: plex(12)),
-              const SizedBox(height: 8),
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const CoinIcon(12),
-                const SizedBox(width: 3),
-                Text(groupedNumber(g.priceCoins), style: plex(11.5, w: FontWeight.w500, color: C.amber)),
+              child: Column(children: [
+                Expanded(
+                  child: Stack(alignment: Alignment.center, children: [
+                    Container(
+                      width: 61,
+                      height: 61,
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(colors: [tierColor.withOpacity(.22), C.surface.withOpacity(.1)]),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    if (g.iconUrl != null)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Image.network(g.iconUrl!, width: 58, height: 58, fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => Icn(Ic.forGift(g.id), size: 34, color: tierColor, sw: 1.5)),
+                      )
+                    else
+                      Icn(Ic.forGift(g.id), size: 34, color: tierColor, sw: 1.5),
+                    if (selected)
+                      const Positioned(top: 0, right: 0, child: Icon(Icons.check_circle_rounded, color: C.amber, size: 17)),
+                  ]),
+                ),
+                const SizedBox(height: 5),
+                Text(g.nameAr, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(10.5, w: FontWeight.w600)),
+                const SizedBox(height: 4),
+                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  const CoinIcon(10),
+                  const SizedBox(width: 3),
+                  Flexible(child: Text(groupedNumber(g.priceCoins), style: plex(10, w: FontWeight.w700, color: tierColor))),
+                ]),
               ]),
-            ]),
+            ),
           ),
         );
       },
@@ -232,25 +344,68 @@ class _GiftEffectState extends State<GiftEffect> with SingleTickerProviderStateM
     if (svga != null) {
       return IgnorePointer(child: SvgaView(url: svga, loop: false, fit: BoxFit.contain, onFinished: widget.onDone));
     }
-    final big = widget.gift.tier == 'large' ? 150.0 : widget.gift.tier == 'medium' ? 110.0 : 76.0;
+    final big = widget.gift.tier == 'large' ? 142.0 : widget.gift.tier == 'medium' ? 112.0 : 82.0;
     return IgnorePointer(
       child: AnimatedBuilder(
         animation: c!,
         builder: (_, __) {
           final t = c!.value;
-          final scale = Curves.easeOutBack.transform((t * 4).clamp(0.0, 1.0));
-          final fade = t < .75 ? 1.0 : (1 - (t - .75) / .25);
+          final entrance = Curves.easeOutBack.transform((t * 3.2).clamp(0.0, 1.0));
+          final fade = t < .78 ? 1.0 : (1 - (t - .78) / .22);
+          final ringScale = .55 + (t * 1.2);
           return Opacity(
             opacity: fade.clamp(0.0, 1.0),
             child: Stack(alignment: Alignment.center, children: [
-              CustomPaint(size: Size.infinite, painter: _Sparks(t, widget.gift.tier == 'large' ? 28 : 14)),
-              Transform.scale(scale: scale, child: Icn(Ic.forGift(widget.gift.id), size: big, color: C.amber, sw: 1.3)),
+              Container(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(colors: [C.amber.withOpacity(.12), Colors.transparent], stops: const [0, 1]),
+                ),
+              ),
+              Transform.scale(
+                scale: ringScale,
+                child: Container(
+                  width: 220,
+                  height: 220,
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: C.amber.withOpacity((1 - t) * .5), width: 1.4)),
+                ),
+              ),
+              CustomPaint(size: Size.infinite, painter: _Sparks(t, widget.gift.tier == 'large' ? 42 : widget.gift.tier == 'medium' ? 28 : 18)),
+              Transform.translate(
+                offset: Offset(0, (1 - entrance) * 34),
+                child: Transform.scale(
+                  scale: entrance,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Container(
+                      width: big + 28,
+                      height: big + 28,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(colors: [C.amber.withOpacity(.28), C.surface.withOpacity(.12)]),
+                        border: Border.all(color: C.amber.withOpacity(.7), width: 1.5),
+                        boxShadow: [BoxShadow(color: C.amber.withOpacity(.3), blurRadius: 32, spreadRadius: 4)],
+                      ),
+                      child: widget.gift.iconUrl == null
+                          ? Icn(Ic.forGift(widget.gift.id), size: big, color: C.amber, sw: 1.3)
+                          : Image.network(widget.gift.iconUrl!, width: big, height: big, fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => Icn(Ic.forGift(widget.gift.id), size: big, color: C.amber, sw: 1.3)),
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
+                      decoration: BoxDecoration(color: C.surface.withOpacity(.92), borderRadius: BorderRadius.circular(22), border: Border.all(color: C.amber.withOpacity(.45))),
+                      child: Text(widget.gift.nameAr, style: kufi(14, color: C.amber)),
+                    ),
+                  ]),
+                ),
+              ),
             ]),
           );
         },
       ),
     );
   }
+
 }
 
 class _Sparks extends CustomPainter {

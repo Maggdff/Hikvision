@@ -51,26 +51,46 @@ class _ShellState extends State<Shell> {
     final on = tab == i;
     final col = on ? C.amber : C.muted;
     return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () { setState(() => tab = i); if (i == 2) _unread(); },
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Stack(clipBehavior: Clip.none, children: [
-            Icn(icon, size: 23, color: col, sw: 1.7),
-            if (badge > 0)
-              Positioned(
-                top: -3, left: -7,
-                child: Container(
-                  constraints: const BoxConstraints(minWidth: 15),
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(8)),
-                  child: Text(badge > 9 ? '9+' : '$badge', textAlign: TextAlign.center, style: plex(9.5, w: FontWeight.w700, color: C.onAmber)),
+      child: Semantics(
+        button: true,
+        selected: on,
+        label: label,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () { setState(() => tab = i); if (i == 2) _unread(); },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 7),
+            decoration: BoxDecoration(
+              color: on ? C.amber.withOpacity(.10) : Colors.transparent,
+              borderRadius: BorderRadius.circular(17),
+              border: Border.all(color: on ? C.amber.withOpacity(.18) : Colors.transparent),
+            ),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Stack(clipBehavior: Clip.none, children: [
+                AnimatedScale(
+                  scale: on ? 1.08 : 1,
+                  duration: const Duration(milliseconds: 180),
+                  child: Icn(icon, size: 22, color: col, sw: on ? 1.9 : 1.6),
                 ),
-              ),
-          ]),
-          const SizedBox(height: 4),
-          Text(label, style: plex(10.5, color: col)),
-        ]),
+                if (badge > 0)
+                  Positioned(
+                    top: -5, left: -8,
+                    child: Container(
+                      constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(9), border: Border.all(color: C.surface, width: 1.5)),
+                      child: Text(badge > 9 ? '9+' : '$badge', textAlign: TextAlign.center, style: plex(9, w: FontWeight.w700, color: Colors.white)),
+                    ),
+                  ),
+              ]),
+              const SizedBox(height: 5),
+              Text(label, style: plex(10, w: on ? FontWeight.w700 : FontWeight.w400, color: col)),
+            ]),
+          ),
+        ),
       ),
     );
   }
@@ -117,7 +137,7 @@ class _ShellState extends State<Shell> {
         ListenableBuilder(listenable: ActiveRoom.i, builder: (_, __) => _miniBar()),
       ]),
       bottomNavigationBar: Container(
-        height: 70 + MediaQuery.of(context).padding.bottom,
+        height: 76 + MediaQuery.of(context).padding.bottom,
         padding: EdgeInsets.fromLTRB(8, 0, 8, MediaQuery.of(context).padding.bottom),
         decoration: const BoxDecoration(color: C.surface, border: Border(top: BorderSide(color: C.line))),
         child: Row(children: [

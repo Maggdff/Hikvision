@@ -149,39 +149,65 @@ class _GameScreenState extends State<GameScreen> {
   Widget _card(Map c, {double w = 58, bool dim = false, bool lifted = false}) {
     final col = c['c'] as String;
     final v = c['v'] as String;
-    final base = col == 'W' ? const Color(0xFF1B1B1B) : _cardColors[col]!;
+    final base = col == 'W' ? const Color(0xFF25252D) : _cardColors[col]!;
+    final light = Color.lerp(base, Colors.white, .18)!;
     final fg = col == 'Y' ? const Color(0xFF2A1A00) : Colors.white;
     Widget face;
     if (v == 'S') {
-      face = Icon(Icons.block, color: fg, size: w * .5);
+      face = Icon(Icons.block_rounded, color: fg, size: w * .5);
     } else if (v == 'R') {
-      face = Icon(Icons.swap_horiz, color: fg, size: w * .55);
+      face = Icon(Icons.swap_horiz_rounded, color: fg, size: w * .58);
     } else if (v == 'D') {
-      face = Text('+2', style: plex(w * .36, w: FontWeight.w700, color: fg));
+      face = Text('+2', style: plex(w * .36, w: FontWeight.w800, color: fg));
     } else if (v == 'F') {
-      face = Text('+4', style: plex(w * .36, w: FontWeight.w700, color: fg));
+      face = Text('+4', style: plex(w * .36, w: FontWeight.w800, color: fg));
     } else if (v == 'W') {
       face = SizedBox(
-        width: w * .5, height: w * .5,
-        child: GridView.count(
-          crossAxisCount: 2, physics: const NeverScrollableScrollPhysics(),
-          children: [for (final k in ['R', 'Y', 'G', 'B']) Container(color: _cardColors[k])],
+        width: w * .52,
+        height: w * .52,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(7),
+          child: GridView.count(
+            crossAxisCount: 2,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            children: [for (final k in ['R', 'Y', 'G', 'B']) Container(color: _cardColors[k])],
+          ),
         ),
       );
     } else {
-      face = Text(v, style: plex(w * .5, w: FontWeight.w700, color: fg));
+      face = Text(v, style: plex(w * .5, w: FontWeight.w800, color: fg));
     }
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
-      width: w, height: w * 1.45,
+      duration: const Duration(milliseconds: 180),
+      width: w,
+      height: w * 1.45,
       margin: EdgeInsets.only(bottom: lifted ? 12 : 0),
-      alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: dim ? base.withOpacity(.4) : base,
-        borderRadius: BorderRadius.circular(10),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [dim ? light.withOpacity(.45) : light, dim ? base.withOpacity(.42) : base]),
+        borderRadius: BorderRadius.circular(13),
         border: Border.all(color: Colors.white.withOpacity(dim ? .25 : .9), width: 2),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(dim ? .04 : .24), blurRadius: lifted ? 16 : 8, offset: Offset(0, lifted ? 8 : 4)),
+          if (lifted) BoxShadow(color: base.withOpacity(.28), blurRadius: 15, spreadRadius: 1),
+        ],
       ),
-      child: face,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(11),
+        child: Stack(alignment: Alignment.center, children: [
+          Transform.rotate(
+            angle: -.38,
+            child: Container(
+              width: w * .78,
+              height: w * 1.05,
+              decoration: BoxDecoration(color: Colors.white.withOpacity(dim ? .08 : .16), borderRadius: BorderRadius.circular(w)),
+            ),
+          ),
+          Positioned(top: 4, left: 5, child: Text(v == 'S' ? '⊘' : v, style: plex(w * .17, w: FontWeight.w800, color: fg.withOpacity(.85)))),
+          face,
+          Positioned(bottom: 4, right: 5, child: Transform.rotate(angle: 3.14159, child: Text(v == 'S' ? '⊘' : v, style: plex(w * .17, w: FontWeight.w800, color: fg.withOpacity(.85))))),
+        ]),
+      ),
     );
   }
 
@@ -207,29 +233,74 @@ class _GameScreenState extends State<GameScreen> {
     final host = g['hostUid'] as String;
     final joined = players.contains(me);
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('بانتظار اللاعبين', style: kufi(18)),
-        const SizedBox(height: 4),
-        Text('من 2 إلى 6 لاعبين', style: plex(12.5, color: C.muted)),
-        const SizedBox(height: 16),
-        for (final p in players)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 7),
-            child: Row(children: [
-              Avatar(name: Profiles.peek(p)?.name ?? '', key2: p, size: 40),
-              const SizedBox(width: 12),
-              Expanded(child: Text(_name(p), style: plex(14.5, w: FontWeight.w500))),
-              if (p == host) Text('المضيف', style: plex(11.5, color: C.amber)),
-            ]),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF34305A), C.surface]),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: const Color(0xFF8C7BE0).withOpacity(.35)),
           ),
-        const Spacer(),
+          child: Row(children: [
+            Container(
+              width: 58,
+              height: 72,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: Colors.white.withOpacity(.1), borderRadius: BorderRadius.circular(14)),
+              child: Text('UNO', style: plex(17, w: FontWeight.w800, color: Colors.white)),
+            ),
+            const SizedBox(width: 14),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('طاولة UNO', style: kufi(18)),
+              const SizedBox(height: 4),
+              Text('اجمع أصدقاءك وابدأ التحدي', style: plex(12, color: C.muted)),
+              const SizedBox(height: 8),
+              Text('${players.length} من 6 لاعبين', style: plex(11, w: FontWeight.w700, color: C.amber)),
+            ])),
+          ]),
+        ),
+        const SizedBox(height: 18),
         Row(children: [
-          if (!joined) Expanded(child: _btn('انضمام', () => _do(() => Api.i.post('/games/$gameId/join')))),
-          if (joined && host != me) Expanded(child: _btn('مغادرة', () => _do(() => Api.i.post('/games/$gameId/leave')), filled: false)),
+          Text('اللاعبون', style: kufi(15)),
+          const Spacer(),
+          Text('تبدأ اللعبة عند انضمام لاعبين', style: plex(10.5, color: C.muted)),
+        ]),
+        const SizedBox(height: 10),
+        Expanded(
+          child: GridView.builder(
+            itemCount: 6,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 9, crossAxisSpacing: 9, mainAxisExtent: 82),
+            itemBuilder: (_, i) {
+              final p = i < players.length ? players[i] : null;
+              final isHost = p != null && p == host;
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: isHost ? C.amber.withOpacity(.5) : C.line)),
+                child: Row(children: [
+                  if (p == null)
+                    Container(width: 43, height: 43, decoration: BoxDecoration(color: C.surface2, shape: BoxShape.circle), child: const Icon(Icons.person_add_alt_1_rounded, color: C.muted, size: 19))
+                  else
+                    Avatar(name: Profiles.peek(p)?.name ?? '', key2: p, size: 43, ring: isHost),
+                  const SizedBox(width: 9),
+                  Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(p == null ? 'مقعد متاح' : _name(p), maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(11.5, w: FontWeight.w600, color: p == null ? C.muted : C.cream)),
+                    const SizedBox(height: 3),
+                    Text(isHost ? 'منشئ اللعبة' : (p == null ? 'بانتظار لاعب' : 'جاهز'), style: plex(9.5, color: isHost ? C.amber : C.muted)),
+                  ])),
+                  if (isHost) const Icon(Icons.workspace_premium_rounded, color: C.amber, size: 17),
+                ]),
+              );
+            },
+          ),
+        ),
+        Row(children: [
+          if (!joined) Expanded(child: _btn('انضمام للطاولة', () => _do(() => Api.i.post('/games/$gameId/join')))),
+          if (joined && host != me) Expanded(child: _btn('مغادرة الطاولة', () => _do(() => Api.i.post('/games/$gameId/leave')), filled: false)),
           if (host == me) ...[
             Expanded(child: _btn('ابدأ اللعبة', players.length >= 2 ? () => _do(() => Api.i.post('/games/$gameId/start')) : null)),
-            const SizedBox(width: 10),
+            const SizedBox(width: 9),
             _btn('إلغاء', () => _do(() => Api.i.post('/games/$gameId/cancel')), filled: false),
           ],
         ]),
@@ -272,25 +343,29 @@ class _GameScreenState extends State<GameScreen> {
     final color = b['color'] as String;
     return Column(children: [
       SizedBox(
-        height: 84,
+        height: 104,
         child: ListView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           children: [
             for (final p in players)
               Container(
-                width: 78,
+                width: 92,
                 margin: const EdgeInsetsDirectional.only(end: 8),
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 5),
                 decoration: BoxDecoration(
-                  color: C.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: p['uid'] == turn ? C.amber : C.line, width: p['uid'] == turn ? 2 : 1),
+                  gradient: p['uid'] == turn ? LinearGradient(colors: [C.amber.withOpacity(.16), C.surface]) : null,
+                  color: p['uid'] == turn ? null : C.surface,
+                  borderRadius: BorderRadius.circular(15),
+                  border: Border.all(color: p['uid'] == turn ? C.amber : C.line, width: p['uid'] == turn ? 1.6 : 1),
+                  boxShadow: p['uid'] == turn ? [BoxShadow(color: C.amber.withOpacity(.12), blurRadius: 12)] : const [],
                 ),
                 child: Column(children: [
-                  Text(_name(p['uid'] as String), maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(12, w: FontWeight.w500)),
-                  const SizedBox(height: 6),
-                  Text('${p['cards']} ورقة', style: plex(11.5, color: (p['cards'] as int) == 1 ? C.amber : C.muted)),
+                  Avatar(name: Profiles.peek(p['uid'] as String)?.name ?? '', key2: p['uid'] as String, size: 34, ring: p['uid'] == turn),
+                  const SizedBox(height: 4),
+                  Text(_name(p['uid'] as String), maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(10, w: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Text('${p['cards']} ورقة', style: plex(9.5, color: (p['cards'] as int) == 1 ? C.amber : C.muted)),
                 ]),
               ),
           ],
