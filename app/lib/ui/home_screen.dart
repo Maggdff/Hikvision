@@ -81,16 +81,23 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _topTab(int i, String label) {
     final on = tab == i;
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: () {
         if (tab == i) return;
         setState(() { tab = i; chip = null; });
         _load();
       },
-      child: Container(
-        margin: const EdgeInsetsDirectional.only(end: 22),
-        padding: const EdgeInsets.only(bottom: 4),
-        decoration: on ? const BoxDecoration(border: Border(bottom: BorderSide(color: C.amber, width: 2.5))) : null,
-        child: Text(label, style: kufi(on ? 19 : 15, w: on ? FontWeight.w600 : FontWeight.w500, color: on ? C.cream : C.muted)),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(end: 20),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(label, style: kufi(on ? 25 : 19, w: on ? FontWeight.w800 : FontWeight.w500, color: on ? Y.ink : Y.muted, height: 1.25)),
+          const SizedBox(height: 2),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            width: on ? 16 : 0, height: 4,
+            decoration: BoxDecoration(color: Y.ink, borderRadius: BorderRadius.circular(2)),
+          ),
+        ]),
       ),
     );
   }
@@ -99,11 +106,29 @@ class _HomeScreenState extends State<HomeScreen> {
         onTap: onTap,
         child: Container(
           margin: const EdgeInsetsDirectional.only(end: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 15),
-          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          height: 34,
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: on ? C.amber : C.surface, borderRadius: BorderRadius.circular(16)),
-          child: Text(label, style: plex(13, w: FontWeight.w500, color: on ? C.onAmber : C.muted)),
+          decoration: BoxDecoration(
+            color: on ? Y.mint : Y.card,
+            borderRadius: BorderRadius.circular(17),
+            border: Border.all(color: on ? Y.mint : Y.line),
+          ),
+          child: Text(label, style: plex(13, w: FontWeight.w600, color: on ? Y.onMint : Y.sub)),
+        ),
+      );
+
+  Widget _iconBtn(IconData i, VoidCallback onTap, {bool filled = false}) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 42, height: 42,
+          margin: const EdgeInsetsDirectional.only(start: 10),
+          decoration: BoxDecoration(
+            color: filled ? Y.mint : Colors.white.withOpacity(.7),
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: filled ? [BoxShadow(color: Y.mint.withOpacity(.45), blurRadius: 10, offset: const Offset(0, 4))] : null,
+          ),
+          child: Icon(i, size: 24, color: filled ? Colors.white : Y.ink),
         ),
       );
 
@@ -147,107 +172,138 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final q = searchCtl.text.trim();
     final shown = (rooms ?? const <RoomSummary>[]).where((r) => q.isEmpty || r.title.contains(q)).toList();
-    return SafeArea(
-      bottom: false,
-      child: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
-          child: searching
-              ? Row(children: [
-                  Expanded(
-                    child: Container(
-                      height: 36,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(18)),
-                      child: TextField(
-                        controller: searchCtl,
-                        autofocus: true,
-                        onChanged: (_) => setState(() {}),
-                        style: plex(13),
-                        cursorColor: C.amber,
-                        decoration: InputDecoration(border: InputBorder.none, hintText: 'ابحث عن غرفة', hintStyle: plex(13, color: C.muted)),
+    return Container(
+      decoration: const BoxDecoration(gradient: Y.pageGradient),
+      child: SafeArea(
+        bottom: false,
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: searching
+                ? Row(children: [
+                    Expanded(
+                      child: Container(
+                        height: 42,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(color: Colors.white.withOpacity(.85), borderRadius: BorderRadius.circular(21)),
+                        child: Row(children: [
+                          const Icon(Icons.search_rounded, color: Y.muted, size: 22),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: searchCtl,
+                              autofocus: true,
+                              onChanged: (_) => setState(() {}),
+                              style: plex(14, color: Y.ink),
+                              cursorColor: Y.mint,
+                              decoration: InputDecoration(border: InputBorder.none, hintText: 'ابحث عن غرفة', hintStyle: plex(14, color: Y.muted)),
+                            ),
+                          ),
+                        ]),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  GestureDetector(
-                    onTap: () => setState(() { searching = false; searchCtl.clear(); }),
-                    child: Text('إلغاء', style: plex(13, color: C.muted)),
-                  ),
-                ])
-              : Row(children: [
-                  _topTab(0, 'شعبي'),
-                  _topTab(1, 'متعلق'),
-                  _topTab(2, 'المجاورون'),
-                  const Spacer(),
-                  GestureDetector(onTap: _create, child: const Icn('<path d="M12 5v14M5 12h14"/>', size: 23, color: C.cream)),
-                  const SizedBox(width: 14),
-                  GestureDetector(onTap: () => setState(() => searching = true), child: const Icn(Ic.search, size: 23, color: C.cream)),
-                ]),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            color: C.amber,
-            backgroundColor: C.surface,
-            onRefresh: _load,
-            child: _body(shown),
+                    const SizedBox(width: 12),
+                    GestureDetector(
+                      onTap: () => setState(() { searching = false; searchCtl.clear(); }),
+                      child: Text('إلغاء', style: plex(14, w: FontWeight.w600, color: Y.sub)),
+                    ),
+                  ])
+                : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    _topTab(1, 'متعلق'),
+                    _topTab(0, 'شعبي'),
+                    _topTab(2, 'المجاورون'),
+                    const Spacer(),
+                    _iconBtn(Icons.search_rounded, () => setState(() => searching = true)),
+                    _iconBtn(Icons.add_rounded, _create, filled: true),
+                  ]),
           ),
-        ),
-      ]),
+          Expanded(
+            child: RefreshIndicator(
+              color: Y.mint,
+              backgroundColor: Y.card,
+              onRefresh: _load,
+              child: _body(shown),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 
   Widget _body(List<RoomSummary> shown) {
-    if (loading && rooms == null) return const Loading();
+    if (loading && rooms == null) return const Center(child: CircularProgressIndicator(color: Y.mint));
     if (error != null) {
-      return ListView(children: [SizedBox(height: 300, child: ErrorBox(message: error!, onRetry: _load))]);
+      return ListView(children: [
+        SizedBox(
+          height: 300,
+          child: Center(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(error!, textAlign: TextAlign.center, style: plex(14, color: Y.sub)),
+              const SizedBox(height: 14),
+              GestureDetector(
+                onTap: _load,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                  decoration: BoxDecoration(color: Y.mint, borderRadius: BorderRadius.circular(16)),
+                  child: Text('إعادة المحاولة', style: plex(13.5, w: FontWeight.w700, color: Y.onMint)),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ]);
     }
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 18, 16, 16), children: [
+    final side = (MediaQuery.of(context).size.width - 32 - 12) / 2;
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), children: [
       if (tab == 0 && banners.isNotEmpty && !searching) _banner(banners.first),
       if (tab == 0 && !searching) ...[
         SizedBox(
-          height: 32,
+          height: 34,
           child: ListView(scrollDirection: Axis.horizontal, children: [
             _chip('رائج', chip == null, () { setState(() => chip = null); _load(); }),
             for (final c in _countries) _chip(c.value, chip == c.key, () { setState(() => chip = c.key); _load(); }),
           ]),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
       ],
       if (shown.isEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 80),
-          child: Center(child: Text(tab == 1 ? 'لا توجد غرف لمن تتابعهم الآن' : 'لا توجد غرف مفتوحة الآن', style: plex(13, color: C.muted))),
+          child: Center(child: Text(tab == 1 ? 'لا توجد غرف لمن تتابعهم الآن' : 'لا توجد غرف مفتوحة الآن', style: plex(14, color: Y.muted))),
         )
       else
         GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 14, mainAxisExtent: 158 + 8 + 20,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 10, mainAxisExtent: side + 38,
           ),
           itemCount: shown.length,
-          itemBuilder: (_, i) => _RoomCard(room: shown[i], onClose: _load),
+          itemBuilder: (_, i) => _RoomCard(room: shown[i], side: side, onClose: _load),
         ),
     ]);
   }
 
   Widget _banner(PromoBanner b) => Container(
-        height: 132,
-        margin: const EdgeInsets.only(bottom: 16),
+        height: 120,
+        margin: const EdgeInsets.only(bottom: 14),
         clipBehavior: Clip.antiAlias,
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-        decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(20)),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF19D3A2), Color(0xFF1DB9C3)]),
+          boxShadow: [BoxShadow(color: Y.mint.withOpacity(.35), blurRadius: 16, offset: const Offset(0, 6))],
+        ),
         child: Stack(clipBehavior: Clip.none, children: [
           PositionedDirectional(
-            bottom: -44, end: -38,
-            child: Opacity(opacity: .9, child: const Icn(Ic.crown, size: 120, color: C.onAmber, sw: 1.2)),
+            bottom: -36, end: -30,
+            child: Opacity(opacity: .28, child: const Icn(Ic.crown, size: 118, color: Colors.white, sw: 1.2)),
           ),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(b.title, style: kufi(24, w: FontWeight.w700, color: C.onAmber, height: 1.35)),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text(b.title, style: kufi(21, w: FontWeight.w800, color: Colors.white, height: 1.35)),
             if (b.subtitle != null) ...[
-              const SizedBox(height: 8),
-              Text(b.subtitle!, style: plex(12, w: FontWeight.w500, color: C.onAmber)),
+              const SizedBox(height: 6),
+              Text(b.subtitle!, style: plex(12.5, w: FontWeight.w500, color: Colors.white.withOpacity(.92))),
             ],
           ]),
         ]),
@@ -256,14 +312,21 @@ class _HomeScreenState extends State<HomeScreen> {
 
 class _RoomCard extends StatelessWidget {
   final RoomSummary room;
+  final double side;
   final VoidCallback onClose;
-  const _RoomCard({required this.room, required this.onClose});
+  const _RoomCard({required this.room, required this.side, required this.onClose});
+
+  static const _tagColors = <Color>[Color(0xFF19D3A2), Color(0xFF1DB9C3), Color(0xFFFF7A59), Color(0xFF8E7CF0)];
 
   @override
   Widget build(BuildContext context) {
-    final p = C.paletteFor(room.id);
+    final g = Y.gradientFor(room.id);
     final tag = room.isPrivate ? 'خاصة' : (room.topic?.isNotEmpty == true ? room.topic! : 'مباشر');
+    final tagColor = _tagColors[room.id.codeUnits.fold<int>(0, (a, b) => a + b) % _tagColors.length];
     final letter = String.fromCharCode(room.title.trim().isEmpty ? 0x645 : room.title.trim().runes.first);
+    final seats = room.maxSeats < 1 ? 1 : (room.maxSeats > 12 ? 12 : room.maxSeats);
+    final rawDot = (side - 24 - (seats - 1) * 3) / seats;
+    final dot = rawDot < 10.0 ? 10.0 : (rawDot > 20.0 ? 20.0 : rawDot);
     return GestureDetector(
       onTap: () async {
         String? pw;
@@ -293,38 +356,73 @@ class _RoomCard extends StatelessWidget {
       },
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Container(
-          height: 158,
+          width: side, height: side,
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(color: p[0], borderRadius: BorderRadius.circular(18)),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: g),
+            border: Border.all(color: Colors.white.withOpacity(.7), width: 1.5),
+            boxShadow: [BoxShadow(color: g[0].withOpacity(.35), blurRadius: 12, offset: const Offset(0, 5))],
+          ),
           child: Stack(children: [
-            Center(child: Opacity(opacity: .85, child: Text(letter, style: kufi(44, w: FontWeight.w700, color: p[1])))),
-            PositionedDirectional(
-              top: 10, start: 10,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7),
-                height: 20,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: C.ink, borderRadius: BorderRadius.circular(6)),
-                child: Text(tag, style: plex(10, w: FontWeight.w600, color: C.amber)),
+            Center(child: Text(letter, style: kufi(side * .46, w: FontWeight.w800, color: Colors.white.withOpacity(.4)))),
+            // تعتيم سفلي لوضوح الشريط
+            Positioned(
+              left: 0, right: 0, bottom: 0, height: side * .5,
+              child: DecoratedBox(
+                decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withOpacity(.45)])),
               ),
             ),
+            if (room.isPrivate)
+              PositionedDirectional(
+                top: 10, start: 10,
+                child: Container(
+                  width: 28, height: 28,
+                  decoration: BoxDecoration(color: Colors.black.withOpacity(.35), shape: BoxShape.circle),
+                  child: const Icon(Icons.lock_rounded, size: 16, color: Colors.white),
+                ),
+              ),
+            // مقاعد الغرفة: المشغولة بيضاء ممتلئة والفارغة شفافة
+            Positioned(
+              left: 12, right: 12, bottom: 38,
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                for (var i = 0; i < seats; i++)
+                  Container(
+                    width: dot, height: dot,
+                    margin: EdgeInsets.only(right: i == seats - 1 ? 0 : 3),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: i < room.seatedCount ? Colors.white : Colors.white.withOpacity(.32),
+                      border: Border.all(color: Colors.white.withOpacity(.8), width: 1),
+                    ),
+                  ),
+              ]),
+            ),
             PositionedDirectional(
-              bottom: 10, end: 10,
+              bottom: 10, start: 12,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text('${room.seatedCount}', style: kufi(17, w: FontWeight.w800, color: Colors.white, height: 1.1)),
+                const SizedBox(width: 5),
+                const Icn(Ic.bars, size: 13, color: Y.mint, sw: 2.6),
+              ]),
+            ),
+            PositionedDirectional(
+              bottom: 9, end: 10,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                height: 22,
-                decoration: BoxDecoration(color: C.ink.withOpacity(.7), borderRadius: BorderRadius.circular(8)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icn(Ic.bars, size: 12, color: C.amber, sw: 2),
-                  const SizedBox(width: 5),
-                  Text('${room.seatedCount}', style: plex(11)),
-                ]),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                height: 24,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: tagColor, borderRadius: BorderRadius.circular(8)),
+                child: Text(tag, maxLines: 1, style: plex(11.5, w: FontWeight.w700, color: Colors.white)),
               ),
             ),
           ]),
         ),
         const SizedBox(height: 8),
-        Text(room.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(13, w: FontWeight.w500)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(room.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(14, w: FontWeight.w600, color: Y.ink)),
+        ),
       ]),
     );
   }

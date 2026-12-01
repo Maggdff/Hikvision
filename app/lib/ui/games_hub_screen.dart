@@ -15,7 +15,8 @@ const _kindNames = <String, String>{'uno': 'UNO', 'chess': 'الشطرنج', 'wh
 
 /// ركن الألعاب العام: القط الجشع (طاولة عالمية) وطاولات مفتوحة لأي مستخدم، بلا حاجة لدخول غرفة.
 class GamesHubScreen extends StatefulWidget {
-  const GamesHubScreen({super.key});
+  final bool embedded; // داخل تبويب الشريط السفلي: بلا سهم رجوع
+  const GamesHubScreen({super.key, this.embedded = false});
   @override
   State<GamesHubScreen> createState() => _GamesHubScreenState();
 }
@@ -90,7 +91,7 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: C.ink,
-        appBar: AppBar(backgroundColor: C.ink, elevation: 0, iconTheme: const IconThemeData(color: C.cream), title: Text('الألعاب', style: kufi(18))),
+        appBar: AppBar(automaticallyImplyLeading: !widget.embedded, backgroundColor: C.ink, elevation: 0, iconTheme: const IconThemeData(color: C.cream), title: Text('الألعاب', style: kufi(18))),
         body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 28), children: [
           _catCard(),
           const SizedBox(height: 22),
