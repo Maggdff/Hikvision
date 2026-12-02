@@ -46,6 +46,47 @@ jobs:
           open(p,'w',encoding='utf-8').write(s)
           PY
 
+      # livekit_client وغيرها تُترجم بـ compileSdk 30 فيفشل AAPT (android:attr/lStar يحتاج 31+)؛ نرفع كل المكتبات إلى 35
+      - name: Force compileSdk 35 for plugins
+        run: |
+          python3 - <<'PY'
+          import os
+          groovy='''
+          subprojects {
+              afterEvaluate { p ->
+                  if (p.name != 'app' && p.hasProperty('android')) {
+                      def cur = p.android.compileSdkVersion?.toString()?.replace('android-', '')
+                      if (cur == null || !cur.isInteger() || cur.toInteger() < 35) {
+                          p.android.compileSdkVersion 35
+                      }
+                  }
+              }
+          }
+          '''
+          kotlin='''
+          subprojects {
+              afterEvaluate {
+                  if (name != "app") {
+                      val ext = extensions.findByName("android")
+                      if (ext != null) {
+                          val cur = ext.javaClass.getMethod("getCompileSdkVersion").invoke(ext)?.toString()?.removePrefix("android-")?.toIntOrNull() ?: 0
+                          if (cur < 35) ext.javaClass.getMethod("setCompileSdkVersion", Int::class.javaPrimitiveType).invoke(ext, 35)
+                      }
+                  }
+              }
+          }
+          '''
+          for f,snip in (('android/build.gradle',groovy),('android/build.gradle.kts',kotlin)):
+              if os.path.exists(f):
+                  s=open(f,encoding='utf-8').read()
+                  if 'compileSdkVersion 35' not in s and 'setCompileSdkVersion' not in s:
+                      open(f,'w',encoding='utf-8').write(snip+'\n'+s)
+                  print('patched',f)
+                  break
+          else:
+              raise SystemExit('no root android/build.gradle found')
+          PY
+
       # مفتاح debug ثابت من سر GitHub لتبقى بصمة SHA-1 نفسها المسجلة في Firebase
       - name: Restore debug keystore
         env:
