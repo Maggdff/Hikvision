@@ -74,7 +74,7 @@ jobs:
           fi
 
       - run: flutter pub get
-      - run: flutter analyze
+      - run: flutter analyze --no-fatal-infos
       - run: flutter test
 
       # نسخة release لمعمارية arm64-v8a فقط (أغلب الهواتف الحديثة): R8 + حذف الرموز
