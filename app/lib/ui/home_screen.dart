@@ -6,6 +6,7 @@ import '../core/icons.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'room_backgrounds.dart';
 import 'room_screen.dart';
 import 'widgets.dart';
 
@@ -124,17 +125,20 @@ class _HomeScreenState extends State<HomeScreen> {
           width: 42, height: 42,
           margin: const EdgeInsetsDirectional.only(start: 10),
           decoration: BoxDecoration(
-            color: filled ? Y.mint : Colors.white.withOpacity(.7),
+            color: filled ? Y.mint : Colors.white.withValues(alpha: .7),
             borderRadius: BorderRadius.circular(14),
-            boxShadow: filled ? [BoxShadow(color: Y.mint.withOpacity(.45), blurRadius: 10, offset: const Offset(0, 4))] : null,
+            boxShadow: filled ? [BoxShadow(color: Y.mint.withValues(alpha: .45), blurRadius: 10, offset: const Offset(0, 4))] : null,
           ),
           child: Icon(i, size: 24, color: filled ? Colors.white : Y.ink),
         ),
       );
 
+  static const _topics = <String>['عشوائي', 'دردشة', 'شعر', 'موسيقى', 'ألعاب', 'قصص', 'تعارف', 'قرآن'];
+
   Future<void> _create() async {
     final title = TextEditingController();
     final pass = TextEditingController();
+    String? topic;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
@@ -142,10 +146,31 @@ class _HomeScreenState extends State<HomeScreen> {
         child: AlertDialog(
           backgroundColor: C.surface,
           title: Text('غرفة جديدة', style: kufi(17)),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: title, maxLength: 40, style: plex(14), decoration: InputDecoration(hintText: 'اسم الغرفة', hintStyle: plex(14, color: C.muted))),
-            TextField(controller: pass, obscureText: true, style: plex(14), decoration: InputDecoration(hintText: 'كلمة مرور (اختياري)', hintStyle: plex(14, color: C.muted))),
-          ]),
+          content: StatefulBuilder(
+            builder: (ctx, setD) => SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                TextField(controller: title, maxLength: 40, style: plex(14), decoration: InputDecoration(hintText: 'اسم الغرفة', hintStyle: plex(14, color: C.muted))),
+                TextField(controller: pass, obscureText: true, style: plex(14), decoration: InputDecoration(hintText: 'كلمة مرور (اختياري)', hintStyle: plex(14, color: C.muted))),
+                const SizedBox(height: 14),
+                Text('التصنيف', style: plex(12.5, color: C.muted)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final t in _topics)
+                    GestureDetector(
+                      onTap: () => setD(() => topic = topic == t ? null : t),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: topic == t ? C.amber : C.surface2,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(t, style: plex(12.5, w: FontWeight.w600, color: topic == t ? C.onAmber : C.cream)),
+                      ),
+                    ),
+                ]),
+              ]),
+            ),
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('إلغاء', style: plex(14, color: C.muted))),
             TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('إنشاء', style: plex(14, w: FontWeight.w600, color: C.amber))),
@@ -157,6 +182,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final r = await Api.i.post('/rooms', body: {
         'title': title.text.trim(),
+        if (topic != null) 'topic': topic,
         if (pass.text.isNotEmpty) 'password': pass.text,
       }) as Map;
       if (!mounted) return;
@@ -185,7 +211,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Container(
                         height: 42,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
-                        decoration: BoxDecoration(color: Colors.white.withOpacity(.85), borderRadius: BorderRadius.circular(21)),
+                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: .85), borderRadius: BorderRadius.circular(21)),
                         child: Row(children: [
                           const Icon(Icons.search_rounded, color: Y.muted, size: 22),
                           const SizedBox(width: 8),
@@ -292,7 +318,7 @@ class _HomeScreenState extends State<HomeScreen> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(22),
           gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF19D3A2), Color(0xFF1DB9C3)]),
-          boxShadow: [BoxShadow(color: Y.mint.withOpacity(.35), blurRadius: 16, offset: const Offset(0, 6))],
+          boxShadow: [BoxShadow(color: Y.mint.withValues(alpha: .35), blurRadius: 16, offset: const Offset(0, 6))],
         ),
         child: Stack(clipBehavior: Clip.none, children: [
           PositionedDirectional(
@@ -303,7 +329,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Text(b.title, style: kufi(21, w: FontWeight.w800, color: Colors.white, height: 1.35)),
             if (b.subtitle != null) ...[
               const SizedBox(height: 6),
-              Text(b.subtitle!, style: plex(12.5, w: FontWeight.w500, color: Colors.white.withOpacity(.92))),
+              Text(b.subtitle!, style: plex(12.5, w: FontWeight.w500, color: Colors.white.withValues(alpha: .92))),
             ],
           ]),
         ]),
@@ -361,16 +387,22 @@ class _RoomCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(22),
             gradient: LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: g),
-            border: Border.all(color: Colors.white.withOpacity(.7), width: 1.5),
-            boxShadow: [BoxShadow(color: g[0].withOpacity(.35), blurRadius: 12, offset: const Offset(0, 5))],
+            border: Border.all(color: Colors.white.withValues(alpha: .7), width: 1.5),
+            boxShadow: [BoxShadow(color: g[0].withValues(alpha: .35), blurRadius: 12, offset: const Offset(0, 5))],
           ),
           child: Stack(children: [
-            Center(child: Text(letter, style: kufi(side * .46, w: FontWeight.w800, color: Colors.white.withOpacity(.4)))),
+            if (isBuiltInTheme(room.themeId)) Positioned.fill(child: RoomBackground(themeId: room.themeId!, detail: 0)),
+            Positioned(
+              left: 0, right: 0, top: side * .16,
+              child: room.seatedUids.isEmpty
+                  ? Center(child: Text(letter, style: kufi(side * .4, w: FontWeight.w800, color: Colors.white.withValues(alpha: .4))))
+                  : _Faces(uids: room.seatedUids, size: side * .3),
+            ),
             // تعتيم سفلي لوضوح الشريط
             Positioned(
               left: 0, right: 0, bottom: 0, height: side * .5,
               child: DecoratedBox(
-                decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withOpacity(.45)])),
+                decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withValues(alpha: .45)])),
               ),
             ),
             if (room.isPrivate)
@@ -378,7 +410,7 @@ class _RoomCard extends StatelessWidget {
                 top: 10, start: 10,
                 child: Container(
                   width: 28, height: 28,
-                  decoration: BoxDecoration(color: Colors.black.withOpacity(.35), shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: .35), shape: BoxShape.circle),
                   child: const Icon(Icons.lock_rounded, size: 16, color: Colors.white),
                 ),
               ),
@@ -392,8 +424,8 @@ class _RoomCard extends StatelessWidget {
                     margin: EdgeInsets.only(right: i == seats - 1 ? 0 : 3),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: i < room.seatedCount ? Colors.white : Colors.white.withOpacity(.32),
-                      border: Border.all(color: Colors.white.withOpacity(.8), width: 1),
+                      color: i < room.seatedCount ? Colors.white : Colors.white.withValues(alpha: .32),
+                      border: Border.all(color: Colors.white.withValues(alpha: .8), width: 1),
                     ),
                   ),
               ]),
@@ -424,6 +456,61 @@ class _RoomCard extends StatelessWidget {
           child: Text(room.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(14, w: FontWeight.w600, color: Y.ink)),
         ),
       ]),
+    );
+  }
+}
+
+/// وجوه أصحاب المقاعد على بطاقة الغرفة (حتى 3، متراكبة). الصور تُجلب مرة وتُخزَّن.
+class _Faces extends StatefulWidget {
+  final List<String> uids;
+  final double size;
+  const _Faces({required this.uids, required this.size});
+  @override
+  State<_Faces> createState() => _FacesState();
+}
+
+class _FacesState extends State<_Faces> {
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _Faces old) {
+    super.didUpdateWidget(old);
+    _load();
+  }
+
+  Future<void> _load() async {
+    for (final u in widget.uids.take(3)) {
+      if (Profiles.peek(u) == null) {
+        await Profiles.get(u);
+        if (mounted) setState(() {});
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = widget.uids.take(3).toList();
+    final sz = widget.size;
+    final step = sz * .72;
+    final total = sz + step * (list.length - 1);
+    return Center(
+      child: SizedBox(
+        width: total, height: sz,
+        child: Stack(children: [
+          for (var i = list.length - 1; i >= 0; i--)
+            Positioned(
+              left: i * step,
+              child: Container(
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                child: Avatar(name: Profiles.peek(list[i])?.name ?? '', key2: list[i], size: sz - 4),
+              ),
+            ),
+        ]),
+      ),
     );
   }
 }

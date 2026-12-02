@@ -128,7 +128,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(18),
                 gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [C.surface2, C.surface]),
-                border: Border.all(color: C.amber.withOpacity(.6)),
+                border: Border.all(color: C.amber.withValues(alpha: .6)),
               ),
               child: Row(children: [
                 Expanded(

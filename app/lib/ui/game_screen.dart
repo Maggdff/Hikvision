@@ -263,6 +263,8 @@ class _GameScreenState extends State<GameScreen> {
             Avatar(name: Profiles.peek(uid)?.name ?? '', key2: uid, size: 36),
             const SizedBox(width: 10),
             Expanded(child: Text(_name(uid), style: plex(14, w: FontWeight.w500))),
+            SizedBox(width: 22, height: 22, child: PieceView(type: 'k', white: uid == white)),
+            const SizedBox(width: 4),
             Text(uid == white ? 'الأبيض' : 'الأسود', style: plex(11.5, color: C.muted)),
             if (turnUid == uid) ...[
               const SizedBox(width: 10),
@@ -396,7 +398,7 @@ class _GameScreenState extends State<GameScreen> {
         Container(
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(color: C.surface.withOpacity(.92), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
+          decoration: BoxDecoration(color: C.surface.withValues(alpha: .92), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
           child: Row(children: [
             Avatar(name: Profiles.peek(p['uid'] as String)?.name ?? '', key2: p['uid'] as String, size: 32),
             const SizedBox(width: 10),

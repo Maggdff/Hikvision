@@ -108,7 +108,7 @@ class _CardPainter extends CustomPainter {
       canvas.restore();
     }
     // تظليل لامع
-    canvas.drawRRect(rr, Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.center, colors: [Colors.white.withOpacity(.18), Colors.transparent]).createShader(Offset.zero & s));
+    canvas.drawRRect(rr, Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.center, colors: [Colors.white.withValues(alpha: .18), Colors.transparent]).createShader(Offset.zero & s));
   }
 
   String? _label(String v) {
@@ -154,7 +154,7 @@ class _CardPainter extends CustomPainter {
         break;
       case 'D': // +2: بطاقتان صغيرتان
         _mini(canvas, c + Offset(-u * .15, -u * .1), u, col, -.25);
-        _mini(canvas, c + Offset(u * .25, u * .12), u, col.withOpacity(.75), .2);
+        _mini(canvas, c + Offset(u * .25, u * .12), u, col.withValues(alpha: .75), .2);
         break;
       case 'F': // +4: أربع بطاقات ملونة
         final cs = ['R', 'Y', 'G', 'B'].map((k) => unoColors[k]!).toList();

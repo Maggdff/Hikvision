@@ -130,9 +130,9 @@ class _PlatePainter extends CustomPainter {
     final c = s.center(Offset.zero);
     final r = s.width / 2;
     if (lit) {
-      canvas.drawCircle(c, r * (1.25 + .1 * pulse), Paint()..shader = RadialGradient(colors: [CC.goldLight.withOpacity(.95), CC.gold.withOpacity(0)]).createShader(Rect.fromCircle(center: c, radius: r * 1.4)));
+      canvas.drawCircle(c, r * (1.25 + .1 * pulse), Paint()..shader = RadialGradient(colors: [CC.goldLight.withValues(alpha: .95), CC.gold.withValues(alpha: 0)]).createShader(Rect.fromCircle(center: c, radius: r * 1.4)));
     }
-    canvas.drawCircle(c + const Offset(0, 4), r, fillP(Colors.black.withOpacity(.32)));
+    canvas.drawCircle(c + const Offset(0, 4), r, fillP(Colors.black.withValues(alpha: .32)));
     // الحافة الخشبية الذهبية السميكة
     canvas.drawCircle(c, r, Paint()..shader = const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFE9A25A), Color(0xFF8A4A1E)]).createShader(Rect.fromCircle(center: c, radius: r)));
     canvas.drawCircle(c, r, strokeP(CC.woodDark, 2.4));
@@ -140,9 +140,9 @@ class _PlatePainter extends CustomPainter {
     // الوجه الكريمي
     final face = Rect.fromCircle(center: c, radius: r * .84);
     canvas.drawCircle(c, r * .84, Paint()..shader = RadialGradient(center: const Alignment(-.3, -.4), colors: [lit ? const Color(0xFFFFF8DD) : const Color(0xFFFFF4D6), lit ? const Color(0xFFFFE08A) : CC.creamDark]).createShader(face));
-    canvas.drawCircle(c, r * .84, strokeP(const Color(0xFF9C6A32).withOpacity(.6), 1.8));
+    canvas.drawCircle(c, r * .84, strokeP(const Color(0xFF9C6A32).withValues(alpha: .6), 1.8));
     // لمعة
-    canvas.drawArc(Rect.fromCircle(center: c, radius: r * .7), math.pi * 1.05, math.pi * .45, false, strokeP(Colors.white.withOpacity(.7), 3));
+    canvas.drawArc(Rect.fromCircle(center: c, radius: r * .7), math.pi * 1.05, math.pi * .45, false, strokeP(Colors.white.withValues(alpha: .7), 3));
   }
 
   @override
@@ -166,7 +166,7 @@ class _FramePainter extends CustomPainter {
         ..lineTo(c.dx + sg * side * .1, side * .94)
         ..lineTo(c.dx - sg * side * .0, c.dy + side * .1)
         ..close();
-      canvas.drawPath(leg.shift(const Offset(0, 4)), fillP(Colors.black.withOpacity(.25)));
+      canvas.drawPath(leg.shift(const Offset(0, 4)), fillP(Colors.black.withValues(alpha: .25)));
       canvas.drawPath(leg, linP(Rect.fromLTWH(c.dx - side * .3, c.dy, side * .6, side * .5), CC.woodLight, CC.wood, from: Alignment.centerLeft, to: Alignment.centerRight));
       canvas.drawPath(leg, strokeP(CC.woodDark, 2.4));
     }
@@ -178,10 +178,10 @@ class _FramePainter extends CustomPainter {
       canvas.rotate(a);
       final w = side * .058;
       final rr = RRect.fromRectAndRadius(Rect.fromLTRB(0, -w / 2, R, w / 2), Radius.circular(w * .3));
-      canvas.drawRRect(rr.shift(const Offset(0, 3)), fillP(Colors.black.withOpacity(.25)));
+      canvas.drawRRect(rr.shift(const Offset(0, 3)), fillP(Colors.black.withValues(alpha: .25)));
       canvas.drawRRect(rr, linP(rr.outerRect, CC.woodLight, CC.wood));
       canvas.drawRRect(rr, strokeP(CC.woodDark, 2.2));
-      canvas.drawLine(Offset(R * .22, -w * .18), Offset(R * .86, -w * .18), strokeP(Colors.white.withOpacity(.3), 1.6));
+      canvas.drawLine(Offset(R * .22, -w * .18), Offset(R * .86, -w * .18), strokeP(Colors.white.withValues(alpha: .3), 1.6));
       canvas.drawCircle(Offset(R * .55, 0), w * .13, fillP(const Color(0xFFFFF1CF)));
       canvas.restore();
     }
@@ -237,7 +237,7 @@ class _HubPainter extends CustomPainter {
   void paint(Canvas canvas, Size s) {
     final c = s.center(Offset.zero);
     final r = s.width / 2;
-    canvas.drawCircle(c + const Offset(0, 5), r, fillP(Colors.black.withOpacity(.3)));
+    canvas.drawCircle(c + const Offset(0, 5), r, fillP(Colors.black.withValues(alpha: .3)));
     canvas.drawCircle(c, r, Paint()..shader = const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFE27A), Color(0xFFC98512)]).createShader(Rect.fromCircle(center: c, radius: r)));
     canvas.drawCircle(c, r, strokeP(CC.goldDark, 2.6));
     // المصابيح
@@ -246,9 +246,9 @@ class _HubPainter extends CustomPainter {
       final a = i * 2 * math.pi / count;
       final on = ((i / count + phase) % 1.0) < .5;
       final p = c + Offset(math.cos(a), math.sin(a)) * r * .9;
-      if (on) canvas.drawCircle(p, r * .085, Paint()..shader = RadialGradient(colors: [Colors.white.withOpacity(.95), CC.goldLight.withOpacity(0)]).createShader(Rect.fromCircle(center: p, radius: r * .17)));
+      if (on) canvas.drawCircle(p, r * .085, Paint()..shader = RadialGradient(colors: [Colors.white.withValues(alpha: .95), CC.goldLight.withValues(alpha: 0)]).createShader(Rect.fromCircle(center: p, radius: r * .17)));
       canvas.drawCircle(p, r * .047, fillP(on ? Colors.white : const Color(0xFFFFE9A8)));
-      canvas.drawCircle(p, r * .047, strokeP(CC.goldDark.withOpacity(.7), 1));
+      canvas.drawCircle(p, r * .047, strokeP(CC.goldDark.withValues(alpha: .7), 1));
     }
     // قرص خشبي داخلي
     final inner = Rect.fromCircle(center: c, radius: r * .78);

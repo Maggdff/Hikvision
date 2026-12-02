@@ -22,7 +22,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   final me = FirebaseAuth.instance.currentUser!.uid;
   String name = '', username = '', bio = '';
   String? country, frame;
-  int followers = 0, following = 0;
+  int followers = 0, following = 0, visitors = 0, friends = 0;
   bool iFollow = false, loading = true, busy = false;
   LevelInfo? wealth, charm;
   List<String> photos = [];
@@ -52,8 +52,16 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       } catch (_) {}
       Profiles.invalidate(widget.uid);
       await Profiles.get(widget.uid);
+      var vis = 0, fr = 0;
+      try {
+        final st = await Api.i.get('/users/${widget.uid}/stats') as Map;
+        vis = (st['visitors'] as num).toInt();
+        fr = (st['friends'] as num).toInt();
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
+        visitors = vis;
+        friends = fr;
         wealth = LevelInfo.fromJson(lv['wealth'] as Map);
         charm = LevelInfo.fromJson(lv['charm'] as Map);
         followers = (so['followers'] as num).toInt();
@@ -190,7 +198,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                       ),
                     ],
                     const SizedBox(height: 24),
-                    Row(children: [_stat('$followers', 'المعجبون'), _stat('$following', 'تمت المتابعة')]),
+                    Row(children: [_stat('$visitors', 'زوّار'), _stat('$friends', 'أصدقاء'), _stat('$following', 'تمت المتابعة'), _stat('$followers', 'المعجبون')]),
                     const SizedBox(height: 22),
                     Row(children: [
                       _lvl('مستوى الثروة', wealth?.level ?? 1),

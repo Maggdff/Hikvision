@@ -130,7 +130,7 @@ class _CatTableScreenState extends State<CatTableScreen> {
       onNewGame: () {},
       extra: Container(
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: C.surface.withOpacity(.92), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
+        decoration: BoxDecoration(color: C.surface.withValues(alpha: .92), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
         child: Row(children: [
           const Icon(Icons.groups_rounded, color: C.amber, size: 20),
           const SizedBox(width: 8),

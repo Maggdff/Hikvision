@@ -88,3 +88,16 @@
 - API: `GET/POST /games` (public tables), `GET /cat`, `POST /cat/bet`, `POST /cat/clear`. Room-bound games unchanged.
 - Greedy Cat is a global table: 30s cycle (22s betting, 8s result), stakes escrowed to `platform:games` at bet time, winners paid lazily on the first request after close (advisory lock serializes; idempotent).
 - Flutter: Explore → "الألعاب" → `games_hub_screen.dart`; `cat_table_screen.dart` reuses the CatBoard UI (instant mode).
+
+## دفعة: خلفيات الغرف + ميزات من صور YoHo (migration 018)
+- **ترقية Flutter** في CI إلى 3.27.4، واستبدال كل `withOpacity` بـ `withValues(alpha:)`. للرجوع: أعد `flutter-version: '3.22.3'` و`withValues(alpha: x)` ← `withOpacity(x)`.
+- **استجابة `GET /rooms`**: أُضيف `themeId` و`seated` (حتى 8 `{uid, frame}`) لعرض وجوه الجالسين على بطاقات الرئيسية.
+- **خلفيات الغرف**: 12 خلفية مدمجة `bg_*` (مرسومة بالكود في `room_backgrounds.dart`)، الغرفة الجديدة تأخذ واحدة عشوائياً، والمالك يغيّرها من «خلفية الغرفة» (شبكة معاينات). الصور المرفوعة من الأدمن تعمل كما كانت.
+- **قفل المقاعد**: `POST /rooms/:id/seats/:n/(lock|unlock)` للمشرفين، `lockedSeats` في حالة الغرفة، والقبول التلقائي يتخطى المقفل. في الواجهة: ضغطة مطوّلة على مقعد فارغ.
+- **إحصاءات الملف**: `GET /users/:uid/stats` ← زوّار (تُسجَّل زيارة واحدة لكل زائر)، أصدقاء (متابعة متبادلة)، متابَعون، معجبون.
+- **تصنيف الغرفة** عند الإنشاء (عشوائي/دردشة/شعر/…)، يظهر كوسم ملوّن.
+- **لم يُنفَّذ بعد** من الصور: لوحة الشرف/الترتيب، شبكة الخدمات الثمانية في الملف، رسالة ترحيب النظام، شريط مستلمي الهدية وعدّاد الكمية وشريط المستوى، معرّف الغرفة وعدد المتصلين في ترويستها.
+
+## دفعة: التنقل بين المقاعد + إصلاح ألوان الشطرنج
+- `POST /rooms/:id/seat/move {seat}`: انتقال لمقعد فارغ وغير مقفل دون موافقة (المالك ثابت على 0). في الواجهة: اضغط مقعداً فارغاً وأنت جالس.
+- الشطرنج: كانت القطع تُرسم بحروف يونيكود فيعرض أندرويد البيدق إيموجي أسود. صارت القطع تُرسم بالكود (`PieceView`): عاجية بحدّ داكن للأبيض، وداكنة بحدّ فاتح للأسود، وأيقونة ملك بجوار اسم كل لاعب.

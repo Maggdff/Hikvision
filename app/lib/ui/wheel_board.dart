@@ -116,10 +116,10 @@ class _WheelPainter extends CustomPainter {
       // القطاع i يبدأ من أعلى العجلة باتجاه عقارب الساعة
       final a0 = -math.pi / 2 + i * step;
       final k = segs[i]['k'];
-      final color = k == 'x2' ? C.amber : k == 'half' ? C.red : k == 'zero' ? C.muted.withOpacity(.4) : _cols[i % 2];
+      final color = k == 'x2' ? C.amber : k == 'half' ? C.red : k == 'zero' ? C.muted.withValues(alpha: .4) : _cols[i % 2];
       canvas.drawArc(Rect.fromCircle(center: Offset.zero, radius: r), a0, step, true, Paint()..color = color);
       canvas.drawArc(Rect.fromCircle(center: Offset.zero, radius: r), a0, step, true,
-          Paint()..color = C.ink.withOpacity(.55)..style = PaintingStyle.stroke..strokeWidth = 1.5);
+          Paint()..color = C.ink.withValues(alpha: .55)..style = PaintingStyle.stroke..strokeWidth = 1.5);
       final tp = TextPainter(
         text: TextSpan(
           text: segs[i]['l'] as String,

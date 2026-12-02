@@ -3,6 +3,8 @@ class RoomSummary {
   final String? topic, country;
   final int seatedCount, maxSeats;
   final bool isPrivate;
+  final String? themeId;
+  final List<String> seatedUids;
   RoomSummary.fromJson(Map j)
       : id = j['id'] as String,
         title = j['title'] as String,
@@ -11,7 +13,9 @@ class RoomSummary {
         country = j['country'] as String?,
         seatedCount = (j['seatedCount'] ?? 0) as int,
         maxSeats = (j['maxSeats'] ?? 9) as int,
-        isPrivate = (j['isPrivate'] ?? false) as bool;
+        isPrivate = (j['isPrivate'] ?? false) as bool,
+        themeId = j['themeId'] as String?,
+        seatedUids = ((j['seated'] ?? const []) as List).map((e) => (e as Map)['uid'] as String).toList();
 }
 
 class Seat {
@@ -48,6 +52,7 @@ class RoomState {
   final int maxSeats, giftTotal;
   final int? mySeat;
   final List<Seat> seats;
+  final List<int> lockedSeats;
   final DateTime? createdAt;
   RoomState.fromJson(Map j)
       : id = j['id'] as String,
@@ -58,6 +63,7 @@ class RoomState {
         myRole = (j['myRole'] ?? 'listener') as String,
         mySeat = j['mySeat'] as int?,
         seats = ((j['seats'] ?? []) as List).map((e) => Seat.fromJson(e as Map)).toList(),
+        lockedSeats = ((j['lockedSeats'] ?? const []) as List).map((e) => (e as num).toInt()).toList(),
         ownerFrame = j['ownerFrame'] as String?,
         themeId = j['themeId'] as String?,
         music = j['music'] == null ? null : RoomMusic.fromJson(j['music'] as Map),

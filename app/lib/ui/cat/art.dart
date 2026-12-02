@@ -36,11 +36,11 @@ Paint radP(Rect r, Color a, Color b) =>
 /// خشب بتدرج وعروق وحواف (للافتات والعجلة ولوحات الرهان).
 void drawWood(Canvas canvas, RRect rr, {double grain = 5, bool border = true}) {
   final r = rr.outerRect;
-  canvas.drawRRect(rr.shift(const Offset(0, 3)), fillP(Colors.black.withOpacity(.28)));
+  canvas.drawRRect(rr.shift(const Offset(0, 3)), fillP(Colors.black.withValues(alpha: .28)));
   canvas.drawRRect(rr, linP(r, CC.woodLight, CC.wood));
   canvas.save();
   canvas.clipRRect(rr);
-  final g = strokeP(CC.woodDark.withOpacity(.22), 1.4);
+  final g = strokeP(CC.woodDark.withValues(alpha: .22), 1.4);
   final step = math.max(6.0, r.height / grain);
   for (var y = r.top + step * .6; y < r.bottom; y += step) {
     final p = Path()
@@ -49,7 +49,7 @@ void drawWood(Canvas canvas, RRect rr, {double grain = 5, bool border = true}) {
       ..quadraticBezierTo(r.left + r.width * .85, y + 3, r.right, y - 1);
     canvas.drawPath(p, g);
   }
-  canvas.drawRRect(rr.deflate(1.5), strokeP(Colors.white.withOpacity(.28), 2));
+  canvas.drawRRect(rr.deflate(1.5), strokeP(Colors.white.withValues(alpha: .28), 2));
   canvas.restore();
   if (border) canvas.drawRRect(rr, strokeP(CC.woodDark, 2.4));
 }
@@ -99,7 +99,7 @@ class FarmBackdropPainter extends CustomPainter {
     final w = s.width, h = s.height;
     canvas.drawRect(Offset.zero & s, linP(Offset.zero & s, const Color(0xFF2F9BF0), const Color(0xFFCFEEFF)));
     // وهج الشمس
-    canvas.drawCircle(Offset(w * .82, h * .08), w * .3, Paint()..shader = RadialGradient(colors: [Colors.white.withOpacity(.55), Colors.transparent]).createShader(Rect.fromCircle(center: Offset(w * .82, h * .08), radius: w * .3)));
+    canvas.drawCircle(Offset(w * .82, h * .08), w * .3, Paint()..shader = RadialGradient(colors: [Colors.white.withValues(alpha: .55), Colors.transparent]).createShader(Rect.fromCircle(center: Offset(w * .82, h * .08), radius: w * .3)));
     _cloud(canvas, Offset(w * .12, h * .13), w * .16);
     _cloud(canvas, Offset(w * .86, h * .27), w * .14);
     _cloud(canvas, Offset(w * .08, h * .46), w * .11);
@@ -149,7 +149,7 @@ class FarmBackdropPainter extends CustomPainter {
   }
 
   void _cloud(Canvas canvas, Offset c, double r) {
-    final p = fillP(Colors.white.withOpacity(.95));
+    final p = fillP(Colors.white.withValues(alpha: .95));
     canvas.drawCircle(c, r * .5, p);
     canvas.drawCircle(c + Offset(r * .45, r * .08), r * .42, p);
     canvas.drawCircle(c + Offset(-r * .45, r * .1), r * .38, p);
@@ -195,7 +195,7 @@ class FoodPainter extends CustomPainter {
     canvas.save();
     canvas.translate(c.dx, c.dy);
     canvas.rotate(rot);
-    canvas.drawOval(Rect.fromCenter(center: Offset.zero, width: w, height: h), fillP(Colors.white.withOpacity(.45)));
+    canvas.drawOval(Rect.fromCenter(center: Offset.zero, width: w, height: h), fillP(Colors.white.withValues(alpha: .45)));
     canvas.restore();
   }
 
@@ -206,7 +206,7 @@ class FoodPainter extends CustomPainter {
     canvas.translate(s.width / 2, s.height / 2);
     canvas.scale(u);
     // ظل أرضي ناعم
-    canvas.drawOval(Rect.fromCenter(center: const Offset(0, .92), width: 1.3, height: .2), fillP(Colors.black.withOpacity(.14)));
+    canvas.drawOval(Rect.fromCenter(center: const Offset(0, .92), width: 1.3, height: .2), fillP(Colors.black.withValues(alpha: .14)));
     switch (idx) {
       case 0: _chicken(canvas); break;
       case 1: _tomato(canvas); break;
@@ -345,13 +345,13 @@ class FoodPainter extends CustomPainter {
     canvas.drawOval(body, linP(body, const Color(0xFF63D0F5), const Color(0xFF1F6FB0)));
     canvas.save();
     canvas.clipPath(Path()..addOval(body));
-    canvas.drawOval(Rect.fromCenter(center: const Offset(-.1, .42), width: 1.5, height: .6), fillP(const Color(0xFFEAF7FF).withOpacity(.85)));
+    canvas.drawOval(Rect.fromCenter(center: const Offset(-.1, .42), width: 1.5, height: .6), fillP(const Color(0xFFEAF7FF).withValues(alpha: .85)));
     for (final x in [-.1, .15, .4]) {
-      canvas.drawArc(Rect.fromCenter(center: Offset(x, -.02), width: .3, height: .8), -1.2, 2.4, false, strokeP(const Color(0xFF16508A).withOpacity(.45), .05));
+      canvas.drawArc(Rect.fromCenter(center: Offset(x, -.02), width: .3, height: .8), -1.2, 2.4, false, strokeP(const Color(0xFF16508A).withValues(alpha: .45), .05));
     }
     canvas.restore();
     canvas.drawOval(body, strokeP(const Color(0xFF14456F), .04));
-    canvas.drawArc(Rect.fromCenter(center: const Offset(-.45, 0), width: .35, height: .7), -1.2, 2.4, false, strokeP(const Color(0xFF14456F).withOpacity(.6), .04));
+    canvas.drawArc(Rect.fromCenter(center: const Offset(-.45, 0), width: .35, height: .7), -1.2, 2.4, false, strokeP(const Color(0xFF14456F).withValues(alpha: .6), .04));
     canvas.drawCircle(const Offset(-.62, -.1), .12, fillP(Colors.white));
     canvas.drawCircle(const Offset(-.64, -.1), .065, fillP(const Color(0xFF2A1A00)));
     canvas.restore();
@@ -378,7 +378,7 @@ class FoodPainter extends CustomPainter {
       ..close();
     canvas.drawPath(body, linP(const Rect.fromLTWH(-.4, -.7, .8, 1.7), const Color(0xFFFFA14A), const Color(0xFFE8601A), from: Alignment.centerLeft, to: Alignment.centerRight));
     canvas.drawPath(body, strokeP(const Color(0xFF9C3F0C), .04));
-    final ridge = strokeP(const Color(0xFFC9510F).withOpacity(.7), .035);
+    final ridge = strokeP(const Color(0xFFC9510F).withValues(alpha: .7), .035);
     for (final y in [-.3, -.02, .26, .52]) {
       canvas.drawArc(Rect.fromCenter(center: Offset(-.05, y), width: .5 - y * .3, height: .14), 0, math.pi, false, ridge);
     }
@@ -393,7 +393,7 @@ class FoodPainter extends CustomPainter {
     canvas.drawPath(body, strokeP(const Color(0xFFB4421C), .46));
     canvas.drawPath(body, strokeP(const Color(0xFFFF8A5C), .38));
     canvas.drawPath(body, strokeP(const Color(0xFFFFC09E), .1));
-    final seg = strokeP(const Color(0xFFB4421C).withOpacity(.6), .035);
+    final seg = strokeP(const Color(0xFFB4421C).withValues(alpha: .6), .035);
     for (final t in [.2, .35, .5, .65, .8]) {
       final m = body.computeMetrics().first;
       final tg = m.getTangentForOffset(m.length * t)!;
@@ -432,7 +432,7 @@ class FoodPainter extends CustomPainter {
     canvas.drawOval(cob, linP(cob, const Color(0xFFFFE680), const Color(0xFFF0A81A), from: Alignment.centerLeft, to: Alignment.centerRight));
     canvas.save();
     canvas.clipPath(Path()..addOval(cob));
-    final k = strokeP(const Color(0xFFC98A12).withOpacity(.6), .03);
+    final k = strokeP(const Color(0xFFC98A12).withValues(alpha: .6), .03);
     for (var i = -3; i <= 3; i++) {
       canvas.drawLine(Offset(i * .13, -.9), Offset(i * .13, .8), k);
     }
@@ -497,8 +497,8 @@ class CatHeroPainter extends CustomPainter {
       ..close();
     canvas.drawPath(mask, fillP(Colors.white));
     // خدّان
-    canvas.drawCircle(const Offset(-.62, .38), .15, fillP(const Color(0xFFFF8FA0).withOpacity(.55)));
-    canvas.drawCircle(const Offset(.62, .38), .15, fillP(const Color(0xFFFF8FA0).withOpacity(.55)));
+    canvas.drawCircle(const Offset(-.62, .38), .15, fillP(const Color(0xFFFF8FA0).withValues(alpha: .55)));
+    canvas.drawCircle(const Offset(.62, .38), .15, fillP(const Color(0xFFFF8FA0).withValues(alpha: .55)));
     // عينان
     for (final sg in [-1.0, 1.0]) {
       final e = Offset(sg * .4, .06);
@@ -508,7 +508,7 @@ class CatHeroPainter extends CustomPainter {
         final r = Rect.fromCenter(center: e, width: .36, height: .46);
         canvas.drawOval(r, radP(r, const Color(0xFF7A4A24), const Color(0xFF2A1408)));
         canvas.drawCircle(e + const Offset(-.06, -.09), .08, fillP(Colors.white));
-        canvas.drawCircle(e + const Offset(.07, .08), .04, fillP(Colors.white.withOpacity(.8)));
+        canvas.drawCircle(e + const Offset(.07, .08), .04, fillP(Colors.white.withValues(alpha: .8)));
       }
     }
     canvas.drawPath(Path()..moveTo(-.09, .24)..lineTo(.09, .24)..lineTo(0, .35)..close(), fillP(const Color(0xFFFF7A8A)));
@@ -585,18 +585,18 @@ class ChipPainter extends CustomPainter {
       ..quadraticBezierTo(w * .14, h * .98, w * .06, h * .78)
       ..quadraticBezierTo(0, h * .5, w * .1, h * .36)
       ..close();
-    canvas.drawPath(shape.shift(const Offset(0, 3)), fillP(Colors.black.withOpacity(.3)));
+    canvas.drawPath(shape.shift(const Offset(0, 3)), fillP(Colors.black.withValues(alpha: .3)));
     if (selected) canvas.drawPath(shape, strokeP(CC.goldLight, 7));
     canvas.drawPath(shape, linP(Offset.zero & s, light, col));
     canvas.drawPath(shape, strokeP(dark, 2.6));
-    canvas.drawPath(shape.shift(const Offset(0, 1)), strokeP(Colors.white.withOpacity(.35), 1.5));
+    canvas.drawPath(shape.shift(const Offset(0, 1)), strokeP(Colors.white.withValues(alpha: .35), 1.5));
     // الكفّ
     final pad = Rect.fromCenter(center: Offset(w * .5, h * .66), width: w * .4, height: h * .3);
     canvas.drawOval(pad, fillP(Colors.white));
-    canvas.drawOval(pad, strokeP(dark.withOpacity(.6), 1.5));
+    canvas.drawOval(pad, strokeP(dark.withValues(alpha: .6), 1.5));
     for (final o in [Offset(w * .28, h * .46), Offset(w * .43, h * .38), Offset(w * .57, h * .38), Offset(w * .72, h * .46)]) {
       canvas.drawCircle(o, w * .075, fillP(Colors.white));
-      canvas.drawCircle(o, w * .075, strokeP(dark.withOpacity(.6), 1.3));
+      canvas.drawCircle(o, w * .075, strokeP(dark.withValues(alpha: .6), 1.3));
     }
   }
 
@@ -611,7 +611,7 @@ class CoinPainter extends CustomPainter {
     final r = math.min(s.width, s.height) / 2 - 1;
     canvas.drawCircle(c, r, radP(Rect.fromCircle(center: c, radius: r), CC.goldLight, CC.gold));
     canvas.drawCircle(c, r, strokeP(CC.goldDark, 2));
-    canvas.drawCircle(c, r * .72, strokeP(CC.goldDark.withOpacity(.6), 1.6));
+    canvas.drawCircle(c, r * .72, strokeP(CC.goldDark.withValues(alpha: .6), 1.6));
     final star = Path();
     for (var i = 0; i < 10; i++) {
       final a = -math.pi / 2 + i * math.pi / 5;
@@ -667,7 +667,7 @@ class BasketPainter extends CustomPainter {
       ..close();
     canvas.drawPath(body, linP(Offset.zero & s, const Color(0xFFD9924A), const Color(0xFF8A5126)));
     canvas.drawPath(body, strokeP(CC.woodDark, 2.4));
-    final weave = strokeP(CC.woodDark.withOpacity(.4), 1.6);
+    final weave = strokeP(CC.woodDark.withValues(alpha: .4), 1.6);
     for (var i = 1; i < 4; i++) {
       canvas.drawLine(Offset(w * .08 + i * .03 * w, h * (.42 + i * .13)), Offset(w * .92 - i * .03 * w, h * (.42 + i * .13)), weave);
     }
@@ -700,7 +700,7 @@ class PotPainter extends CustomPainter {
     canvas.drawPath(body, strokeP(CC.goldDark, 2.4));
     canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * .06, h * .32, w * .88, h * .1), const Radius.circular(6)), fillP(CC.gold));
     canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * .06, h * .32, w * .88, h * .1), const Radius.circular(6)), strokeP(CC.goldDark, 2));
-    final paw = PawPainter(CC.goldDark.withOpacity(.7));
+    final paw = PawPainter(CC.goldDark.withValues(alpha: .7));
     canvas.save();
     canvas.translate(w * .32, h * .5);
     paw.paint(canvas, Size(w * .36, h * .36));
@@ -731,8 +731,8 @@ class CoinBurstPainter extends CustomPainter {
       canvas.save();
       canvas.translate(p.dx, p.dy);
       canvas.scale(sq, 1);
-      canvas.drawCircle(Offset.zero, r, fillP(CC.gold.withOpacity(1 - t * .85)));
-      canvas.drawCircle(Offset.zero, r, strokeP(CC.goldDark.withOpacity(1 - t), 1.4));
+      canvas.drawCircle(Offset.zero, r, fillP(CC.gold.withValues(alpha: 1 - t * .85)));
+      canvas.drawCircle(Offset.zero, r, strokeP(CC.goldDark.withValues(alpha: 1 - t), 1.4));
       canvas.restore();
     }
   }

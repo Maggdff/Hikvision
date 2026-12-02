@@ -205,6 +205,22 @@ export function buildApp(deps?: AppDeps) {
       const c = await social.counts(target);
       return { followers: c.followers, followingCount: c.following, iFollow: await social.isFollowing(req.uid, target), frame: await economy.frameOf(target) };
     });
+    // إحصاءات الملف: زوّار، أصدقاء (متابعة متبادلة)، متابَعون، معجبون. زيارة ملف غيرك تُسجَّل مرة لكل زائر.
+    api.get<{ Params: { uid: string } }>('/users/:uid/stats', async (req) => {
+      const target = uidParam(req.params.uid);
+      if (target !== req.uid) {
+        await deps.pool.query(
+          `INSERT INTO profile_visits(visitor_uid, target_uid) VALUES ($1,$2)
+           ON CONFLICT (visitor_uid, target_uid) DO UPDATE SET last_at = now()`, [req.uid, target]);
+      }
+      const r = await deps.pool.query(
+        `SELECT (SELECT count(*) FROM profile_visits WHERE target_uid = $1)::int AS visitors,
+                (SELECT count(*) FROM follows a JOIN follows b ON b.follower_uid = a.followee_uid AND b.followee_uid = a.follower_uid
+                  WHERE a.follower_uid = $1)::int AS friends,
+                (SELECT count(*) FROM follows WHERE follower_uid = $1)::int AS following,
+                (SELECT count(*) FROM follows WHERE followee_uid = $1)::int AS fans`, [target]);
+      return r.rows[0];
+    });
     // المتجر: الإطارات المتحركة (SVGA). الشراء عبر الدفتر، والتفعيل لما يملكه المستخدم فقط
     api.get('/store/frames', async (req) => {
       const urls = new Map((await catalog.publicCatalog()).frames.map((f) => [f.id, f.assetUrl]));
@@ -385,6 +401,17 @@ export function buildApp(deps?: AppDeps) {
           req.uid, uuidParam(req.params.id), uuidParam(req.params.reqId), decision === 'approve');
       },
     );
+
+    api.post<{ Params: { id: string; seat: string; op: string } }>('/rooms/:id/seats/:seat/:op', async (req) => {
+      if (req.params.op !== 'lock' && req.params.op !== 'unlock') throw badRequest('invalid_op');
+      return rooms.setSeatLocked(req.uid, uuidParam(req.params.id), Number(req.params.seat), req.params.op === 'lock');
+    });
+
+    api.post<{ Params: { id: string } }>('/rooms/:id/seat/move', async (req) => {
+      const b = (req.body ?? {}) as { seat?: unknown };
+      if (typeof b.seat !== 'number') throw badRequest('invalid_seat');
+      return rooms.moveSeat(req.uid, uuidParam(req.params.id), b.seat);
+    });
 
     api.post<{ Params: { id: string } }>('/rooms/:id/seat/leave', async (req) =>
       rooms.leaveSeat(req.uid, uuidParam(req.params.id)));

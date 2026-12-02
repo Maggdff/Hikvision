@@ -84,7 +84,7 @@ class _GiftSheetState extends State<GiftSheet> {
         boxShadow: [BoxShadow(color: Color(0x80000000), blurRadius: 40, offset: Offset(0, -12))],
       ),
       child: Column(children: [
-        Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 14), decoration: BoxDecoration(color: C.cream.withOpacity(.18), borderRadius: BorderRadius.circular(2))),
+        Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 14), decoration: BoxDecoration(color: C.cream.withValues(alpha: .18), borderRadius: BorderRadius.circular(2))),
         if (others.isEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
@@ -163,7 +163,7 @@ class _GiftSheetState extends State<GiftSheet> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: on ? C.amber : Colors.transparent, width: 1.5),
-              color: on ? C.amber.withOpacity(.08) : Colors.transparent,
+              color: on ? C.amber.withValues(alpha: .08) : Colors.transparent,
             ),
             child: Column(children: [
               Container(
@@ -260,7 +260,7 @@ class _Sparks extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = Offset(size.width / 2, size.height / 2);
-    final p = Paint()..color = C.amber.withOpacity((1 - t).clamp(0.0, 1.0));
+    final p = Paint()..color = C.amber.withValues(alpha: (1 - t).clamp(0.0, 1.0));
     for (var i = 0; i < n; i++) {
       final a = i * 6.2831853 / n;
       final r = 40 + t * (size.shortestSide * .45) * (0.6 + (i % 3) * .2);

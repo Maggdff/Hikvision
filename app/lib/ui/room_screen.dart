@@ -18,6 +18,7 @@ import '../room/voice.dart';
 import '../core/assets.dart';
 import 'gift_sheet.dart';
 import 'game_screen.dart';
+import 'room_backgrounds.dart';
 import 'user_sheet.dart';
 import 'widgets.dart';
 
@@ -198,7 +199,20 @@ class _RoomScreenState extends State<RoomScreen> {
     if (s == null) return;
     final occupant = s.seatAt(i);
     if (occupant == null) {
-      if (s.mySeat != null) return;
+      if (s.lockedSeats.contains(i)) {
+        toast(context, s.myRole == 'member' ? 'هذا المقعد مقفل' : 'المقعد مقفل — اضغط مطولاً لفتحه');
+        return;
+      }
+      if (s.mySeat != null) {
+        if (s.myRole == 'owner') return;
+        try {
+          await Api.i.post('/rooms/${widget.roomId}/seat/move', body: {'seat': i});
+          await _refreshState();
+        } on ApiException catch (e) {
+          if (mounted) toast(context, e.code == 'seat_taken' ? 'المقعد مشغول' : e.message);
+        }
+        return;
+      }
       try {
         await Api.i.post('/rooms/${widget.roomId}/seat-requests');
         if (mounted) toast(context, 'أُرسل طلب الصعود، بانتظار موافقة المضيف');
@@ -211,7 +225,7 @@ class _RoomScreenState extends State<RoomScreen> {
       await showModalBottomSheet(
         context: context,
         backgroundColor: Colors.transparent,
-        barrierColor: Colors.black.withOpacity(.45),
+        barrierColor: Colors.black.withValues(alpha: .45),
         isScrollControlled: true,
         builder: (_) => Directionality(
           textDirection: TextDirection.rtl,
@@ -228,7 +242,7 @@ class _RoomScreenState extends State<RoomScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withOpacity(.45),
+      barrierColor: Colors.black.withValues(alpha: .45),
       isScrollControlled: true,
       builder: (_) => Directionality(
         textDirection: TextDirection.rtl,
@@ -473,18 +487,34 @@ class _RoomScreenState extends State<RoomScreen> {
         ]),
       );
 
+  Future<void> _toggleLock(RoomState s, int i) async {
+    if (s.myRole == 'member' || s.seatAt(i) != null) return;
+    final lock = !s.lockedSeats.contains(i);
+    try {
+      await Api.i.post('/rooms/${widget.roomId}/seats/$i/${lock ? 'lock' : 'unlock'}');
+      await _refreshState();
+      if (mounted) toast(context, lock ? 'تم قفل المقعد' : 'تم فتح المقعد');
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
   Widget _seat(RoomState s, int i, Set<String> speaking, Set<String> muted) {
     final seat = s.seatAt(i);
+    final locked = seat == null && s.lockedSeats.contains(i);
     return GestureDetector(
       onTap: () => _seatTap(i),
+      onLongPress: () => _toggleLock(s, i),
       child: Column(children: [
         SizedBox(
           width: 56, height: 56,
           child: seat == null
               ? Container(
-                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: C.cream.withOpacity(.28), width: 1.5)),
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: C.cream.withValues(alpha: .28), width: 1.5)),
                   alignment: Alignment.center,
-                  child: const Icn(Ic.mic, size: 21.28, color: C.muted, sw: 1.5),
+                  child: locked
+                      ? const Icon(Icons.lock_rounded, size: 21, color: C.muted)
+                      : const Icn(Ic.mic, size: 21.28, color: C.muted, sw: 1.5),
                 )
               : Stack(clipBehavior: Clip.none, children: [
                   Avatar(name: Profiles.peek(seat.uid)?.name ?? '', key2: seat.uid, size: 56, ring: speaking.contains(seat.uid), frame: seat.frame),
@@ -692,7 +722,7 @@ class _MenuSheetState extends State<_MenuSheet> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 8), decoration: BoxDecoration(color: C.cream.withOpacity(.18), borderRadius: BorderRadius.circular(2))),
+          Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 8), decoration: BoxDecoration(color: C.cream.withValues(alpha: .18), borderRadius: BorderRadius.circular(2))),
           if (isHost && (requests?.isNotEmpty ?? false)) ...[
             Align(alignment: AlignmentDirectional.centerStart, child: Text('طلبات الصعود', style: kufi(14))),
             for (final q in requests!)
@@ -749,6 +779,12 @@ class _ThemeBackdrop extends StatelessWidget {
     return ValueListenableBuilder<int>(
       valueListenable: Catalog.rev,
       builder: (_, __, ___) {
+        if (isBuiltInTheme(themeId)) {
+          return Stack(fit: StackFit.expand, children: [
+            RoomBackground(themeId: themeId),
+            Container(color: C.ink.withValues(alpha: .28)),
+          ]);
+        }
         final url = Catalog.themeImage(themeId);
         if (url == null) return const SizedBox.shrink();
         return FutureBuilder<Uint8List>(
@@ -757,7 +793,7 @@ class _ThemeBackdrop extends StatelessWidget {
             if (!snap.hasData) return const SizedBox.shrink();
             return Stack(fit: StackFit.expand, children: [
               Image.memory(snap.data!, fit: BoxFit.cover, gaplessPlayback: true),
-              Container(color: C.ink.withOpacity(.55)),
+              Container(color: C.ink.withValues(alpha: .55)),
             ]);
           },
         );
@@ -973,25 +1009,41 @@ class _ThemeSheet extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('سمة الغرفة', style: kufi(17)),
-          const SizedBox(height: 8),
+          Text('خلفية الغرفة', style: kufi(17)),
+          const SizedBox(height: 12),
           Flexible(
-            child: ListView(shrinkWrap: true, children: [
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _set(context, null),
-                child: Padding(padding: const EdgeInsets.symmetric(vertical: 13), child: Text('بدون سمة', style: plex(14.5, w: FontWeight.w500, color: current == null ? C.amber : C.cream))),
-              ),
-              for (final t in items)
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _set(context, t.key),
-                  child: Padding(padding: const EdgeInsets.symmetric(vertical: 13), child: Text(t.value, style: plex(14.5, w: FontWeight.w500, color: current == t.key ? C.amber : C.cream))),
-                ),
-            ]),
+            child: GridView.count(
+              shrinkWrap: true, crossAxisCount: 3, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: .72,
+              children: [
+                _tile(context, null, 'بدون', null),
+                for (final t in items) _tile(context, t.key, t.value, t.key),
+              ],
+            ),
           ),
         ]),
       ),
+    );
+  }
+
+  Widget _tile(BuildContext context, String? id, String label, String? bg) {
+    final on = current == id;
+    return GestureDetector(
+      onTap: () => _set(context, id),
+      child: Column(children: [
+        Expanded(
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: C.surface2,
+              border: Border.all(color: on ? C.amber : Colors.transparent, width: 2),
+            ),
+            child: bg != null && isBuiltInTheme(bg) ? RoomBackground(themeId: bg, detail: 0) : const Center(child: Icon(Icons.block_rounded, color: C.muted)),
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(label, maxLines: 1, style: plex(12, w: FontWeight.w500, color: on ? C.amber : C.cream)),
+      ]),
     );
   }
 }

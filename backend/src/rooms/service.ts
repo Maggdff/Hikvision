@@ -17,6 +17,8 @@ export interface RoomSummary {
   country: string | null;
   isPrivate: boolean;
   createdAt: string;
+  themeId?: string | null;
+  seated?: { uid: string; frame: string | null }[];
 }
 
 export interface ChatMessage {
@@ -142,8 +144,9 @@ export class RoomService {
     try {
       return await this.tx(async (c) => {
         const r = await c.query(
-          `INSERT INTO rooms(owner_uid, title, topic, max_seats, country, password_hash) VALUES ($1,$2,$3,$4,$5,$6)
-           RETURNING id, created_at`,
+          `INSERT INTO rooms(owner_uid, title, topic, max_seats, country, password_hash, theme_id)
+           VALUES ($1,$2,$3,$4,$5,$6, (SELECT id FROM room_themes WHERE id LIKE 'bg\\_%' AND active ORDER BY random() LIMIT 1))
+           RETURNING id, created_at, theme_id`,
           [uid, cleanTitle, cleanTopic, maxSeats, cleanCountry, passwordHash],
         );
         const id = r.rows[0].id as string;
@@ -159,6 +162,8 @@ export class RoomService {
           country: cleanCountry,
           isPrivate: passwordHash !== null,
           createdAt: (r.rows[0].created_at as Date).toISOString(),
+          themeId: (r.rows[0].theme_id as string | null) ?? null,
+          seated: [{ uid, frame: null }],
         };
       });
     } catch (e) {
@@ -172,8 +177,9 @@ export class RoomService {
     const cc = country ? country.trim().toUpperCase() : null;
     if (cc && !isSupportedCountry(cc)) throw badRequest('invalid_country');
     const r = await this.pool.query(
-      `SELECT r.id, r.title, r.topic, r.owner_uid, r.max_seats, r.country, r.created_at, (r.password_hash IS NOT NULL) AS is_private,
-              (SELECT count(*) FROM room_seats s WHERE s.room_id = r.id)::int AS seated
+      `SELECT r.id, r.title, r.topic, r.owner_uid, r.max_seats, r.country, r.created_at, r.theme_id, (r.password_hash IS NOT NULL) AS is_private,
+              (SELECT count(*) FROM room_seats s WHERE s.room_id = r.id)::int AS seated,
+              COALESCE((SELECT json_agg(t.uid ORDER BY t.seat_no) FROM (SELECT s2.uid, s2.seat_no FROM room_seats s2 WHERE s2.room_id = r.id ORDER BY s2.seat_no LIMIT 8) t), '[]'::json) AS seated_uids
          FROM rooms r WHERE r.status = 'open' AND ($2::text IS NULL OR r.country = $2)
           AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_uid = $3 AND f.followee_uid = r.owner_uid))
          ORDER BY r.created_at DESC LIMIT $1`,
@@ -189,6 +195,8 @@ export class RoomService {
       country: x.country,
       isPrivate: x.is_private as boolean,
       createdAt: (x.created_at as Date).toISOString(),
+      themeId: (x.theme_id as string | null) ?? null,
+      seated: (x.seated_uids as string[]).map((uid) => ({ uid, frame: null })),
     }));
   }
 
@@ -238,6 +246,7 @@ export class RoomService {
       })),
       ownerFrame: frames.get(room.rows[0].owner_uid as string) ?? null,
       themeId: (room.rows[0].theme_id as string | null) ?? null,
+      lockedSeats: (await this.pool.query('SELECT seat_no FROM room_seat_locks WHERE room_id = $1 ORDER BY seat_no', [roomId])).rows.map((x) => x.seat_no as number),
       music: await this.getMusic(roomId),
     };
   }
@@ -497,6 +506,7 @@ export class RoomService {
       const free = await c.query(
         `SELECT s AS seat_no FROM generate_series(0, $2::int - 1) s
           WHERE s NOT IN (SELECT seat_no FROM room_seats WHERE room_id = $1)
+            AND s NOT IN (SELECT seat_no FROM room_seat_locks WHERE room_id = $1)
           ORDER BY s LIMIT 1`,
         [roomId, room.max_seats],
       );
@@ -512,6 +522,40 @@ export class RoomService {
 
     const voiceSynced = out.seat === undefined ? true : await this.sync(() => this.voice.setCanPublish(roomId, out.targetUid, true));
     return { ok: true, voiceSynced, seat: out.seat };
+  }
+
+  /** قفل/فتح مقعد (للإدارة). لا يمكن قفل مقعد المالك (0) ولا مقعد مشغول. */
+  async setSeatLocked(actor: string, roomId: string, seatNo: number, locked: boolean): Promise<{ lockedSeats: number[] }> {
+    return this.tx(async (c) => {
+      const room = await this.openRoom(c, roomId, true);
+      await this.requireStaff(c, roomId, actor);
+      if (!Number.isInteger(seatNo) || seatNo < 1 || seatNo >= (room.max_seats as number)) throw badRequest('invalid_seat');
+      if (locked) {
+        const occ = await c.query('SELECT 1 FROM room_seats WHERE room_id = $1 AND seat_no = $2', [roomId, seatNo]);
+        if (occ.rowCount) throw conflict('seat_occupied');
+        await c.query(
+          'INSERT INTO room_seat_locks(room_id, seat_no, locked_by) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [roomId, seatNo, actor]);
+      } else {
+        await c.query('DELETE FROM room_seat_locks WHERE room_id = $1 AND seat_no = $2', [roomId, seatNo]);
+      }
+      const r = await c.query('SELECT seat_no FROM room_seat_locks WHERE room_id = $1 ORDER BY seat_no', [roomId]);
+      return { lockedSeats: r.rows.map((x) => x.seat_no as number) };
+    });
+  }
+
+  /** الانتقال من مقعدي إلى مقعد فارغ غير مقفل (دون موافقة جديدة). مقعد المالك (0) ثابت. */
+  async moveSeat(uid: string, roomId: string, seatNo: number): Promise<{ seat: number }> {
+    return this.tx(async (c) => {
+      const room = await this.openRoom(c, roomId, true);
+      if (!Number.isInteger(seatNo) || seatNo < 1 || seatNo >= (room.max_seats as number)) throw badRequest('invalid_seat');
+      const mine = await c.query('SELECT seat_no FROM room_seats WHERE room_id = $1 AND uid = $2 FOR UPDATE', [roomId, uid]);
+      if (!mine.rows[0]) throw conflict('not_seated');
+      if ((await this.roleOf(c, roomId, uid)) === 'owner') throw conflict('owner_seat_fixed');
+      if ((await c.query('SELECT 1 FROM room_seat_locks WHERE room_id = $1 AND seat_no = $2', [roomId, seatNo])).rowCount) throw conflict('seat_locked');
+      if ((await c.query('SELECT 1 FROM room_seats WHERE room_id = $1 AND seat_no = $2', [roomId, seatNo])).rowCount) throw conflict('seat_taken');
+      await c.query('UPDATE room_seats SET seat_no = $3 WHERE room_id = $1 AND uid = $2', [roomId, uid, seatNo]);
+      return { seat: seatNo };
+    });
   }
 
   async leaveSeat(uid: string, roomId: string): Promise<ActionResult> {

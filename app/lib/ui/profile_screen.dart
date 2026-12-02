@@ -22,7 +22,7 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   final uid = FirebaseAuth.instance.currentUser!.uid;
   String name = '', username = '';
-  int? balance, followers, following;
+  int? balance, followers, following, visitors, friends;
   LevelInfo? wealth, charm;
   String? frame;
   bool isAdmin = false;
@@ -48,11 +48,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final lv = await Api.i.get('/levels') as Map;
       final so = await Api.i.get('/users/$uid/social') as Map;
       final me = await Api.i.get('/me') as Map;
+      final st = await Api.i.get('/users/$uid/stats') as Map;
       if (!mounted) return;
       setState(() {
         balance = (w['balance'] as num).toInt();
         wealth = LevelInfo.fromJson(lv['wealth'] as Map);
         charm = LevelInfo.fromJson(lv['charm'] as Map);
+        visitors = (st['visitors'] as num).toInt();
+        friends = (st['friends'] as num).toInt();
         followers = (so['followers'] as num).toInt();
         following = (so['followingCount'] as num).toInt();
         frame = me['frame'] as String?;
@@ -169,8 +172,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ]),
                       const SizedBox(height: 28),
                       Row(children: [
-                        _stat('${followers ?? 0}', 'المعجبون'),
+                        _stat('${visitors ?? 0}', 'زوّار'),
+                        _stat('${friends ?? 0}', 'أصدقاء'),
                         _stat('${following ?? 0}', 'تمت المتابعة'),
+                        _stat('${followers ?? 0}', 'المعجبون'),
                       ]),
                       const SizedBox(height: 28),
                       Row(children: [

@@ -272,7 +272,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
                   gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: win ? const [Color(0xFFFFF1B0), CC.gold] : const [CC.cream, CC.creamDark]),
                   borderRadius: BorderRadius.circular(22),
                   border: Border.all(color: CC.woodDark, width: 3),
-                  boxShadow: [BoxShadow(color: win ? CC.gold.withOpacity(.8) : Colors.black38, blurRadius: 26)],
+                  boxShadow: [BoxShadow(color: win ? CC.gold.withValues(alpha: .8) : Colors.black38, blurRadius: 26)],
                 ),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Text('وقف القط عند $item', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: CC.ink)),
@@ -335,7 +335,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
                         ? Container(
                             height: 50,
                             alignment: Alignment.center,
-                            decoration: BoxDecoration(color: CC.woodDark.withOpacity(.4), borderRadius: BorderRadius.circular(16), border: Border.all(color: CC.goldLight.withOpacity(.7), width: 1.6)),
+                            decoration: BoxDecoration(color: CC.woodDark.withValues(alpha: .4), borderRadius: BorderRadius.circular(16), border: Border.all(color: CC.goldLight.withValues(alpha: .7), width: 1.6)),
                             child: Text('اضغط على الطبق لتراهن — رهانك ${fmt(widget.spent)}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: CC.goldLight)),
                           )
                         : _btn(widget.ready ? 'تم — بانتظار الباقين' : 'BET  ${fmt(widget.spent)}', null, CC.green, CC.greenDark, widget.canBet && !widget.ready && widget.spent > 0 ? widget.onReady : null),
@@ -360,7 +360,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
         onTap: onTap,
         child: Container(
           width: 32, height: 44,
-          decoration: BoxDecoration(color: CC.woodDark.withOpacity(.35), borderRadius: BorderRadius.circular(10), border: Border.all(color: CC.goldLight.withOpacity(.8), width: 1.6)),
+          decoration: BoxDecoration(color: CC.woodDark.withValues(alpha: .35), borderRadius: BorderRadius.circular(10), border: Border.all(color: CC.goldLight.withValues(alpha: .8), width: 1.6)),
           child: Icon(i, color: CC.goldLight, size: 28),
         ),
       );
@@ -483,7 +483,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
                   onTap: _openLog,
                   child: Container(
                     width: 44, height: 44,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: CC.woodDark.withOpacity(.35), border: Border.all(color: CC.goldLight, width: 2)),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: CC.woodDark.withValues(alpha: .35), border: Border.all(color: CC.goldLight, width: 2)),
                     child: const Icon(Icons.history_rounded, color: CC.goldLight, size: 26),
                   ),
                 ),
@@ -561,12 +561,12 @@ class _BannerPainter extends CustomPainter {
   void paint(Canvas canvas, Size s) {
     final rr = RRect.fromRectAndRadius(Offset.zero & s, Radius.circular(s.height * .35));
     drawWood(canvas, rr, grain: small ? 3 : 4);
-    canvas.drawRRect(rr.deflate(3), strokeP(CC.goldLight.withOpacity(.55), 1.6));
+    canvas.drawRRect(rr.deflate(3), strokeP(CC.goldLight.withValues(alpha: .55), 1.6));
     if (!small) {
       for (final x in [s.width * .08, s.width * .92 - 22]) {
         canvas.save();
         canvas.translate(x, s.height * .22);
-        PawPainter(CC.woodDark.withOpacity(.55)).paint(canvas, const Size(22, 22));
+        PawPainter(CC.woodDark.withValues(alpha: .55)).paint(canvas, const Size(22, 22));
         canvas.restore();
       }
     }
@@ -592,7 +592,7 @@ class _PanelPainter extends CustomPainter {
     final rr = RRect.fromRectAndRadius(Offset.zero & s, const Radius.circular(24));
     drawWood(canvas, rr, grain: 7);
     canvas.drawRRect(rr.deflate(5), strokeP(CC.goldLight, 2.4));
-    canvas.drawRRect(rr.deflate(9), strokeP(CC.woodDark.withOpacity(.5), 1.4));
+    canvas.drawRRect(rr.deflate(9), strokeP(CC.woodDark.withValues(alpha: .5), 1.4));
   }
 
   @override
