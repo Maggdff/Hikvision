@@ -112,8 +112,8 @@ class CarromWorld {
     strikerGhost = true;
     striker = Disc(0, DiscKind.striker, kBoard / 2, kBaseY);
     discs.add(striker);
-    final c = kBoard / 2;
-    final gap = kCoinR * 2 + 0.6;
+    const c = kBoard / 2;
+    const gap = kCoinR * 2 + 0.6;
     var id = 1;
     discs.add(Disc(id++, DiscKind.queen, c, c));
     // نقاط الحلقتين (سداسية متراصّة): 6 داخلية و12 خارجية، مرتّبة بالزاوية.
@@ -224,7 +224,7 @@ class CarromWorld {
 
   /// يعيد قرصاً إلى المركز (أو أقرب موضع خالٍ حوله).
   void returnToCenter(Disc d) {
-    final c = kBoard / 2;
+    const c = kBoard / 2;
     d
       ..vx = 0
       ..vy = 0
