@@ -7,6 +7,7 @@ import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/profiles.dart';
 import 'cat/art.dart';
+import 'carrom_screen.dart';
 import 'cat_table_screen.dart';
 import 'game_screen.dart';
 import 'widgets.dart';
@@ -94,6 +95,8 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
         appBar: AppBar(automaticallyImplyLeading: !widget.embedded, backgroundColor: C.ink, elevation: 0, iconTheme: const IconThemeData(color: C.cream), title: Text('الألعاب', style: kufi(18))),
         body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 28), children: [
           _catCard(),
+          const SizedBox(height: 12),
+          _carromCard(),
           const SizedBox(height: 22),
           Text('ابدأ طاولة جديدة', style: kufi(15)),
           const SizedBox(height: 4),
@@ -120,6 +123,37 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
       ),
     );
   }
+
+  Widget _carromCard() => GestureDetector(
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => CarromScreen(humanName: Profiles.peek(me)?.name ?? 'أنت')),
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [C.surface2, C.surface]),
+            border: Border.all(color: C.line, width: 1.5),
+          ),
+          child: Row(children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: const BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [Color(0xFFFF7B6E), Color(0xFF8A1010)])),
+              child: const Icon(Icons.circle_outlined, color: Colors.white70, size: 30),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('الكاروم', style: kufi(19, color: C.amber)),
+                const SizedBox(height: 4),
+                Text('العب ضد الخصم: أدخل أقراصك التسعة والملكة في الجيوب أولاً.', style: plex(12.5, color: C.muted, height: 1.5)),
+              ]),
+            ),
+          ]),
+        ),
+      );
 
   Widget _catCard() => GestureDetector(
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CatTableScreen())),
