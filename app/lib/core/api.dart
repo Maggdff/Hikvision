@@ -22,6 +22,9 @@ class ApiException implements Exception {
       case 'already_owned': return 'تملك هذا الإطار بالفعل';
       case 'frame_not_owned': return 'لا تملك هذا الإطار';
       case 'frame_not_found': return 'الإطار غير موجود';
+      case 'chat_locked': return 'الدردشة مقفلة من المضيف';
+      case 'room_closed_to_new': return 'الغرفة مغلقة أمام الداخلين الجدد';
+      case 'invalid_seat_mode': return 'وضع الميكروفون غير مدعوم';
       case 'staff_only': return 'هذا الإجراء للمضيف والمشرفين فقط';
       case 'owner_only': return 'هذا الإجراء للمضيف فقط';
       case 'insufficient_role': return 'لا تملك صلاحية على هذا المستخدم';

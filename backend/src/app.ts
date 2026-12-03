@@ -120,7 +120,8 @@ export function buildApp(deps?: AppDeps) {
     });
 
     api.post('/rooms', async (req, reply) => {
-      const b = (req.body ?? {}) as { title?: unknown; topic?: unknown; country?: unknown; password?: unknown };
+      const b = (req.body ?? {}) as { title?: unknown; topic?: unknown; country?: unknown; password?: unknown; maxSeats?: unknown };
+      if (b.maxSeats !== undefined && typeof b.maxSeats !== 'number') throw badRequest('invalid_seat_mode');
       if (typeof b.title !== 'string') throw badRequest('invalid_title');
       if (b.topic !== undefined && b.topic !== null && typeof b.topic !== 'string') throw badRequest('invalid_topic');
       if (b.country !== undefined && b.country !== null && typeof b.country !== 'string') throw badRequest('invalid_country');
@@ -131,6 +132,7 @@ export function buildApp(deps?: AppDeps) {
         (b.topic as string | null | undefined) ?? null,
         (b.country as string | null | undefined) ?? null,
         (b.password as string | null | undefined) ?? null,
+        (b.maxSeats as number | undefined) ?? 9,
       );
       return reply.status(201).send(room);
     });
@@ -364,6 +366,20 @@ export function buildApp(deps?: AppDeps) {
       if (p !== null && typeof p !== 'string') throw badRequest('invalid_password');
       await rooms.setPassword(req.uid, uuidParam(req.params.id), p as string | null);
       return reply.status(204).send();
+    });
+
+    api.put<{ Params: { id: string } }>('/rooms/:id/lock', async (req) => {
+      const b = (req.body ?? {}) as { chat?: unknown; entry?: unknown };
+      const what = b.chat !== undefined ? 'chat' : 'entry';
+      const v = what === 'chat' ? b.chat : b.entry;
+      if (typeof v !== 'boolean') throw badRequest('invalid_request');
+      return rooms.setRoomLock(req.uid, uuidParam(req.params.id), what, v);
+    });
+
+    api.put<{ Params: { id: string } }>('/rooms/:id/seat-mode', async (req) => {
+      const n = ((req.body ?? {}) as { maxSeats?: unknown }).maxSeats;
+      if (typeof n !== 'number') throw badRequest('invalid_seat_mode');
+      return rooms.setSeatMode(req.uid, uuidParam(req.params.id), n);
     });
 
     api.put<{ Params: { id: string } }>('/rooms/:id/theme', async (req, reply) => {

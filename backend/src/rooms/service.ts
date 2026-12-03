@@ -15,6 +15,9 @@ const LIVE_SEAT = `(s.uid = (SELECT owner_uid FROM rooms WHERE id = s.room_id)
 /** مهلة الحضور: من لم تصل نبضته خلال هذه المدة يُعتبر منقطعاً (النبضة كل ~15ث من العميل). */
 export const PRESENCE_TTL_S = Number(process.env.PRESENCE_TTL_SECONDS ?? 45);
 
+/** أوضاع الميكروفون المتاحة (عدد المقاعد شاملاً مقعد المضيف). */
+export const SEAT_MODES = [2, 5, 8, 9, 12, 15, 20];
+
 export interface RoomSummary {
   id: string;
   title: string;
@@ -148,6 +151,7 @@ export class RoomService {
     if (cleanCountry && !isSupportedCountry(cleanCountry)) throw badRequest('invalid_country');
     if (password !== null && !isValidRoomPassword(password)) throw badRequest('invalid_password');
     const passwordHash = password === null ? null : hashRoomPassword(password);
+    if (!SEAT_MODES.includes(maxSeats)) throw badRequest('invalid_seat_mode');
 
     try {
       return await this.tx(async (c) => {
@@ -217,7 +221,7 @@ export class RoomService {
   async getRoomState(uid: string, roomId: string) {
     await this.maybeSweep();
     const room = await this.pool.query(
-      `SELECT id, title, topic, owner_uid, max_seats, created_at, theme_id, (password_hash IS NOT NULL) AS is_private
+      `SELECT id, title, topic, owner_uid, max_seats, created_at, theme_id, chat_locked, entry_locked, (password_hash IS NOT NULL) AS is_private
          FROM rooms WHERE id = $1 AND status = 'open'`,
       [roomId],
     );
@@ -250,6 +254,8 @@ export class RoomService {
       topic: (room.rows[0].topic as string | null) ?? null,
       ownerUid: room.rows[0].owner_uid as string,
       maxSeats: room.rows[0].max_seats as number,
+      chatLocked: room.rows[0].chat_locked as boolean,
+      entryLocked: room.rows[0].entry_locked as boolean,
       myRole,
       mySeat: (mine?.seat_no as number | undefined) ?? null,
       createdAt: (room.rows[0].created_at as Date).toISOString(),
@@ -386,6 +392,30 @@ export class RoomService {
     });
   }
 
+  /** قفل الدردشة (للمشرفين فقط يكتبون) أو إغلاق الدخول على الجدد. المضيف والمشرفون. */
+  async setRoomLock(actor: string, roomId: string, what: 'chat' | 'entry', on: boolean): Promise<{ chatLocked: boolean; entryLocked: boolean }> {
+    await this.openRoom(this.pool, roomId);
+    await this.requireStaff(this.pool, roomId, actor);
+    const col = what === 'chat' ? 'chat_locked' : 'entry_locked';
+    const r = await this.pool.query(`UPDATE rooms SET ${col} = $2 WHERE id = $1 RETURNING chat_locked, entry_locked`, [roomId, on]);
+    return { chatLocked: r.rows[0].chat_locked as boolean, entryLocked: r.rows[0].entry_locked as boolean };
+  }
+
+  /** تغيير وضع الميكروفون (عدد المقاعد). المضيف فقط. المقاعد الزائدة يُنزَّل أصحابها ويُفتح لهم المستمع. */
+  async setSeatMode(actor: string, roomId: string, n: number): Promise<{ maxSeats: number; demoted: string[] }> {
+    if (!SEAT_MODES.includes(n)) throw badRequest('invalid_seat_mode');
+    const demoted = await this.tx(async (c) => {
+      await this.openRoom(c, roomId, true);
+      if ((await this.roleOf(c, roomId, actor)) !== 'owner') throw forbidden('owner_only');
+      const gone = await c.query('DELETE FROM room_seats WHERE room_id = $1 AND seat_no >= $2 RETURNING uid', [roomId, n]);
+      await c.query('DELETE FROM room_seat_locks WHERE room_id = $1 AND seat_no >= $2', [roomId, n]);
+      await c.query('UPDATE rooms SET max_seats = $2 WHERE id = $1', [roomId, n]);
+      return gone.rows.map((x) => x.uid as string);
+    });
+    for (const u of demoted) await this.sync(() => this.voice.setCanPublish(roomId, u, false));
+    return { maxSeats: n, demoted };
+  }
+
   // ---------- الانضمام ----------
 
   async join(uid: string, roomId: string, password: string | null = null) {
@@ -393,6 +423,10 @@ export class RoomService {
     await this.assertNotBanned(this.pool, roomId, uid);
     const role = await this.roleOf(this.pool, roomId, uid);
     if (room.is_private && role !== 'owner') await this.checkPassword(roomId, uid, password);
+    if (role === 'member' && !(await this.hasAccess(this.pool, roomId, uid))) {
+      const lk = await this.pool.query('SELECT entry_locked FROM rooms WHERE id = $1', [roomId]);
+      if (lk.rows[0]?.entry_locked) throw forbidden('room_closed_to_new');
+    }
     await this.pool.query(
       'INSERT INTO room_access(room_id, uid) VALUES ($1,$2) ON CONFLICT DO NOTHING',
       [roomId, uid],
@@ -434,6 +468,8 @@ export class RoomService {
     await this.openRoom(this.pool, roomId);
     await this.assertNotBanned(this.pool, roomId, uid);
     if (!(await this.hasAccess(this.pool, roomId, uid))) throw forbidden('join_required');
+    const cl = await this.pool.query('SELECT chat_locked FROM rooms WHERE id = $1', [roomId]);
+    if (cl.rows[0]?.chat_locked && (await this.roleOf(this.pool, roomId, uid)) === 'member') throw forbidden('chat_locked');
     const recent = await this.pool.query(
       `SELECT count(*)::int AS n FROM room_messages
         WHERE room_id = $1 AND uid = $2 AND kind = 'text' AND created_at > now() - interval '10 seconds'`,

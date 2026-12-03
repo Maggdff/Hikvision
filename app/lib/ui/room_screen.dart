@@ -16,6 +16,7 @@ import '../room/active_room.dart';
 import '../room/music.dart';
 import '../room/voice.dart';
 import '../core/assets.dart';
+import 'gift_banner.dart';
 import 'gift_sheet.dart';
 import 'game_screen.dart';
 import 'room_backgrounds.dart';
@@ -45,6 +46,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   final input = TextEditingController();
   final scroll = ScrollController();
   Gift? effect;
+  final List<GiftBannerData> bannerQueue = [];
+  GiftBannerData? banner;
   String? effectBy;
 
   @override
@@ -194,6 +197,20 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         if (m.id > lastMsgId) lastMsgId = m.id;
         if (m.kind == 'gift' && !firstLoad) {
           final gid = m.meta?['giftId'] as String?;
+          final price = ((m.meta?['priceCoins'] ?? 0) as num).toInt();
+          final to = m.meta?['recipientUid'] as String?;
+          if (gid != null && price >= 200) {
+            Profiles.get(m.uid);
+            if (to != null) Profiles.get(to);
+            bannerQueue.add(GiftBannerData(
+              giftId: gid,
+              giftName: (m.meta?['nameAr'] ?? '') as String,
+              sender: m.uid == me ? 'أنت' : (Profiles.peek(m.uid)?.name ?? ''),
+              recipient: to == me ? 'أنت' : (to == null ? '' : (Profiles.peek(to)?.name ?? '')),
+              price: price,
+            ));
+            _nextBanner();
+          }
           if (gid != null && m.uid != me) {
             await Catalog.refreshIfMissing(giftId: gid);
             _playEffect(Gift.fromJson({'id': gid, 'nameAr': m.meta?['nameAr'] ?? '', 'tier': _tierOf((m.meta?['priceCoins'] ?? 0) as int), 'priceCoins': m.meta?['priceCoins'] ?? 0}), m.uid);
@@ -205,6 +222,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
       });
     } catch (_) {}
+  }
+
+  void _nextBanner() {
+    if (banner != null || bannerQueue.isEmpty || !mounted) return;
+    setState(() => banner = bannerQueue.removeAt(0));
   }
 
   String _tierOf(int price) => price >= 1000 ? 'large' : price >= 200 ? 'medium' : 'small';
@@ -396,7 +418,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   ])
                 : s == null
                     ? const Loading()
-                    : Stack(children: [_content(s), if (effect != null) Positioned.fill(child: GiftEffect(gift: effect!, onDone: () => setState(() => effect = null)))]),
+                    : Stack(children: [
+                        _content(s),
+                        if (effect != null) Positioned.fill(child: GiftEffect(gift: effect!, onDone: () => setState(() => effect = null))),
+                        if (banner != null)
+                          Positioned(
+                            top: 0, left: 0, right: 0,
+                            child: IgnorePointer(
+                              child: GiftBanner(
+                                key: ValueKey(banner),
+                                data: banner!,
+                                onDone: () { setState(() => banner = null); _nextBanner(); },
+                              ),
+                            ),
+                          ),
+                      ]),
         ),
       ]),
     ),
@@ -487,6 +523,49 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           _chipBox(Row(children: [Text(compactNumber(s.giftTotal), style: plex(11.5, color: C.muted)), const SizedBox(width: 5), const DiamondIcon(12, color: C.cream, opacity: .9)])),
         ]),
       ),
+      if (s.maxSeats > 9)
+        Flexible(
+          flex: 3,
+          child: SingleChildScrollView(child: Column(children: [
+      const SizedBox(height: 24),
+      Column(children: [
+        GestureDetector(
+          onTap: s.ownerUid == me ? _toggleMic : null,
+          child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+            Avatar(name: hostName, key2: s.ownerUid, size: 80, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame),
+            const Positioned(top: -10, child: Icn(Ic.crown, size: 18, color: C.amber, sw: 1.8)),
+            if (muted.contains(s.ownerUid) || (s.ownerUid == me && !voice.micOn))
+              Positioned(
+                bottom: -2, right: 0,
+                child: Container(
+                  width: 24, height: 24,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: C.red, shape: BoxShape.circle, border: Border.all(color: C.ink, width: 2)),
+                  child: const Icn(Ic.micOff, size: 13, color: Colors.white, sw: 2.2),
+                ),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        Text(hostName.isEmpty ? 'المضيف' : hostName, style: kufi(14)),
+        const SizedBox(height: 5),
+        _points(host?.points ?? 0, 10.5, 10, 17),
+      ]),
+      const SizedBox(height: 34),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        child: GridView.count(
+          crossAxisCount: 5,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 14,
+          childAspectRatio: 70 / 104,
+          children: [for (var i = 1; i < s.maxSeats; i++) _seat(s, i, speaking, muted)],
+        ),
+      ),
+          ])),
+        )
+      else ...[
       const SizedBox(height: 24),
       Column(children: [
         GestureDetector(
@@ -523,7 +602,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           children: [for (var i = 1; i < s.maxSeats; i++) _seat(s, i, speaking, muted)],
         ),
       ),
+      ],
       Expanded(
+        flex: s.maxSeats > 9 ? 2 : 1,
         child: ListView.separated(
           controller: scroll,
           padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
@@ -647,11 +728,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(21)),
               child: TextField(
                 controller: input,
+                enabled: !(s.chatLocked && s.myRole == 'member'),
                 onSubmitted: (_) => _sendText(),
                 maxLength: 300,
                 style: plex(13),
                 cursorColor: C.amber,
-                decoration: InputDecoration(border: InputBorder.none, counterText: '', hintText: 'اكتب رسالة…', hintStyle: plex(13, color: C.muted)),
+                decoration: InputDecoration(border: InputBorder.none, counterText: '', hintText: (s.chatLocked && s.myRole == 'member') ? 'الدردشة مقفلة' : 'اكتب رسالة…', hintStyle: plex(13, color: C.muted)),
               ),
             ),
           ),
@@ -745,6 +827,44 @@ class _MenuSheetState extends State<_MenuSheet> {
     }
   }
 
+  Future<void> _setLock(String what, bool on) async {
+    try {
+      await Api.i.put('/rooms/${widget.roomId}/lock', body: {what: on});
+      widget.onChanged();
+      if (mounted) {
+        toast(context, what == 'chat' ? (on ? 'تم قفل الدردشة' : 'تم فتح الدردشة') : (on ? 'أُغلق الدخول على الجدد' : 'فُتح الدخول'));
+        Navigator.pop(context);
+      }
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  Future<void> _modeDialog() async {
+    final n = await showDialog<int>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: C.surface,
+          title: Text('وضع الميكروفون', style: kufi(17)),
+          content: SeatModePicker(current: widget.state.maxSeats, onPick: (v) => Navigator.pop(ctx, v)),
+        ),
+      ),
+    );
+    if (n == null || n == widget.state.maxSeats) return;
+    try {
+      await Api.i.put('/rooms/${widget.roomId}/seat-mode', body: {'maxSeats': n});
+      widget.onChanged();
+      if (mounted) {
+        toast(context, 'تم تغيير الوضع إلى $n مقعد');
+        Navigator.pop(context);
+      }
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
   Future<void> _lockDialog() async {
     final c = TextEditingController();
     final r = await showDialog<String>(
@@ -829,6 +949,9 @@ class _MenuSheetState extends State<_MenuSheet> {
           if (widget.state.music != null) _row(widget.musicMuted ? 'تشغيل الموسيقى عندي' : 'كتم الموسيقى عندي', widget.onMuteMusic),
           if (isStaff) _row('مسح الدردشة', _clearChat),
           if (isHost) _row('كلمة سر الغرفة', _lockDialog),
+          if (isStaff) _row(widget.state.chatLocked ? 'فتح الدردشة للجميع' : 'قفل الدردشة', () => _setLock('chat', !widget.state.chatLocked)),
+          if (isStaff) _row(widget.state.entryLocked ? 'فتح الدخول للجدد' : 'إغلاق الدخول على الجدد', () => _setLock('entry', !widget.state.entryLocked)),
+          if (isHost) _row('وضع الميكروفون (${widget.state.maxSeats} مقعد)', _modeDialog),
           if (isHost)
             _row('إغلاق الغرفة', () async {
               try {
@@ -1122,4 +1245,31 @@ class _ThemeSheet extends StatelessWidget {
       ]),
     );
   }
+}
+
+
+/// أوضاع الميكروفون: عدد المقاعد الكلي (شاملاً المضيف).
+const kSeatModes = <int>[2, 5, 8, 9, 12, 15, 20];
+
+class SeatModePicker extends StatelessWidget {
+  final int current;
+  final ValueChanged<int> onPick;
+  const SeatModePicker({super.key, required this.current, required this.onPick});
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final n in kSeatModes)
+          GestureDetector(
+            onTap: () => onPick(n),
+            child: Container(
+              width: 64,
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: current == n ? C.amber : C.surface2, borderRadius: BorderRadius.circular(14)),
+              child: Column(children: [
+                Text('$n', style: plex(17, w: FontWeight.w800, color: current == n ? C.onAmber : C.cream)),
+                Text('مقعد', style: plex(10.5, color: current == n ? C.onAmber : C.muted)),
+              ]),
+            ),
+          ),
+      ]);
 }

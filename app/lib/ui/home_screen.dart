@@ -139,6 +139,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final title = TextEditingController();
     final pass = TextEditingController();
     String? topic;
+    var seatsMode = 9;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
@@ -151,6 +152,10 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 TextField(controller: title, maxLength: 40, style: plex(14), decoration: InputDecoration(hintText: 'اسم الغرفة', hintStyle: plex(14, color: C.muted))),
                 TextField(controller: pass, obscureText: true, style: plex(14), decoration: InputDecoration(hintText: 'كلمة مرور (اختياري)', hintStyle: plex(14, color: C.muted))),
+                const SizedBox(height: 14),
+                Text('وضع الميكروفون', style: plex(12.5, color: C.muted)),
+                const SizedBox(height: 8),
+                SeatModePicker(current: seatsMode, onPick: (v) => setD(() => seatsMode = v)),
                 const SizedBox(height: 14),
                 Text('التصنيف', style: plex(12.5, color: C.muted)),
                 const SizedBox(height: 8),
@@ -182,6 +187,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final r = await Api.i.post('/rooms', body: {
         'title': title.text.trim(),
+        'maxSeats': seatsMode,
         if (topic != null) 'topic': topic,
         if (pass.text.isNotEmpty) 'password': pass.text,
       }) as Map;

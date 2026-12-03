@@ -50,6 +50,7 @@ class RoomState {
   final RoomMusic? music;
   final DateTime receivedAt = DateTime.now();
   final int maxSeats, giftTotal;
+  final bool chatLocked, entryLocked;
   final int? mySeat;
   final List<Seat> seats;
   final List<int> lockedSeats;
@@ -60,6 +61,8 @@ class RoomState {
         topic = j['topic'] as String?,
         ownerUid = j['ownerUid'] as String,
         maxSeats = (j['maxSeats'] ?? 9) as int,
+        chatLocked = j['chatLocked'] == true,
+        entryLocked = j['entryLocked'] == true,
         myRole = (j['myRole'] ?? 'listener') as String,
         mySeat = j['mySeat'] as int?,
         seats = ((j['seats'] ?? []) as List).map((e) => Seat.fromJson(e as Map)).toList(),
