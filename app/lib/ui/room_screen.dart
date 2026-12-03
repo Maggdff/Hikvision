@@ -16,7 +16,9 @@ import '../room/active_room.dart';
 import '../room/music.dart';
 import '../room/voice.dart';
 import '../core/assets.dart';
+import 'animated_emoji.dart';
 import 'gift_banner.dart';
+import 'pk_bar.dart';
 import 'gift_sheet.dart';
 import 'game_screen.dart';
 import 'room_backgrounds.dart';
@@ -48,6 +50,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   Gift? effect;
   final List<GiftBannerData> bannerQueue = [];
   GiftBannerData? banner;
+  final Map<String, String> emojiBy = {};
   String? effectBy;
 
   @override
@@ -195,6 +198,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       for (final m in fresh) {
         Profiles.get(m.uid);
         if (m.id > lastMsgId) lastMsgId = m.id;
+        if (m.kind == 'text' && !firstLoad && kRoomEmojis.contains(m.body.trim())) {
+          final u = m.uid;
+          emojiBy[u] = m.body.trim();
+          Timer(const Duration(milliseconds: 2800), () { if (mounted && emojiBy[u] == m.body.trim()) setState(() => emojiBy.remove(u)); });
+        }
         if (m.kind == 'gift' && !firstLoad) {
           final gid = m.meta?['giftId'] as String?;
           final price = ((m.meta?['priceCoins'] ?? 0) as num).toInt();
@@ -270,7 +278,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         return;
       }
       if (s.mySeat != null) {
-        if (s.myRole == 'owner') return;
+        if (s.myRole == 'owner' && s.maxSeats == 9) return;
         try {
           await Api.i.post('/rooms/${widget.roomId}/seat/move', body: {'seat': i});
           await _refreshState();
@@ -280,8 +288,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         return;
       }
       try {
-        await Api.i.post('/rooms/${widget.roomId}/seat-requests');
-        if (mounted) toast(context, 'أُرسل طلب الصعود، بانتظار موافقة المضيف');
+        final r = await Api.i.post('/rooms/${widget.roomId}/seat-requests') as Map;
+        if (r['status'] == 'approved') {
+          await _refreshState();
+        } else if (mounted) {
+          toast(context, 'أُرسل طلب الصعود، بانتظار موافقة المضيف');
+        }
       } on ApiException catch (e) {
         if (mounted) toast(context, e.message);
       }
@@ -300,6 +312,88 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       );
       _refreshState();
     }
+  }
+
+  void _openEmoji() {
+    final s = state;
+    if (s == null || (s.chatLocked && s.myRole == 'member')) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: C.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
+            for (final e in kRoomEmojis)
+              GestureDetector(
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  try {
+                    await Api.i.post('/rooms/${widget.roomId}/messages', body: {'body': e});
+                    _pollMessages();
+                  } on ApiException catch (x) {
+                    if (mounted) toast(context, x.message);
+                  }
+                },
+                child: Container(width: 54, height: 54, alignment: Alignment.center, decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(16)), child: AnimatedEmoji(emoji: e, size: 28)),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  void _openScoreboard() {
+    final s = state;
+    if (s == null) return;
+    final rows = [...s.seats]..sort((a, b) => b.points.compareTo(a.points));
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: C.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('لوحة النتيجة', style: kufi(17)),
+            const SizedBox(height: 4),
+            Text('مجموع الهدايا في الغرفة: ${groupedNumber(s.giftTotal)}', style: plex(12, color: C.muted)),
+            const SizedBox(height: 10),
+            if (rows.every((r) => r.points == 0))
+              Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text('لا هدايا بعد', style: plex(13, color: C.muted)))
+            else
+              for (var i = 0; i < rows.length; i++)
+                if (rows[i].points > 0)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(children: [
+                      SizedBox(width: 26, child: Text('${i + 1}', style: plex(14, w: FontWeight.w800, color: i == 0 ? C.amber : C.muted))),
+                      Avatar(name: Profiles.peek(rows[i].uid)?.name ?? '', key2: rows[i].uid, size: 34),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(Profiles.peek(rows[i].uid)?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(13.5))),
+                      const CoinIcon(12),
+                      const SizedBox(width: 4),
+                      Text(groupedNumber(rows[i].points), style: plex(13, w: FontWeight.w600, color: C.amber)),
+                    ]),
+                  ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  void _openPk() async {
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: C.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => PkPicker(roomId: widget.roomId),
+    );
+    _refreshState();
   }
 
   void _openGifts() {
@@ -340,6 +434,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           onClosed: () { Navigator.pop(ctx); Navigator.pop(context); },
           onMusic: () { Navigator.pop(ctx); _openMusic(); },
           onTheme: () { Navigator.pop(ctx); _openThemes(); },
+          onScoreboard: () { Navigator.pop(ctx); _openScoreboard(); },
+          onPk: () { Navigator.pop(ctx); _openPk(); },
           onMuteMusic: () async { await music.setMuted(!music.muted); if (ctx.mounted) Navigator.pop(ctx); },
         ),
       ),
@@ -523,86 +619,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           _chipBox(Row(children: [Text(compactNumber(s.giftTotal), style: plex(11.5, color: C.muted)), const SizedBox(width: 5), const DiamondIcon(12, color: C.cream, opacity: .9)])),
         ]),
       ),
+      if (s.pk != null) PkBar(roomId: widget.roomId, pk: s.pk!, isOwner: s.ownerUid == me, onChanged: _refreshState),
       if (s.maxSeats > 9)
-        Flexible(
-          flex: 3,
-          child: SingleChildScrollView(child: Column(children: [
-      const SizedBox(height: 24),
-      Column(children: [
-        GestureDetector(
-          onTap: s.ownerUid == me ? _toggleMic : null,
-          child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
-            Avatar(name: hostName, key2: s.ownerUid, size: 80, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame),
-            const Positioned(top: -10, child: Icn(Ic.crown, size: 18, color: C.amber, sw: 1.8)),
-            if (muted.contains(s.ownerUid) || (s.ownerUid == me && !voice.micOn))
-              Positioned(
-                bottom: -2, right: 0,
-                child: Container(
-                  width: 24, height: 24,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: C.red, shape: BoxShape.circle, border: Border.all(color: C.ink, width: 2)),
-                  child: const Icn(Ic.micOff, size: 13, color: Colors.white, sw: 2.2),
-                ),
-              ),
-          ]),
-        ),
-        const SizedBox(height: 12),
-        Text(hostName.isEmpty ? 'المضيف' : hostName, style: kufi(14)),
-        const SizedBox(height: 5),
-        _points(host?.points ?? 0, 10.5, 10, 17),
-      ]),
-      const SizedBox(height: 34),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 7),
-        child: GridView.count(
-          crossAxisCount: 5,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 14,
-          childAspectRatio: 70 / 104,
-          children: [for (var i = 1; i < s.maxSeats; i++) _seat(s, i, speaking, muted)],
-        ),
-      ),
-          ])),
-        )
-      else ...[
-      const SizedBox(height: 24),
-      Column(children: [
-        GestureDetector(
-          onTap: s.ownerUid == me ? _toggleMic : null,
-          child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
-            Avatar(name: hostName, key2: s.ownerUid, size: 80, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame),
-            const Positioned(top: -10, child: Icn(Ic.crown, size: 18, color: C.amber, sw: 1.8)),
-            if (muted.contains(s.ownerUid) || (s.ownerUid == me && !voice.micOn))
-              Positioned(
-                bottom: -2, right: 0,
-                child: Container(
-                  width: 24, height: 24,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: C.red, shape: BoxShape.circle, border: Border.all(color: C.ink, width: 2)),
-                  child: const Icn(Ic.micOff, size: 13, color: Colors.white, sw: 2.2),
-                ),
-              ),
-          ]),
-        ),
-        const SizedBox(height: 12),
-        Text(hostName.isEmpty ? 'المضيف' : hostName, style: kufi(14)),
-        const SizedBox(height: 5),
-        _points(host?.points ?? 0, 10.5, 10, 17),
-      ]),
-      const SizedBox(height: 34),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 7),
-        child: GridView.count(
-          crossAxisCount: 4,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 14,
-          childAspectRatio: 82 / 108,
-          children: [for (var i = 1; i < s.maxSeats; i++) _seat(s, i, speaking, muted)],
-        ),
-      ),
-      ],
+        Flexible(flex: 3, child: SingleChildScrollView(child: Column(children: _seatsArea(s, speaking, muted, hostName, host, 5, 70 / 104))))
+      else
+        ..._seatsArea(s, speaking, muted, hostName, host, 4, 82 / 108),
       Expanded(
         flex: s.maxSeats > 9 ? 2 : 1,
         child: ListView.separated(
@@ -616,6 +637,57 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       _bottomBar(s),
     ]);
   }
+
+  /// منطقة المقاعد: في وضع 9 مقاعد المضيف في الأعلى ثابتاً؛ في بقية الأوضاع كل المقاعد (0..n-1) في الشبكة وللمضيف أن يتنقل.
+  List<Widget> _seatsArea(RoomState s, Set<String> speaking, Set<String> muted, String hostName, Seat? host, int cols, double ratio) {
+    final fixedHost = s.maxSeats == 9;
+    return [
+      if (fixedHost) ...[
+        const SizedBox(height: 24),
+        _hostColumn(s, speaking, muted, hostName, host),
+        const SizedBox(height: 34),
+      ] else
+        const SizedBox(height: 22),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        child: GridView.count(
+          crossAxisCount: cols,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 14,
+          childAspectRatio: ratio,
+          children: [for (var i = fixedHost ? 1 : 0; i < s.maxSeats; i++) _seat(s, i, speaking, muted)],
+        ),
+      ),
+    ];
+  }
+
+  Widget _hostColumn(RoomState s, Set<String> speaking, Set<String> muted, String hostName, Seat? host) =>
+Column(children: [
+        GestureDetector(
+          onTap: s.ownerUid == me ? _toggleMic : null,
+          child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+            Avatar(name: hostName, key2: s.ownerUid, size: 80, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame),
+            const Positioned(top: -10, child: Icn(Ic.crown, size: 18, color: C.amber, sw: 1.8)),
+            if (emojiBy[s.ownerUid] != null)
+              Positioned(top: 8, child: IgnorePointer(child: AnimatedEmoji(key: ValueKey('h${emojiBy[s.ownerUid]}'), emoji: emojiBy[s.ownerUid]!, size: 40, burst: true))),
+            if (muted.contains(s.ownerUid) || (s.ownerUid == me && !voice.micOn))
+              Positioned(
+                bottom: -2, right: 0,
+                child: Container(
+                  width: 24, height: 24,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: C.red, shape: BoxShape.circle, border: Border.all(color: C.ink, width: 2)),
+                  child: const Icn(Ic.micOff, size: 13, color: Colors.white, sw: 2.2),
+                ),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        Text(hostName.isEmpty ? 'المضيف' : hostName, style: kufi(14)),
+        const SizedBox(height: 5),
+        _points(host?.points ?? 0, 10.5, 10, 17),
+      ]);
 
   Widget _points(int v, double fs, double coin, double lh) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -657,8 +729,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                       ? const Icon(Icons.lock_rounded, size: 21, color: C.muted)
                       : const Icn(Ic.mic, size: 21.28, color: C.muted, sw: 1.5),
                 )
-              : Stack(clipBehavior: Clip.none, children: [
+              : Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
                   Avatar(name: Profiles.peek(seat.uid)?.name ?? '', key2: seat.uid, size: 56, ring: speaking.contains(seat.uid), frame: seat.frame),
+                  if (seat.uid == s.ownerUid) const Positioned(top: -12, child: Icn(Ic.crown, size: 16, color: C.amber, sw: 1.8)),
+                  if (emojiBy[seat.uid] != null)
+                    Positioned(top: -6, child: IgnorePointer(child: AnimatedEmoji(key: ValueKey('${seat.uid}${emojiBy[seat.uid]}'), emoji: emojiBy[seat.uid]!, size: 34, burst: true))),
                   if (muted.contains(seat.uid) || (seat.uid == me && !voice.micOn))
                     Positioned(
                       bottom: -1, right: -1,
@@ -695,6 +770,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         ]),
       );
     }
+    if (kRoomEmojis.contains(m.body.trim())) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(name, style: plex(11, color: C.muted)),
+        const SizedBox(height: 3),
+        AnimatedEmoji(emoji: m.body.trim(), size: 34),
+      ]);
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(name, style: plex(11, color: C.muted)),
       const SizedBox(height: 3),
@@ -726,7 +808,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               margin: const EdgeInsets.symmetric(horizontal: 8),
               padding: const EdgeInsets.symmetric(horizontal: 16),
               decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(21)),
-              child: TextField(
+              child: Row(children: [
+                Expanded(child: TextField(
                 controller: input,
                 enabled: !(s.chatLocked && s.myRole == 'member'),
                 onSubmitted: (_) => _sendText(),
@@ -734,7 +817,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                 style: plex(13),
                 cursorColor: C.amber,
                 decoration: InputDecoration(border: InputBorder.none, counterText: '', hintText: (s.chatLocked && s.myRole == 'member') ? 'الدردشة مقفلة' : 'اكتب رسالة…', hintStyle: plex(13, color: C.muted)),
-              ),
+              )),
+                GestureDetector(
+                  onTap: _openEmoji,
+                  child: const Icon(Icons.emoji_emotions_outlined, size: 22, color: C.muted),
+                ),
+              ]),
             ),
           ),
           if (s.mySeat != null && voice.connected) ...[
@@ -769,11 +857,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 class _MenuSheet extends StatefulWidget {
   final String roomId;
   final RoomState state;
-  final VoidCallback onChanged, onClosed, onMusic, onTheme, onMuteMusic;
+  final VoidCallback onChanged, onClosed, onMusic, onTheme, onMuteMusic, onScoreboard, onPk;
   final bool musicMuted;
   const _MenuSheet({
     required this.roomId, required this.state, required this.onChanged, required this.onClosed,
     required this.onMusic, required this.onTheme, required this.onMuteMusic, required this.musicMuted,
+    required this.onScoreboard, required this.onPk,
   });
   @override
   State<_MenuSheet> createState() => _MenuSheetState();
@@ -832,7 +921,7 @@ class _MenuSheetState extends State<_MenuSheet> {
       await Api.i.put('/rooms/${widget.roomId}/lock', body: {what: on});
       widget.onChanged();
       if (mounted) {
-        toast(context, what == 'chat' ? (on ? 'تم قفل الدردشة' : 'تم فتح الدردشة') : (on ? 'أُغلق الدخول على الجدد' : 'فُتح الدخول'));
+        toast(context, what == 'approval' ? (on ? 'الصعود الآن بطلب وموافقة' : 'الصعود حر للجميع') : what == 'chat' ? (on ? 'تم قفل الدردشة' : 'تم فتح الدردشة') : (on ? 'أُغلق الدخول على الجدد' : 'فُتح الدخول'));
         Navigator.pop(context);
       }
     } on ApiException catch (e) {
@@ -947,10 +1036,13 @@ class _MenuSheetState extends State<_MenuSheet> {
           if (isStaff) _row('الموسيقى', widget.onMusic),
           if (isHost) _row('سمة الغرفة', widget.onTheme),
           if (widget.state.music != null) _row(widget.musicMuted ? 'تشغيل الموسيقى عندي' : 'كتم الموسيقى عندي', widget.onMuteMusic),
+          _row('لوحة النتيجة', widget.onScoreboard),
+          if (isHost && widget.state.pk == null) _row('تحدّي PK مع غرفة أخرى', widget.onPk),
           if (isStaff) _row('مسح الدردشة', _clearChat),
           if (isHost) _row('كلمة سر الغرفة', _lockDialog),
           if (isStaff) _row(widget.state.chatLocked ? 'فتح الدردشة للجميع' : 'قفل الدردشة', () => _setLock('chat', !widget.state.chatLocked)),
           if (isStaff) _row(widget.state.entryLocked ? 'فتح الدخول للجدد' : 'إغلاق الدخول على الجدد', () => _setLock('entry', !widget.state.entryLocked)),
+          if (isStaff) _row(widget.state.seatApproval ? 'السماح بالصعود للميكروفون بحرية' : 'اشتراط طلب الصعود للميكروفون', () => _setLock('approval', !widget.state.seatApproval)),
           if (isHost) _row('وضع الميكروفون (${widget.state.maxSeats} مقعد)', _modeDialog),
           if (isHost)
             _row('إغلاق الغرفة', () async {

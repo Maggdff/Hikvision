@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -6,6 +7,8 @@ import '../core/icons.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'explore_screen.dart';
+import 'games_hub_screen.dart';
 import 'room_backgrounds.dart';
 import 'room_screen.dart';
 import 'widgets.dart';
@@ -139,7 +142,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final title = TextEditingController();
     final pass = TextEditingController();
     String? topic;
-    var seatsMode = 9;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
@@ -152,10 +154,6 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 TextField(controller: title, maxLength: 40, style: plex(14), decoration: InputDecoration(hintText: 'اسم الغرفة', hintStyle: plex(14, color: C.muted))),
                 TextField(controller: pass, obscureText: true, style: plex(14), decoration: InputDecoration(hintText: 'كلمة مرور (اختياري)', hintStyle: plex(14, color: C.muted))),
-                const SizedBox(height: 14),
-                Text('وضع الميكروفون', style: plex(12.5, color: C.muted)),
-                const SizedBox(height: 8),
-                SeatModePicker(current: seatsMode, onPick: (v) => setD(() => seatsMode = v)),
                 const SizedBox(height: 14),
                 Text('التصنيف', style: plex(12.5, color: C.muted)),
                 const SizedBox(height: 8),
@@ -187,7 +185,6 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final r = await Api.i.post('/rooms', body: {
         'title': title.text.trim(),
-        'maxSeats': seatsMode,
         if (topic != null) 'topic': topic,
         if (pass.text.isNotEmpty) 'password': pass.text,
       }) as Map;
@@ -287,7 +284,8 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final side = (MediaQuery.of(context).size.width - 32 - 12) / 2;
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), children: [
-      if (tab == 0 && banners.isNotEmpty && !searching) _banner(banners.first),
+      if (tab == 0 && banners.isNotEmpty && !searching) _BannerCarousel(banners: banners, builder: _banner),
+      if (tab == 0 && !searching) _shortcuts(),
       if (tab == 0 && !searching) ...[
         SizedBox(
           height: 34,
@@ -314,6 +312,54 @@ class _HomeScreenState extends State<HomeScreen> {
           itemBuilder: (_, i) => _RoomCard(room: shown[i], side: side, onClose: _load),
         ),
     ]);
+  }
+
+  Widget _shortcut(IconData icon, String label, VoidCallback onTap) => Expanded(
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 4),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: .75), borderRadius: BorderRadius.circular(16)),
+            child: Column(children: [
+              Icon(icon, size: 24, color: Y.ink),
+              const SizedBox(height: 4),
+              Text(label, style: plex(12, w: FontWeight.w600, color: Y.ink)),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _shortcuts() => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Row(children: [
+          _shortcut(Icons.sports_esports_rounded, 'الألعاب', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GamesHubScreen()))),
+          _shortcut(Icons.emoji_events_rounded, 'المتصدرون', () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: Scaffold(backgroundColor: C.ink, appBar: AppBar(backgroundColor: C.ink, elevation: 0, iconTheme: const IconThemeData(color: C.cream), title: Text('المتصدرون', style: kufi(18))), body: const ExploreScreen()))))),
+          _shortcut(Icons.campaign_rounded, 'فعاليات', _openEvents),
+        ]),
+      );
+
+  void _openEvents() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: C.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('الفعاليات', style: kufi(17)),
+            const SizedBox(height: 10),
+            if (banners.isEmpty)
+              Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text('لا توجد فعاليات الآن', style: plex(13, color: C.muted)))
+            else
+              Flexible(child: ListView(shrinkWrap: true, children: [for (final b in banners) _banner(b)])),
+          ]),
+        ),
+      ),
+    );
   }
 
   Widget _banner(PromoBanner b) => Container(
@@ -518,5 +564,67 @@ class _FacesState extends State<_Faces> {
         ]),
       ),
     );
+  }
+}
+
+
+/// لافتات الرئيسية: تتبدّل تلقائياً كل 5 ثوانٍ مع نقاط، وتسحب باليد.
+class _BannerCarousel extends StatefulWidget {
+  final List<PromoBanner> banners;
+  final Widget Function(PromoBanner) builder;
+  const _BannerCarousel({required this.banners, required this.builder});
+  @override
+  State<_BannerCarousel> createState() => _BannerCarouselState();
+}
+
+class _BannerCarouselState extends State<_BannerCarousel> {
+  final ctl = PageController();
+  Timer? t;
+  int page = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    t = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || widget.banners.length < 2 || !ctl.hasClients) return;
+      ctl.animateToPage((page + 1) % widget.banners.length, duration: const Duration(milliseconds: 450), curve: Curves.easeOut);
+    });
+  }
+
+  @override
+  void dispose() {
+    t?.cancel();
+    ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.banners.length;
+    return Column(children: [
+      SizedBox(
+        height: 134,
+        child: PageView.builder(
+          controller: ctl,
+          itemCount: n,
+          onPageChanged: (i) => setState(() => page = i),
+          itemBuilder: (_, i) => widget.builder(widget.banners[i]),
+        ),
+      ),
+      if (n > 1)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            for (var i = 0; i < n; i++)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                width: i == page ? 18 : 6,
+                height: 6,
+                decoration: BoxDecoration(color: i == page ? Y.ink : Y.ink.withValues(alpha: .25), borderRadius: BorderRadius.circular(3)),
+              ),
+          ]),
+        ),
+    ]);
   }
 }

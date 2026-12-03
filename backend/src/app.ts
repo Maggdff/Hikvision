@@ -11,6 +11,7 @@ import { CatTableService } from './games/cat-table.js';
 import { TrackService } from './tracks/service.js';
 import { PhotoService, type ObjectStore } from './photos/service.js';
 import { RoomService } from './rooms/service.js';
+import { PkService } from './rooms/pk.js';
 import type { VoiceProvider } from './voice.js';
 
 export interface AppDeps {
@@ -63,6 +64,7 @@ export function buildApp(deps?: AppDeps) {
   if (!deps) return app;
 
   const rooms = new RoomService(deps.pool, deps.voice, (e) => app.log.error({ err: e }, 'voice sync failed'));
+  const pk = new PkService(deps.pool);
   if (deps.presenceSweepMs) {
     const t = setInterval(() => {
       rooms.sweepPresence().catch((e) => app.log.error({ err: e }, 'presence sweep failed'));
@@ -368,10 +370,22 @@ export function buildApp(deps?: AppDeps) {
       return reply.status(204).send();
     });
 
+    api.post<{ Params: { id: string } }>('/rooms/:id/pk', async (req, reply) => {
+      const b = (req.body ?? {}) as { targetRoomId?: unknown; minutes?: unknown };
+      if (typeof b.targetRoomId !== 'string' || typeof b.minutes !== 'number') throw badRequest('invalid_request');
+      return reply.status(201).send(await pk.start(req.uid, uuidParam(req.params.id), uuidParam(b.targetRoomId), b.minutes));
+    });
+
+    api.post<{ Params: { id: string; pkId: string; action: string } }>('/rooms/:id/pk/:pkId/:action', async (req) => {
+      const a = req.params.action;
+      if (a !== 'accept' && a !== 'decline' && a !== 'cancel') throw badRequest('invalid_op');
+      return pk.respond(req.uid, uuidParam(req.params.id), uuidParam(req.params.pkId), a);
+    });
+
     api.put<{ Params: { id: string } }>('/rooms/:id/lock', async (req) => {
-      const b = (req.body ?? {}) as { chat?: unknown; entry?: unknown };
-      const what = b.chat !== undefined ? 'chat' : 'entry';
-      const v = what === 'chat' ? b.chat : b.entry;
+      const b = (req.body ?? {}) as { chat?: unknown; entry?: unknown; approval?: unknown };
+      const what = b.chat !== undefined ? 'chat' : b.approval !== undefined ? 'approval' : 'entry';
+      const v = what === 'chat' ? b.chat : what === 'approval' ? b.approval : b.entry;
       if (typeof v !== 'boolean') throw badRequest('invalid_request');
       return rooms.setRoomLock(req.uid, uuidParam(req.params.id), what, v);
     });

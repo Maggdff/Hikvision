@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { badRequest, conflict, forbidden, notFound, tooManyRequests } from '../errors.js';
 import type { VoiceProvider } from '../voice.js';
+import { PkService } from './pk.js';
 import { isSupportedCountry } from './countries.js';
 import { hashRoomPassword, isValidRoomPassword, verifyRoomPassword } from './password.js';
 
@@ -47,6 +48,7 @@ export interface SeatRequest {
   uid: string;
   status: string;
   createdAt: string;
+  seat?: number;
 }
 
 /** نتيجة إجراء يغيّر حالة الصوت: voiceSynced=false تعني أن قاعدة البيانات تغيّرت وتعذّرت مزامنة LiveKit. */
@@ -221,7 +223,7 @@ export class RoomService {
   async getRoomState(uid: string, roomId: string) {
     await this.maybeSweep();
     const room = await this.pool.query(
-      `SELECT id, title, topic, owner_uid, max_seats, created_at, theme_id, chat_locked, entry_locked, (password_hash IS NOT NULL) AS is_private
+      `SELECT id, title, topic, owner_uid, max_seats, created_at, theme_id, chat_locked, entry_locked, seat_approval, (password_hash IS NOT NULL) AS is_private
          FROM rooms WHERE id = $1 AND status = 'open'`,
       [roomId],
     );
@@ -256,6 +258,7 @@ export class RoomService {
       maxSeats: room.rows[0].max_seats as number,
       chatLocked: room.rows[0].chat_locked as boolean,
       entryLocked: room.rows[0].entry_locked as boolean,
+      seatApproval: room.rows[0].seat_approval as boolean,
       myRole,
       mySeat: (mine?.seat_no as number | undefined) ?? null,
       createdAt: (room.rows[0].created_at as Date).toISOString(),
@@ -268,6 +271,7 @@ export class RoomService {
       themeId: (room.rows[0].theme_id as string | null) ?? null,
       lockedSeats: (await this.pool.query('SELECT seat_no FROM room_seat_locks WHERE room_id = $1 ORDER BY seat_no', [roomId])).rows.map((x) => x.seat_no as number),
       music: await this.getMusic(roomId),
+      pk: await new PkService(this.pool).forRoom(roomId),
     };
   }
 
@@ -393,12 +397,12 @@ export class RoomService {
   }
 
   /** قفل الدردشة (للمشرفين فقط يكتبون) أو إغلاق الدخول على الجدد. المضيف والمشرفون. */
-  async setRoomLock(actor: string, roomId: string, what: 'chat' | 'entry', on: boolean): Promise<{ chatLocked: boolean; entryLocked: boolean }> {
+  async setRoomLock(actor: string, roomId: string, what: 'chat' | 'entry' | 'approval', on: boolean): Promise<{ chatLocked: boolean; entryLocked: boolean; seatApproval: boolean }> {
     await this.openRoom(this.pool, roomId);
     await this.requireStaff(this.pool, roomId, actor);
-    const col = what === 'chat' ? 'chat_locked' : 'entry_locked';
-    const r = await this.pool.query(`UPDATE rooms SET ${col} = $2 WHERE id = $1 RETURNING chat_locked, entry_locked`, [roomId, on]);
-    return { chatLocked: r.rows[0].chat_locked as boolean, entryLocked: r.rows[0].entry_locked as boolean };
+    const col = what === 'chat' ? 'chat_locked' : what === 'entry' ? 'entry_locked' : 'seat_approval';
+    const r = await this.pool.query(`UPDATE rooms SET ${col} = $2 WHERE id = $1 RETURNING chat_locked, entry_locked, seat_approval`, [roomId, on]);
+    return { chatLocked: r.rows[0].chat_locked as boolean, entryLocked: r.rows[0].entry_locked as boolean, seatApproval: r.rows[0].seat_approval as boolean };
   }
 
   /** تغيير وضع الميكروفون (عدد المقاعد). المضيف فقط. المقاعد الزائدة يُنزَّل أصحابها ويُفتح لهم المستمع. */
@@ -407,10 +411,19 @@ export class RoomService {
     const demoted = await this.tx(async (c) => {
       await this.openRoom(c, roomId, true);
       if ((await this.roleOf(c, roomId, actor)) !== 'owner') throw forbidden('owner_only');
-      const gone = await c.query('DELETE FROM room_seats WHERE room_id = $1 AND seat_no >= $2 RETURNING uid', [roomId, n]);
+      const gone = await c.query('DELETE FROM room_seats WHERE room_id = $1 AND seat_no >= $2 AND uid <> $3 RETURNING uid', [roomId, n, actor]);
       await c.query('DELETE FROM room_seat_locks WHERE room_id = $1 AND seat_no >= $2', [roomId, n]);
+      const out = gone.rows.map((x) => x.uid as string);
+      // المالك يبقى في مقعده؛ في وضع 9 يثبت في الأعلى (0)، وإن خرج مقعده عن النطاق ينتقل إلى 0
+      const os = (await c.query('SELECT seat_no FROM room_seats WHERE room_id = $1 AND uid = $2', [roomId, actor])).rows[0]?.seat_no as number | undefined;
+      if (os !== undefined && (n === 9 ? os !== 0 : os >= n)) {
+        const occ = await c.query('DELETE FROM room_seats WHERE room_id = $1 AND seat_no = 0 AND uid <> $2 RETURNING uid', [roomId, actor]);
+        for (const x of occ.rows) out.push(x.uid as string);
+        await c.query('DELETE FROM room_seat_locks WHERE room_id = $1 AND seat_no = 0', [roomId]);
+        await c.query('UPDATE room_seats SET seat_no = 0 WHERE room_id = $1 AND uid = $2', [roomId, actor]);
+      }
       await c.query('UPDATE rooms SET max_seats = $2 WHERE id = $1', [roomId, n]);
-      return gone.rows.map((x) => x.uid as string);
+      return out;
     });
     for (const u of demoted) await this.sync(() => this.voice.setCanPublish(roomId, u, false));
     return { maxSeats: n, demoted };
@@ -514,6 +527,27 @@ export class RoomService {
     const seated = await this.pool.query('SELECT 1 FROM room_seats WHERE room_id = $1 AND uid = $2', [roomId, uid]);
     if (seated.rowCount) throw conflict('already_seated');
 
+    // بلا اشتراط موافقة: الصعود مباشر للجميع. مع الاشتراط: المشرفون والمالك مباشرة، والعضو العادي طلب معلّق
+    const approval = (await this.pool.query('SELECT seat_approval FROM rooms WHERE id = $1', [roomId])).rows[0]?.seat_approval as boolean;
+    if (!approval || (await this.roleOf(this.pool, roomId, uid)) !== 'member') {
+      const out = await this.tx(async (c) => {
+        const rm = await this.openRoom(c, roomId, true);
+        const free = await c.query(
+          `SELECT s AS seat_no FROM generate_series(0, $2::int - 1) s
+            WHERE s NOT IN (SELECT seat_no FROM room_seats WHERE room_id = $1)
+              AND s NOT IN (SELECT seat_no FROM room_seat_locks WHERE room_id = $1)
+            ORDER BY s LIMIT 1`,
+          [roomId, rm.max_seats],
+        );
+        if (!free.rows[0]) throw conflict('no_free_seat');
+        const seatNo = free.rows[0].seat_no as number;
+        await c.query('INSERT INTO room_seats(room_id, seat_no, uid) VALUES ($1,$2,$3)', [roomId, seatNo, uid]);
+        return seatNo;
+      });
+      await this.sync(() => this.voice.setCanPublish(roomId, uid, true));
+      return { id: '', roomId, uid, status: 'approved', createdAt: new Date().toISOString(), seat: out } as SeatRequest;
+    }
+
     // idempotent: طلب معلّق واحد لكل مستخدم
     const r = await this.pool.query(
       `INSERT INTO seat_requests(room_id, uid) VALUES ($1,$2)
@@ -583,7 +617,7 @@ export class RoomService {
     return this.tx(async (c) => {
       const room = await this.openRoom(c, roomId, true);
       await this.requireStaff(c, roomId, actor);
-      if (!Number.isInteger(seatNo) || seatNo < 1 || seatNo >= (room.max_seats as number)) throw badRequest('invalid_seat');
+      if (!Number.isInteger(seatNo) || seatNo < 0 || seatNo >= (room.max_seats as number)) throw badRequest('invalid_seat');
       if (locked) {
         const occ = await c.query('SELECT 1 FROM room_seats WHERE room_id = $1 AND seat_no = $2', [roomId, seatNo]);
         if (occ.rowCount) throw conflict('seat_occupied');
@@ -601,10 +635,12 @@ export class RoomService {
   async moveSeat(uid: string, roomId: string, seatNo: number): Promise<{ seat: number }> {
     return this.tx(async (c) => {
       const room = await this.openRoom(c, roomId, true);
-      if (!Number.isInteger(seatNo) || seatNo < 1 || seatNo >= (room.max_seats as number)) throw badRequest('invalid_seat');
+      // مقعد 0 مخصّص للمالك في وضع 9 فقط؛ في بقية الأوضاع مقعد عادي ويتنقل المالك بحرية
+      const min = (room.max_seats as number) === 9 ? 1 : 0;
+      if (!Number.isInteger(seatNo) || seatNo < min || seatNo >= (room.max_seats as number)) throw badRequest('invalid_seat');
       const mine = await c.query('SELECT seat_no FROM room_seats WHERE room_id = $1 AND uid = $2 FOR UPDATE', [roomId, uid]);
       if (!mine.rows[0]) throw conflict('not_seated');
-      if ((await this.roleOf(c, roomId, uid)) === 'owner') throw conflict('owner_seat_fixed');
+      if ((room.max_seats as number) === 9 && (await this.roleOf(c, roomId, uid)) === 'owner') throw conflict('owner_seat_fixed');
       if ((await c.query('SELECT 1 FROM room_seat_locks WHERE room_id = $1 AND seat_no = $2', [roomId, seatNo])).rowCount) throw conflict('seat_locked');
       if ((await c.query('SELECT 1 FROM room_seats WHERE room_id = $1 AND seat_no = $2', [roomId, seatNo])).rowCount) throw conflict('seat_taken');
       await c.query('UPDATE room_seats SET seat_no = $3 WHERE room_id = $1 AND uid = $2', [roomId, uid, seatNo]);

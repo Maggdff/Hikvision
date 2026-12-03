@@ -19,7 +19,7 @@ d('room looks, seat locks, profile stats (Postgres)', () => {
   beforeAll(async () => {
     const a = new pg.Client({ connectionString: url }); await a.connect();
     await a.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;'); await a.end();
-    await migrate(url!); pool = new pg.Pool({ connectionString: url, max: 10 });
+    await migrate(url!); await (async () => { const z = new pg.Client({ connectionString: url }); await z.connect(); await z.query('ALTER TABLE rooms ALTER COLUMN seat_approval SET DEFAULT true'); await z.end(); })(); pool = new pg.Pool({ connectionString: url, max: 10 });
   });
   afterAll(async () => { await app?.close(); await pool?.end(); });
   beforeEach(async () => {
@@ -40,7 +40,7 @@ d('room looks, seat locks, profile stats (Postgres)', () => {
   it('staff lock seats; locked seats are skipped on approval and shown in state', async () => {
     const id = (await call('uid-o', 'POST', '/rooms', { title: 'غرفة الاختبار' })).json().id as string;
     expect((await call('uid-m', 'POST', `/rooms/${id}/seats/1/lock`)).statusCode).toBe(403);
-    expect((await call('uid-o', 'POST', `/rooms/${id}/seats/0/lock`)).statusCode).toBe(400);
+    expect((await call('uid-o', 'POST', `/rooms/${id}/seats/0/lock`)).statusCode).toBe(409);
     const r = await call('uid-o', 'POST', `/rooms/${id}/seats/1/lock`);
     expect(r.json().lockedSeats).toEqual([1]);
     await call('uid-m', 'POST', `/rooms/${id}/join`);

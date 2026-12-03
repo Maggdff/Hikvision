@@ -86,4 +86,40 @@ d('room modes, chat lock, entry lock (Postgres)', () => {
     await call('o', 'PUT', `/rooms/${id}/lock`, { entry: false });
     expect((await call('new', 'POST', `/rooms/${id}/join`)).statusCode).toBe(200);
   });
+  it('seat approval is optional: free sitting by default, requests when enabled; staff sit directly', async () => {
+    const id = (await mk()).json().id as string;
+    await call('g', 'POST', `/rooms/${id}/join`);
+    const free = await call('g', 'POST', `/rooms/${id}/seat-requests`);
+    expect(free.statusCode).toBe(201);
+    expect(free.json().status).toBe('approved');
+    expect((await call('o', 'GET', `/rooms/${id}`)).json().seats.map((x: any) => x.uid)).toEqual(['o', 'g']);
+    await call('g', 'POST', `/rooms/${id}/seat/leave`);
+    expect((await call('g', 'PUT', `/rooms/${id}/lock`, { approval: true })).statusCode).toBe(403);
+    expect((await call('o', 'PUT', `/rooms/${id}/lock`, { approval: true })).json().seatApproval).toBe(true);
+    const pend = await call('g', 'POST', `/rooms/${id}/seat-requests`);
+    expect(pend.json().status).toBe('pending');
+    expect((await call('o', 'GET', `/rooms/${id}`)).json().seats.length).toBe(1);
+    await call('o', 'POST', `/rooms/${id}/seat-requests/${pend.json().id}/approve`);
+    expect((await call('o', 'GET', `/rooms/${id}`)).json().seats.length).toBe(2);
+  });
+
+  it('owner is pinned to seat 0 only in the 9-seat mode; elsewhere moves freely; mode switches relocate the owner', async () => {
+    const id = (await mk(9)).json().id as string;
+    expect((await call('o', 'POST', `/rooms/${id}/seat/move`, { seat: 3 })).statusCode).toBe(409);
+    await call('o', 'PUT', `/rooms/${id}/seat-mode`, { maxSeats: 12 });
+    expect((await call('o', 'POST', `/rooms/${id}/seat/move`, { seat: 3 })).statusCode).toBe(200);
+    await call('g', 'POST', `/rooms/${id}/join`);
+    const r = await call('g', 'POST', `/rooms/${id}/seat-requests`);
+    expect(r.json().seat).toBe(0); // مقعد المالك السابق صار حراً
+    // رجوع إلى 9: المالك إلى الأعلى والجالس في 0 يُنزَّل
+    const sw = await call('o', 'PUT', `/rooms/${id}/seat-mode`, { maxSeats: 9 });
+    expect(sw.json().demoted).toEqual(['g']);
+    const st = (await call('o', 'GET', `/rooms/${id}`)).json();
+    expect(st.seats).toMatchObject([{ seat: 0, uid: 'o' }]);
+    // تقليص إلى 5 والمالك في مقعد 4 يبقى
+    await call('o', 'PUT', `/rooms/${id}/seat-mode`, { maxSeats: 12 });
+    await call('o', 'POST', `/rooms/${id}/seat/move`, { seat: 10 });
+    await call('o', 'PUT', `/rooms/${id}/seat-mode`, { maxSeats: 5 });
+    expect((await call('o', 'GET', `/rooms/${id}`)).json().seats).toMatchObject([{ seat: 0, uid: 'o' }]);
+  });
 });

@@ -44,13 +44,36 @@ class RoomMusic {
         positionMs = ((j['positionMs'] ?? 0) as num).toInt();
 }
 
+/// تحدّي PK بين غرفتين كما يراه هذا الجانب.
+class PkInfo {
+  final String id, status, side, otherRoomId, otherTitle, otherOwner;
+  final int mine, theirs, durationS;
+  final DateTime? endsAt, expiresAt;
+  final String? result;
+  final DateTime receivedAt = DateTime.now();
+  PkInfo.fromJson(Map j)
+      : id = j['id'] as String,
+        status = j['status'] as String,
+        side = j['side'] as String,
+        otherRoomId = (j['other'] as Map)['roomId'] as String,
+        otherTitle = ((j['other'] as Map)['title'] ?? '') as String,
+        otherOwner = ((j['other'] as Map)['ownerUid'] ?? '') as String,
+        mine = (j['mine'] as num).toInt(),
+        theirs = (j['theirs'] as num).toInt(),
+        durationS = (j['durationS'] as num).toInt(),
+        endsAt = DateTime.tryParse((j['endsAt'] ?? '') as String),
+        expiresAt = DateTime.tryParse((j['expiresAt'] ?? '') as String),
+        result = j['result'] as String?;
+}
+
 class RoomState {
   final String id, title, ownerUid, myRole;
   final String? topic, ownerFrame, themeId;
   final RoomMusic? music;
   final DateTime receivedAt = DateTime.now();
   final int maxSeats, giftTotal;
-  final bool chatLocked, entryLocked;
+  final bool chatLocked, entryLocked, seatApproval;
+  final PkInfo? pk;
   final int? mySeat;
   final List<Seat> seats;
   final List<int> lockedSeats;
@@ -61,6 +84,8 @@ class RoomState {
         topic = j['topic'] as String?,
         ownerUid = j['ownerUid'] as String,
         maxSeats = (j['maxSeats'] ?? 9) as int,
+        pk = j['pk'] == null ? null : PkInfo.fromJson(j['pk'] as Map),
+        seatApproval = j['seatApproval'] == true,
         chatLocked = j['chatLocked'] == true,
         entryLocked = j['entryLocked'] == true,
         myRole = (j['myRole'] ?? 'listener') as String,

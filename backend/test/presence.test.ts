@@ -24,7 +24,7 @@ d('presence, ghost cleanup, self-mute (Postgres)', () => {
   beforeAll(async () => {
     const a = new pg.Client({ connectionString: url }); await a.connect();
     await a.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;'); await a.end();
-    await migrate(url!); pool = new pg.Pool({ connectionString: url, max: 10 });
+    await migrate(url!); await (async () => { const z = new pg.Client({ connectionString: url }); await z.connect(); await z.query('ALTER TABLE rooms ALTER COLUMN seat_approval SET DEFAULT true'); await z.end(); })(); pool = new pg.Pool({ connectionString: url, max: 10 });
   });
   afterAll(async () => { await app?.close(); await pool?.end(); });
   beforeEach(async () => {

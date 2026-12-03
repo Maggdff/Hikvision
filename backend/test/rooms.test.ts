@@ -39,7 +39,7 @@ d('rooms API (Postgres)', () => {
     await admin.connect();
     await admin.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
     await admin.end();
-    await migrate(url!);
+    await migrate(url!); await (async () => { const z = new pg.Client({ connectionString: url }); await z.connect(); await z.query('ALTER TABLE rooms ALTER COLUMN seat_approval SET DEFAULT true'); await z.end(); })();
     pool = new pg.Pool({ connectionString: url, max: 20 });
   });
 

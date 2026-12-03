@@ -25,6 +25,10 @@ class ApiException implements Exception {
       case 'chat_locked': return 'الدردشة مقفلة من المضيف';
       case 'room_closed_to_new': return 'الغرفة مغلقة أمام الداخلين الجدد';
       case 'invalid_seat_mode': return 'وضع الميكروفون غير مدعوم';
+      case 'pk_busy': return 'إحدى الغرفتين في تحدي PK بالفعل';
+      case 'target_private': return 'لا يمكن تحدي غرفة خاصة';
+      case 'pk_not_pending': return 'الدعوة لم تعد متاحة';
+      case 'invalid_target': return 'غرفة غير صالحة للتحدي';
       case 'staff_only': return 'هذا الإجراء للمضيف والمشرفين فقط';
       case 'owner_only': return 'هذا الإجراء للمضيف فقط';
       case 'insufficient_role': return 'لا تملك صلاحية على هذا المستخدم';
