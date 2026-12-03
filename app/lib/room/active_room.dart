@@ -17,6 +17,7 @@ class ActiveRoom extends ChangeNotifier {
   VoiceSession? voice;
   RoomMusicPlayer? music;
   Timer? _timer;
+  int _ticks = 0;
 
   bool get active => roomId != null;
 
@@ -28,6 +29,7 @@ class ActiveRoom extends ChangeNotifier {
     music = m;
     v.addListener(notifyListeners);
     _timer?.cancel();
+    _ticks = 0;
     _timer = Timer.periodic(const Duration(seconds: 4), (_) => _tick());
     notifyListeners();
   }
@@ -49,6 +51,8 @@ class ActiveRoom extends ChangeNotifier {
     final id = roomId;
     if (id == null) return;
     try {
+      // نبضة حضور كل ~16ث (كل 4 دورات) كي لا يعتبرني الخادم منقطعاً وأنا في الغرفة المصغّرة
+      if (_ticks++ % 4 == 0) await Api.i.post('/rooms/$id/presence');
       final s = RoomState.fromJson(await Api.i.get('/rooms/$id') as Map);
       await music?.apply(s.music, s.receivedAt);
     } on ApiException catch (e) {
@@ -58,6 +62,11 @@ class ActiveRoom extends ChangeNotifier {
 
   Future<void> leave() async {
     _timer?.cancel();
+    final id = roomId;
+    if (id != null) {
+      // أفضل جهد: حرّر مقعدي على الخادم (وإلا ينظّفه الخادم بعد مهلة الحضور)
+      unawaited(Api.i.post('/rooms/$id/leave').then<void>((_) {}, onError: (_) {}));
+    }
     final v = voice, m = music;
     v?.removeListener(notifyListeners);
     roomId = title = password = null;

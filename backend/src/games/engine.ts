@@ -15,7 +15,7 @@ export interface GameEngine<S = unknown> {
   finished(s: S): boolean;
   winner(s: S): string | null;
   /** عرض لمشاهد: لا يكشف ما يخفيه اللاعبون. */
-  view(s: S, viewer: string): unknown;
+  view(s: S, viewer: string, opts?: { seq?: number }): unknown;
 
   // ألعاب العملات: الخادم يحقن أرصدة المحفظة قبل كل حركة ويسوّي الدفتر بعد حسم الجولة.
   readonly usesCoins?: boolean;

@@ -23,6 +23,8 @@ export interface AppDeps {
   assetsBaseUrl?: string;
   /** تخزين صور الملف (Supabase). غير مضبوط = ميزة الصور معطلة (503). */
   photoStore?: ObjectStore;
+  /** فاصل تنظيف الحضور المنتهي بالمللي ثانية (server.ts يضبطه؛ الاختبارات تتركه فارغاً فلا مؤقّت). */
+  presenceSweepMs?: number;
 }
 
 declare module 'fastify' {
@@ -61,6 +63,13 @@ export function buildApp(deps?: AppDeps) {
   if (!deps) return app;
 
   const rooms = new RoomService(deps.pool, deps.voice, (e) => app.log.error({ err: e }, 'voice sync failed'));
+  if (deps.presenceSweepMs) {
+    const t = setInterval(() => {
+      rooms.sweepPresence().catch((e) => app.log.error({ err: e }, 'presence sweep failed'));
+    }, deps.presenceSweepMs);
+    t.unref();
+    app.addHook('onClose', async () => clearInterval(t));
+  }
 
   const economy = new EconomyService(deps.pool);
   const social = new SocialService(deps.pool);
@@ -272,7 +281,10 @@ export function buildApp(deps?: AppDeps) {
       return catTable.bet(req.uid, b.item, b.amount);
     });
     api.post('/cat/clear', async (req) => catTable.clear(req.uid));
-    api.get<{ Params: { id: string } }>('/games/:id', async (req) => games.get(req.uid, uuidParam(req.params.id)));
+    api.get<{ Params: { id: string }; Querystring: { seq?: string } }>('/games/:id', async (req) => {
+      const seq = req.query.seq === undefined ? undefined : Number(req.query.seq);
+      return games.get(req.uid, uuidParam(req.params.id), Number.isFinite(seq) ? { seq } : undefined);
+    });
     api.post<{ Params: { id: string } }>('/games/:id/join', async (req, reply) => {
       await games.join(req.uid, uuidParam(req.params.id));
       return reply.status(204).send();
@@ -412,6 +424,15 @@ export function buildApp(deps?: AppDeps) {
       if (typeof b.seat !== 'number') throw badRequest('invalid_seat');
       return rooms.moveSeat(req.uid, uuidParam(req.params.id), b.seat);
     });
+
+    api.post<{ Params: { id: string } }>('/rooms/:id/presence', async (req) =>
+      rooms.heartbeat(req.uid, uuidParam(req.params.id)));
+
+    api.post<{ Params: { id: string } }>('/rooms/:id/leave', async (req) =>
+      rooms.leaveRoom(req.uid, uuidParam(req.params.id)));
+
+    api.post<{ Params: { id: string } }>('/rooms/:id/seat/mute', async (req) =>
+      rooms.muteSelf(req.uid, uuidParam(req.params.id)));
 
     api.post<{ Params: { id: string } }>('/rooms/:id/seat/leave', async (req) =>
       rooms.leaveSeat(req.uid, uuidParam(req.params.id)));

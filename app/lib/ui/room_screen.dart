@@ -31,7 +31,7 @@ class RoomScreen extends StatefulWidget {
   State<RoomScreen> createState() => _RoomScreenState();
 }
 
-class _RoomScreenState extends State<RoomScreen> {
+class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   late VoiceSession voice;
   late RoomMusicPlayer music;
   bool resumed = false, keep = false;
@@ -41,7 +41,7 @@ class _RoomScreenState extends State<RoomScreen> {
   bool joining = true, following = false;
   final List<ChatMessage> messages = [];
   int lastMsgId = 0;
-  Timer? stateTimer, msgTimer, clock;
+  Timer? stateTimer, msgTimer, clock, beatTimer;
   final input = TextEditingController();
   final scroll = ScrollController();
   Gift? effect;
@@ -61,7 +61,34 @@ class _RoomScreenState extends State<RoomScreen> {
       music = RoomMusicPlayer();
     }
     voice.addListener(_onVoice);
+    WidgetsBinding.instance.addObserver(this);
     _join();
+  }
+
+  /// عند العودة من الخلفية: نبضة فورية ومزامنة (قد يكون الخادم نظّف مقعدي أثناء الانقطاع).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !joining) {
+      _beat();
+      _refreshState();
+    }
+  }
+
+  /// نبضة حضور: تُبقي مقعدي/غرفتي حيّة على الخادم، وتكتشف الإزالة بعد انقطاع الإنترنت.
+  Future<void> _beat() async {
+    try {
+      final r = await Api.i.post('/rooms/${widget.roomId}/presence') as Map;
+      final seat = r['seat'] as int?;
+      if (mounted && state != null && seat != state!.mySeat) {
+        if (state!.mySeat != null && seat == null && state!.myRole != 'owner') {
+          toast(context, 'أُخليَ مقعدك بسبب انقطاع الاتصال');
+          if (voice.micOn) voice.setMic(false);
+        }
+        await _refreshState();
+      }
+    } on ApiException catch (e) {
+      if (e.status == 404 || e.status == 403) await _refreshState();
+    }
   }
 
   void _onVoice() {
@@ -70,6 +97,8 @@ class _RoomScreenState extends State<RoomScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    beatTimer?.cancel();
     stateTimer?.cancel();
     msgTimer?.cancel();
     clock?.cancel();
@@ -78,6 +107,8 @@ class _RoomScreenState extends State<RoomScreen> {
       // «احتفظ»: تنتقل الجلسة إلى الغرفة المصغّرة ولا يُقطع الصوت ولا الموسيقى
       ActiveRoom.i.adopt(id: widget.roomId, roomTitle: widget.title, pass: widget.password, v: voice, m: music);
     } else {
+      // مغادرة كاملة: حرّر المقعد/الحضور على الخادم بأفضل جهد (إن فشل ينظّفه الخادم بعد مهلة الحضور)
+      unawaited(Api.i.post('/rooms/${widget.roomId}/leave').then<void>((_) {}, onError: (_) {}));
       music.dispose();
       voice.disconnect();
       voice.dispose();
@@ -97,6 +128,7 @@ class _RoomScreenState extends State<RoomScreen> {
       if (!mounted) return;
       setState(() => joining = false);
       if (!resumed) voice.connect(j.url, j.token, canPublish: j.role != 'listener');
+      beatTimer = Timer.periodic(const Duration(seconds: 15), (_) => _beat());
       stateTimer = Timer.periodic(const Duration(seconds: 4), (_) => _refreshState());
       msgTimer = Timer.periodic(const Duration(seconds: 2), (_) => _pollMessages());
       clock = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
@@ -194,6 +226,18 @@ class _RoomScreenState extends State<RoomScreen> {
     }
   }
 
+  /// كتم/إلغاء كتم ميكروفوني (لأي جالس بمن فيهم المضيف). عند الكتم نُبلغ الخادم أيضاً.
+  Future<void> _toggleMic() async {
+    final turnOff = voice.micOn;
+    await voice.setMic(!turnOff);
+    if (turnOff) {
+      try {
+        await Api.i.post('/rooms/${widget.roomId}/seat/mute');
+      } catch (_) {}
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<void> _seatTap(int i) async {
     final s = state;
     if (s == null) return;
@@ -220,7 +264,7 @@ class _RoomScreenState extends State<RoomScreen> {
         if (mounted) toast(context, e.message);
       }
     } else if (occupant.uid == me) {
-      await voice.setMic(!voice.micOn);
+      await _toggleMic();
     } else {
       await showModalBottomSheet(
         context: context,
@@ -372,7 +416,10 @@ class _RoomScreenState extends State<RoomScreen> {
         child: AlertDialog(
           backgroundColor: C.surface,
           title: Text('مغادرة الغرفة', style: kufi(17)),
-          content: Text('هل تريد إبقاء الغرفة مصغّرة لتسمعها أثناء تصفح التطبيق؟', style: plex(14)),
+          content: Text(
+            state?.ownerUid == me ? 'خروج المضيف يُغلق الغرفة للجميع. اختر «احتفظ» لإبقائها مفتوحة مصغّرة.' : 'هل تريد إبقاء الغرفة مصغّرة لتسمعها أثناء تصفح التطبيق؟',
+            style: plex(14),
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, 'leave'), child: Text('خروج', style: plex(14, color: C.muted))),
             TextButton(onPressed: () => Navigator.pop(ctx, 'keep'), child: Text('احتفظ', style: plex(14, w: FontWeight.w600, color: C.amber))),
@@ -442,10 +489,23 @@ class _RoomScreenState extends State<RoomScreen> {
       ),
       const SizedBox(height: 24),
       Column(children: [
-        Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
-          Avatar(name: hostName, key2: s.ownerUid, size: 80, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame),
-          const Positioned(top: -10, child: Icn(Ic.crown, size: 18, color: C.amber, sw: 1.8)),
-        ]),
+        GestureDetector(
+          onTap: s.ownerUid == me ? _toggleMic : null,
+          child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+            Avatar(name: hostName, key2: s.ownerUid, size: 80, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame),
+            const Positioned(top: -10, child: Icn(Ic.crown, size: 18, color: C.amber, sw: 1.8)),
+            if (muted.contains(s.ownerUid) || (s.ownerUid == me && !voice.micOn))
+              Positioned(
+                bottom: -2, right: 0,
+                child: Container(
+                  width: 24, height: 24,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: C.red, shape: BoxShape.circle, border: Border.all(color: C.ink, width: 2)),
+                  child: const Icn(Ic.micOff, size: 13, color: Colors.white, sw: 2.2),
+                ),
+              ),
+          ]),
+        ),
         const SizedBox(height: 12),
         Text(hostName.isEmpty ? 'المضيف' : hostName, style: kufi(14)),
         const SizedBox(height: 5),
@@ -595,6 +655,22 @@ class _RoomScreenState extends State<RoomScreen> {
               ),
             ),
           ),
+          if (s.mySeat != null && voice.connected) ...[
+            GestureDetector(
+              onTap: _toggleMic,
+              child: Container(
+                width: 44, height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: voice.micOn ? C.surface2 : C.red,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: voice.micOn ? C.line : C.red),
+                ),
+                child: Icn(voice.micOn ? Ic.mic : Ic.micOff, size: 22, color: voice.micOn ? C.cream : Colors.white, sw: 1.8),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           GestureDetector(
             onTap: _openGifts,
             child: Container(

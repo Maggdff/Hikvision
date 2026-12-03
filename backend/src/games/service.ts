@@ -216,7 +216,7 @@ export class GameService {
   }
 
   /** حالة اللعبة لمشاهد: اللاعب يرى ورقه فقط، والمتفرج لا يرى أي ورق. */
-  async get(uid: string, gameId: string) {
+  async get(uid: string, gameId: string, opts?: { seq?: number }) {
     let g = await this.load(this.pool, gameId, false);
     if (g.status === 'playing' && g.deadline_ms !== null && Number(g.server_ms) > Number(g.deadline_ms)) {
       g = await this.tx(async (c) => this.expire(c, await this.load(c, gameId, true)));
@@ -235,7 +235,7 @@ export class GameService {
       version: g.version,
       deadlineMs: g.status === 'playing' && g.deadline_ms !== null ? Number(g.deadline_ms) : null,
       serverTimeMs: Number((await this.pool.query('SELECT (EXTRACT(EPOCH FROM now()) * 1000)::bigint AS t')).rows[0].t),
-      board: g.state ? this.engine(g.kind).view(g.state, uid) : null,
+      board: g.state ? this.engine(g.kind).view(g.state, uid, opts) : null,
       min: this.engine(g.kind).min,
       max: this.engine(g.kind).max,
     };

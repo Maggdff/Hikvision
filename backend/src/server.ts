@@ -29,6 +29,7 @@ const app = buildApp({
   photoStore: process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
     ? new SupabaseStore(process.env.SUPABASE_URL.replace(/\/+$/, ''), process.env.SUPABASE_SERVICE_KEY, process.env.SUPABASE_BUCKET ?? 'avatars')
     : undefined,
+  presenceSweepMs: Number(process.env.PRESENCE_SWEEP_MS ?? 20000),
   adminUids: (process.env.ADMIN_UIDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
 });
 

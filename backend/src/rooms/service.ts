@@ -7,6 +7,14 @@ import { hashRoomPassword, isValidRoomPassword, verifyRoomPassword } from './pas
 export type Role = 'owner' | 'moderator' | 'member';
 const RANK: Record<Role, number> = { owner: 3, moderator: 2, member: 1 };
 
+/** مقعد حي: مالك الغرفة، أو من نبضته حديثة، أو جلس للتو (فترة سماح). يُستعمل بالاسم المستعار s. */
+const LIVE_SEAT = `(s.uid = (SELECT owner_uid FROM rooms WHERE id = s.room_id)
+  OR s.seated_at > now() - make_interval(secs => ${'$4'})
+  OR EXISTS (SELECT 1 FROM room_presence p WHERE p.room_id = s.room_id AND p.uid = s.uid AND p.last_seen > now() - make_interval(secs => ${'$4'})))`;
+
+/** مهلة الحضور: من لم تصل نبضته خلال هذه المدة يُعتبر منقطعاً (النبضة كل ~15ث من العميل). */
+export const PRESENCE_TTL_S = Number(process.env.PRESENCE_TTL_SECONDS ?? 45);
+
 export interface RoomSummary {
   id: string;
   title: string;
@@ -152,6 +160,7 @@ export class RoomService {
         const id = r.rows[0].id as string;
         await c.query(`INSERT INTO room_roles(room_id, uid, role) VALUES ($1,$2,'owner')`, [id, uid]);
         await c.query(`INSERT INTO room_seats(room_id, seat_no, uid) VALUES ($1,0,$2)`, [id, uid]);
+        await c.query(`INSERT INTO room_presence(room_id, uid) VALUES ($1,$2) ON CONFLICT (room_id, uid) DO UPDATE SET last_seen = now()`, [id, uid]);
         return {
           id,
           title: cleanTitle,
@@ -176,14 +185,18 @@ export class RoomService {
   async listOpenRooms(limit = 50, country: string | null = null, followedBy: string | null = null): Promise<RoomSummary[]> {
     const cc = country ? country.trim().toUpperCase() : null;
     if (cc && !isSupportedCountry(cc)) throw badRequest('invalid_country');
+    await this.maybeSweep();
+    // لا تُعرض غرفة مالكها منقطع (بعد فترة سماح من إنشائها) ولا مقاعد أصحابها منقطعون
     const r = await this.pool.query(
       `SELECT r.id, r.title, r.topic, r.owner_uid, r.max_seats, r.country, r.created_at, r.theme_id, (r.password_hash IS NOT NULL) AS is_private,
-              (SELECT count(*) FROM room_seats s WHERE s.room_id = r.id)::int AS seated,
-              COALESCE((SELECT json_agg(t.uid ORDER BY t.seat_no) FROM (SELECT s2.uid, s2.seat_no FROM room_seats s2 WHERE s2.room_id = r.id ORDER BY s2.seat_no LIMIT 8) t), '[]'::json) AS seated_uids
+              (SELECT count(*) FROM room_seats s WHERE s.room_id = r.id AND ${LIVE_SEAT})::int AS seated,
+              COALESCE((SELECT json_agg(t.uid ORDER BY t.seat_no) FROM (SELECT s2.uid, s2.seat_no FROM room_seats s2 WHERE s2.room_id = r.id AND ${LIVE_SEAT.replaceAll('s.', 's2.')} ORDER BY s2.seat_no LIMIT 8) t), '[]'::json) AS seated_uids
          FROM rooms r WHERE r.status = 'open' AND ($2::text IS NULL OR r.country = $2)
+          AND (r.created_at > now() - make_interval(secs => $4)
+               OR EXISTS (SELECT 1 FROM room_presence p WHERE p.room_id = r.id AND p.uid = r.owner_uid AND p.last_seen > now() - make_interval(secs => $4)))
           AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_uid = $3 AND f.followee_uid = r.owner_uid))
          ORDER BY r.created_at DESC LIMIT $1`,
-      [Math.min(Math.max(limit, 1), 100), cc, followedBy],
+      [Math.min(Math.max(limit, 1), 100), cc, followedBy, PRESENCE_TTL_S],
     );
     return r.rows.map((x) => ({
       id: x.id,
@@ -202,6 +215,7 @@ export class RoomService {
 
   /** حالة الغرفة للعرض: المقاعد وأدوار أصحابها، مع دور المستدعي. لا تكشف أي بيانات خاصة. */
   async getRoomState(uid: string, roomId: string) {
+    await this.maybeSweep();
     const room = await this.pool.query(
       `SELECT id, title, topic, owner_uid, max_seats, created_at, theme_id, (password_hash IS NOT NULL) AS is_private
          FROM rooms WHERE id = $1 AND status = 'open'`,
@@ -381,6 +395,10 @@ export class RoomService {
     if (room.is_private && role !== 'owner') await this.checkPassword(roomId, uid, password);
     await this.pool.query(
       'INSERT INTO room_access(room_id, uid) VALUES ($1,$2) ON CONFLICT DO NOTHING',
+      [roomId, uid],
+    );
+    await this.pool.query(
+      'INSERT INTO room_presence(room_id, uid) VALUES ($1,$2) ON CONFLICT (room_id, uid) DO UPDATE SET last_seen = now()',
       [roomId, uid],
     );
     const seat = await this.pool.query('SELECT seat_no FROM room_seats WHERE room_id = $1 AND uid = $2', [roomId, uid]);
@@ -565,6 +583,102 @@ export class RoomService {
     const r = await this.pool.query('DELETE FROM room_seats WHERE room_id = $1 AND uid = $2', [roomId, uid]);
     if (!r.rowCount) throw conflict('not_seated');
     return { ok: true, voiceSynced: await this.sync(() => this.voice.setCanPublish(roomId, uid, false)) };
+  }
+
+  // ---------- الحضور والتنظيف ----------
+
+  /** نبضة حضور من العميل. تعيد مقعده الحالي ليكتشف العميل أنه أُزيل (انقطاع/تنظيف) ويتزامن. */
+  async heartbeat(uid: string, roomId: string): Promise<{ seat: number | null; role: Role }> {
+    await this.openRoom(this.pool, roomId);
+    await this.assertNotBanned(this.pool, roomId, uid);
+    if (!(await this.hasAccess(this.pool, roomId, uid))) throw forbidden('join_required');
+    await this.pool.query(
+      'INSERT INTO room_presence(room_id, uid) VALUES ($1,$2) ON CONFLICT (room_id, uid) DO UPDATE SET last_seen = now()',
+      [roomId, uid],
+    );
+    const seat = await this.pool.query('SELECT seat_no FROM room_seats WHERE room_id = $1 AND uid = $2', [roomId, uid]);
+    return { seat: (seat.rows[0]?.seat_no as number | undefined) ?? null, role: await this.roleOf(this.pool, roomId, uid) };
+  }
+
+  /** مغادرة صريحة للغرفة. المالك مغادرته تغلق الغرفة. idempotent: غرفة مغلقة = نجاح. */
+  async leaveRoom(uid: string, roomId: string): Promise<ActionResult & { closed: boolean }> {
+    const room = await this.pool.query(`SELECT owner_uid FROM rooms WHERE id = $1 AND status = 'open'`, [roomId]);
+    if (!room.rows[0]) return { ok: true, voiceSynced: true, closed: true };
+    if (room.rows[0].owner_uid === uid) {
+      const r = await this.closeRoom(uid, roomId);
+      return { ...r, closed: true };
+    }
+    const had = await this.tx(async (c) => {
+      const d = await c.query('DELETE FROM room_seats WHERE room_id = $1 AND uid = $2', [roomId, uid]);
+      await c.query(`UPDATE seat_requests SET status='rejected', decided_at=now() WHERE room_id=$1 AND uid=$2 AND status='pending'`, [roomId, uid]);
+      await c.query('DELETE FROM room_presence WHERE room_id = $1 AND uid = $2', [roomId, uid]);
+      return (d.rowCount ?? 0) > 0;
+    });
+    const synced = await this.sync(() => this.voice.removeParticipant(roomId, uid));
+    return { ok: true, voiceSynced: had ? synced : true, closed: false };
+  }
+
+  private lastSweep = 0;
+  /** تنظيف كسول: مرة كل 5 ثوانٍ كحد أقصى لكل نسخة. */
+  private async maybeSweep(): Promise<void> {
+    const now = Date.now();
+    if (now - this.lastSweep < 5000) return;
+    this.lastSweep = now;
+    try {
+      await this.sweepPresence();
+    } catch (e) {
+      this.onVoiceError(e);
+    }
+  }
+
+  /**
+   * ينظّف الحضور المنتهي: (1) يغلق الغرف التي انقطع مالكها بعد فترة السماح، (2) يحرّر مقاعد المنقطعين،
+   * (3) يحذف نبضاتهم وطلباتهم المعلّقة، ثم يُخرجهم من LiveKit بأفضل جهد.
+   */
+  async sweepPresence(ttlSeconds: number = PRESENCE_TTL_S): Promise<{ closedRooms: number; releasedSeats: number }> {
+    const closed = await this.pool.query(
+      `UPDATE rooms r SET status = 'closed', closed_at = now()
+        WHERE r.status = 'open' AND r.created_at < now() - make_interval(secs => $1)
+          AND NOT EXISTS (SELECT 1 FROM room_presence p WHERE p.room_id = r.id AND p.uid = r.owner_uid AND p.last_seen > now() - make_interval(secs => $1))
+        RETURNING r.id`,
+      [ttlSeconds],
+    );
+    const closedIds = closed.rows.map((x) => x.id as string);
+    if (closedIds.length) {
+      await this.pool.query(`UPDATE seat_requests SET status='rejected', decided_at=now() WHERE room_id = ANY($1::uuid[]) AND status='pending'`, [closedIds]);
+      await this.pool.query('DELETE FROM room_seats WHERE room_id = ANY($1::uuid[])', [closedIds]);
+      await this.pool.query('DELETE FROM room_presence WHERE room_id = ANY($1::uuid[])', [closedIds]);
+    }
+    const released = await this.pool.query(
+      `DELETE FROM room_seats s USING rooms r
+        WHERE r.id = s.room_id AND r.status = 'open' AND s.uid <> r.owner_uid
+          AND s.seated_at < now() - make_interval(secs => $1)
+          AND NOT EXISTS (SELECT 1 FROM room_presence p WHERE p.room_id = s.room_id AND p.uid = s.uid AND p.last_seen > now() - make_interval(secs => $1))
+        RETURNING s.room_id, s.uid`,
+      [ttlSeconds],
+    );
+    const stale = await this.pool.query(
+      `DELETE FROM room_presence WHERE last_seen < now() - make_interval(secs => $1) RETURNING room_id, uid`,
+      [ttlSeconds],
+    );
+    if (stale.rows.length) {
+      await this.pool.query(
+        `UPDATE seat_requests q SET status='rejected', decided_at=now()
+          WHERE q.status='pending' AND EXISTS (SELECT 1 FROM unnest($1::uuid[], $2::text[]) AS t(room_id, uid) WHERE t.room_id = q.room_id AND t.uid = q.uid)`,
+        [stale.rows.map((x) => x.room_id), stale.rows.map((x) => x.uid)],
+      );
+    }
+    for (const id of closedIds) await this.sync(() => this.voice.closeRoom(id));
+    for (const x of released.rows) await this.sync(() => this.voice.removeParticipant(x.room_id as string, x.uid as string));
+    return { closedRooms: closedIds.length, releasedSeats: released.rows.length };
+  }
+
+  /** كتم الذات: يتاح لأي جالس على مقعد بمن فيهم المالك. الخادم يكتم المسار؛ إلغاء الكتم يتم من العميل. */
+  async muteSelf(uid: string, roomId: string): Promise<ActionResult> {
+    await this.openRoom(this.pool, roomId);
+    const seat = await this.pool.query('SELECT 1 FROM room_seats WHERE room_id = $1 AND uid = $2', [roomId, uid]);
+    if (!seat.rowCount) throw conflict('not_seated');
+    return { ok: true, voiceSynced: await this.sync(() => this.voice.muteParticipant(roomId, uid)) };
   }
 
   // ---------- الإشراف ----------
