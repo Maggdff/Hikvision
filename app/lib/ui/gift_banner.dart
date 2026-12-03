@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../core/catalog.dart';
-import '../core/colors.dart';
 import '../core/icons.dart';
 import '../core/models.dart';
 import 'widgets.dart';

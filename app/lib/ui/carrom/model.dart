@@ -99,7 +99,7 @@ AimPreview aimPreview(List<CCoin> coins, Pt start, double angle) {
     final proj = rx * dx + ry * dy;
     if (proj <= 0) continue;
     final perp2 = rx * rx + ry * ry - proj * proj;
-    final rr = kRCoin + kRStriker;
+    const rr = kRCoin + kRStriker;
     if (perp2 >= rr * rr) continue;
     final t = proj - math.sqrt(rr * rr - perp2);
     if (t < best) {
