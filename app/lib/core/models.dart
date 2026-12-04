@@ -3,7 +3,7 @@ class RoomSummary {
   final String? topic, country;
   final int seatedCount, maxSeats;
   final bool isPrivate;
-  final String? themeId;
+  final String? themeId, imageUrl, gameKind;
   final List<String> seatedUids;
   RoomSummary.fromJson(Map j)
       : id = j['id'] as String,
@@ -15,6 +15,8 @@ class RoomSummary {
         maxSeats = (j['maxSeats'] ?? 9) as int,
         isPrivate = (j['isPrivate'] ?? false) as bool,
         themeId = j['themeId'] as String?,
+        imageUrl = j['imageUrl'] as String?,
+        gameKind = j['gameKind'] as String?,
         seatedUids = ((j['seated'] ?? const []) as List).map((e) => (e as Map)['uid'] as String).toList();
 }
 
@@ -74,6 +76,8 @@ class RoomState {
   final int maxSeats, giftTotal;
   final bool chatLocked, entryLocked, seatApproval;
   final PkInfo? pk;
+  final String? imageUrl;
+  final List<String> moderators;
   final int? mySeat;
   final List<Seat> seats;
   final List<int> lockedSeats;
@@ -84,6 +88,8 @@ class RoomState {
         topic = j['topic'] as String?,
         ownerUid = j['ownerUid'] as String,
         maxSeats = (j['maxSeats'] ?? 9) as int,
+        imageUrl = j['imageUrl'] as String?,
+        moderators = ((j['moderators'] ?? const []) as List).cast<String>(),
         pk = j['pk'] == null ? null : PkInfo.fromJson(j['pk'] as Map),
         seatApproval = j['seatApproval'] == true,
         chatLocked = j['chatLocked'] == true,

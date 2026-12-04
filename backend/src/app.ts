@@ -65,6 +65,7 @@ export function buildApp(deps?: AppDeps) {
 
   const rooms = new RoomService(deps.pool, deps.voice, (e) => app.log.error({ err: e }, 'voice sync failed'));
   const pk = new PkService(deps.pool);
+  if (deps.photoStore) { const st = deps.photoStore; rooms.publicUrl = (p) => st.publicUrl(p); }
   if (deps.presenceSweepMs) {
     const t = setInterval(() => {
       rooms.sweepPresence().catch((e) => app.log.error({ err: e }, 'presence sweep failed'));
@@ -121,6 +122,8 @@ export function buildApp(deps?: AppDeps) {
       }
     });
 
+    api.get('/me/room-profile', async (req) => ({ profile: await rooms.myRoomProfile(req.uid) }));
+
     api.post('/rooms', async (req, reply) => {
       const b = (req.body ?? {}) as { title?: unknown; topic?: unknown; country?: unknown; password?: unknown; maxSeats?: unknown };
       if (b.maxSeats !== undefined && typeof b.maxSeats !== 'number') throw badRequest('invalid_seat_mode');
@@ -134,7 +137,7 @@ export function buildApp(deps?: AppDeps) {
         (b.topic as string | null | undefined) ?? null,
         (b.country as string | null | undefined) ?? null,
         (b.password as string | null | undefined) ?? null,
-        (b.maxSeats as number | undefined) ?? 9,
+        b.maxSeats as number | undefined,
       );
       return reply.status(201).send(room);
     });
@@ -380,6 +383,21 @@ export function buildApp(deps?: AppDeps) {
       const a = req.params.action;
       if (a !== 'accept' && a !== 'decline' && a !== 'cancel') throw badRequest('invalid_op');
       return pk.respond(req.uid, uuidParam(req.params.id), uuidParam(req.params.pkId), a);
+    });
+
+    api.put<{ Params: { id: string } }>('/rooms/:id/title', async (req) => {
+      const t = ((req.body ?? {}) as { title?: unknown }).title;
+      if (typeof t !== 'string') throw badRequest('invalid_title');
+      return rooms.setTitle(req.uid, uuidParam(req.params.id), t);
+    });
+
+    api.post<{ Params: { id: string } }>('/rooms/:id/image', async (req, reply) => {
+      const id = uuidParam(req.params.id);
+      await rooms.assertOwner(req.uid, id);
+      const up = await photos.putObject(`rooms/${id}`, req.body);
+      const old = await rooms.setImagePath(req.uid, id, up.path);
+      if (old) await photos.removeObject(old);
+      return reply.status(201).send({ url: up.url });
     });
 
     api.put<{ Params: { id: string } }>('/rooms/:id/lock', async (req) => {

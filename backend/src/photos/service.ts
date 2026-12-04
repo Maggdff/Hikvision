@@ -88,4 +88,19 @@ export class PhotoService {
     const r = await this.pool.query('DELETE FROM user_photos WHERE uid = $1 AND slot = $2 RETURNING path', [uid, slot]);
     if (r.rows[0] && this.store) await this.store.remove(r.rows[0].path as string);
   }
+
+  /** رفع صورة عامة (مثل صورة الغرفة) بعد التحقق من التوقيع والحجم. يعيد المسار والرابط. */
+  async putObject(prefix: string, bytes: unknown): Promise<{ path: string; url: string }> {
+    if (!this.store) throw new HttpError(503, 'storage_not_configured');
+    if (!Buffer.isBuffer(bytes) || bytes.length < 1000 || bytes.length > MAX_BYTES) throw badRequest('invalid_image');
+    const kind = sniff(bytes);
+    if (!kind) throw badRequest('invalid_image');
+    const path = `${prefix}/${Date.now().toString(36)}.${kind.ext}`;
+    await this.store.put(path, bytes, kind.type);
+    return { path, url: this.store.publicUrl(path) };
+  }
+
+  async removeObject(path: string): Promise<void> {
+    if (this.store) await this.store.remove(path);
+  }
 }

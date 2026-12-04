@@ -19,6 +19,7 @@ import '../core/assets.dart';
 import 'animated_emoji.dart';
 import 'gift_banner.dart';
 import 'pk_bar.dart';
+import 'room_info_sheet.dart';
 import 'gift_sheet.dart';
 import 'game_screen.dart';
 import 'room_backgrounds.dart';
@@ -314,6 +315,64 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openMode() async {
+    final s = state;
+    if (s == null) return;
+    final n = await showDialog<int>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: C.surface,
+          title: Text('وضع الميكروفون', style: kufi(17)),
+          content: SeatModePicker(current: s.maxSeats, onPick: (v) => Navigator.pop(ctx, v)),
+        ),
+      ),
+    );
+    if (n == null || n == s.maxSeats) return;
+    try {
+      await Api.i.put('/rooms/${widget.roomId}/seat-mode', body: {'maxSeats': n});
+      await _refreshState();
+      if (mounted) toast(context, 'تم تغيير الوضع إلى $n مقعد');
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  Future<void> _toggleApproval() async {
+    final s = state;
+    if (s == null) return;
+    try {
+      await Api.i.put('/rooms/${widget.roomId}/lock', body: {'approval': !s.seatApproval});
+      await _refreshState();
+      if (mounted) toast(context, !s.seatApproval ? 'الصعود الآن بطلب وموافقة' : 'الصعود حر للجميع');
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  Widget _roomPill(String label, VoidCallback onTap, {bool on = false}) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: on ? C.amber : C.surface2,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: on ? C.amber : C.line),
+          ),
+          child: Text(label, style: plex(12, w: FontWeight.w700, color: on ? C.onAmber : C.cream)),
+        ),
+      );
+
+  /// أدوات المضيف وسط الغرفة (بين المقاعد والدردشة): وضع الميكروفون واشتراط الطلب.
+  Widget _hostTools(RoomState s) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+        child: Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 6, children: [
+          if (s.myRole == 'owner') _roomPill('وضع الميكروفون · ${s.maxSeats}', _openMode),
+          _roomPill(s.seatApproval ? 'الصعود بموافقة: مفعّل' : 'الصعود بموافقة: معطّل', _toggleApproval, on: s.seatApproval),
+        ]),
+      );
+
   void _openEmoji() {
     final s = state;
     if (s == null || (s.chatLocked && s.myRole == 'member')) return;
@@ -564,6 +623,18 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     Navigator.pop(context);
   }
 
+  Future<void> _openInfo() async {
+    final s = state;
+    if (s == null) return;
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => RoomInfoSheet(state: s, isOwner: s.myRole == 'owner', onChanged: _refreshState),
+    );
+    _refreshState();
+  }
+
   Widget _exitBtn() => GestureDetector(
         onTap: _exit,
         child: Container(
@@ -583,21 +654,33 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
         child: Row(children: [
-          _exitBtn(),
-          const SizedBox(width: 10),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: kufi(15)),
-              const SizedBox(height: 1),
-              Row(children: [
-                Text('ID ${s.id.replaceAll('-', '').substring(0, 6).toUpperCase()}', style: plex(11, color: C.muted)),
-                const SizedBox(width: 10),
-                const Icn(Ic.user, size: 12, color: C.muted),
-                const SizedBox(width: 4),
-                Text('${s.seats.length}', style: plex(11, color: C.muted)),
-              ]),
-            ]),
+            child: GestureDetector(
+              onTap: _openInfo,
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line)),
+                child: Row(children: [
+                  RoomImage(url: s.imageUrl, title: s.title, id: s.id, size: 42, radius: 12),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: kufi(14)),
+                      const SizedBox(height: 2),
+                      Row(children: [
+                        Text('ID ${s.id.replaceAll('-', '').substring(0, 6).toUpperCase()}', style: plex(10.5, color: C.muted)),
+                        const SizedBox(width: 10),
+                        const Icn(Ic.user, size: 12, color: C.muted),
+                        const SizedBox(width: 4),
+                        Text('${s.seats.length}', style: plex(10.5, color: C.muted)),
+                      ]),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
           ),
+          const SizedBox(width: 8),
           if (s.ownerUid != me)
             GestureDetector(
               onTap: _toggleFollow,
@@ -609,6 +692,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                 child: Text(following ? 'تمت المتابعة' : 'متابعة', style: plex(12.5, w: FontWeight.w600, color: following ? C.muted : C.onAmber)),
               ),
             ),
+          const SizedBox(width: 10),
+          _exitBtn(),
         ]),
       ),
       Padding(
@@ -624,6 +709,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         Flexible(flex: 3, child: SingleChildScrollView(child: Column(children: _seatsArea(s, speaking, muted, hostName, host, 5, 70 / 104))))
       else
         ..._seatsArea(s, speaking, muted, hostName, host, 4, 82 / 108),
+      if (s.myRole == 'owner' || s.myRole == 'moderator') _hostTools(s),
       Expanded(
         flex: s.maxSeats > 9 ? 2 : 1,
         child: ListView.separated(

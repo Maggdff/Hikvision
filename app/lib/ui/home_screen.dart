@@ -142,6 +142,17 @@ class _HomeScreenState extends State<HomeScreen> {
     final title = TextEditingController();
     final pass = TextEditingController();
     String? topic;
+    // آخر إعدادات حفظتها لغرفتك (الاسم والتصنيف؛ والوضع والصورة والخلفية والأقفال تُستعاد تلقائياً)
+    try {
+      final r = await Api.i.get('/me/room-profile') as Map;
+      final pf = r['profile'] as Map?;
+      if (pf != null) {
+        title.text = (pf['title'] ?? '') as String;
+        final t = pf['topic'] as String?;
+        if (t != null && _topics.contains(t)) topic = t;
+      }
+    } catch (_) {}
+    if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
@@ -394,6 +405,10 @@ class _RoomCard extends StatelessWidget {
   final VoidCallback onClose;
   const _RoomCard({required this.room, required this.side, required this.onClose});
 
+  static String _gameName(String k) => const {
+        'uno': 'UNO', 'chess': 'شطرنج', 'carrom': 'كاروم', 'wheel': 'العجلة', 'cat': 'القط',
+      }[k] ?? 'لعبة';
+
   static const _tagColors = <Color>[Color(0xFF19D3A2), Color(0xFF1DB9C3), Color(0xFFFF7A59), Color(0xFF8E7CF0)];
 
   @override
@@ -402,9 +417,6 @@ class _RoomCard extends StatelessWidget {
     final tag = room.isPrivate ? 'خاصة' : (room.topic?.isNotEmpty == true ? room.topic! : 'مباشر');
     final tagColor = _tagColors[room.id.codeUnits.fold<int>(0, (a, b) => a + b) % _tagColors.length];
     final letter = String.fromCharCode(room.title.trim().isEmpty ? 0x645 : room.title.trim().runes.first);
-    final seats = room.maxSeats < 1 ? 1 : (room.maxSeats > 12 ? 12 : room.maxSeats);
-    final rawDot = (side - 24 - (seats - 1) * 3) / seats;
-    final dot = rawDot < 10.0 ? 10.0 : (rawDot > 20.0 ? 20.0 : rawDot);
     return GestureDetector(
       onTap: () async {
         String? pw;
@@ -443,7 +455,10 @@ class _RoomCard extends StatelessWidget {
             boxShadow: [BoxShadow(color: g[0].withValues(alpha: .35), blurRadius: 12, offset: const Offset(0, 5))],
           ),
           child: Stack(children: [
-            if (isBuiltInTheme(room.themeId)) Positioned.fill(child: RoomBackground(themeId: room.themeId!, detail: 0)),
+            if (room.imageUrl != null)
+              Positioned.fill(child: Image.network(room.imageUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()))
+            else if (isBuiltInTheme(room.themeId)) Positioned.fill(child: RoomBackground(themeId: room.themeId!, detail: 0)),
+            if (room.imageUrl == null)
             Positioned(
               left: 0, right: 0, top: side * .16,
               child: room.seatedUids.isEmpty
@@ -466,22 +481,25 @@ class _RoomCard extends StatelessWidget {
                   child: const Icon(Icons.lock_rounded, size: 16, color: Colors.white),
                 ),
               ),
-            // مقاعد الغرفة: المشغولة بيضاء ممتلئة والفارغة شفافة
-            Positioned(
-              left: 12, right: 12, bottom: 38,
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                for (var i = 0; i < seats; i++)
-                  Container(
-                    width: dot, height: dot,
-                    margin: EdgeInsets.only(right: i == seats - 1 ? 0 : 3),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: i < room.seatedCount ? Colors.white : Colors.white.withValues(alpha: .32),
-                      border: Border.all(color: Colors.white.withValues(alpha: .8), width: 1),
-                    ),
-                  ),
-              ]),
-            ),
+            // الجالسون على الميكروفون: صور صغيرة متراكبة
+            if (room.seatedUids.isNotEmpty)
+              PositionedDirectional(
+                bottom: 36, start: 10,
+                child: _FaceStrip(uids: room.seatedUids, total: room.seatedCount),
+              ),
+            if (room.gameKind != null)
+              PositionedDirectional(
+                top: 10, end: 10,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: .45), borderRadius: BorderRadius.circular(10)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.sports_esports_rounded, size: 15, color: Colors.white),
+                    const SizedBox(width: 4),
+                    Text(_gameName(room.gameKind!), style: plex(10.5, w: FontWeight.w700, color: Colors.white)),
+                  ]),
+                ),
+              ),
             PositionedDirectional(
               bottom: 10, start: 12,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -626,5 +644,70 @@ class _BannerCarouselState extends State<_BannerCarousel> {
           ]),
         ),
     ]);
+  }
+}
+
+
+/// صف صور صغيرة متراكبة لأصحاب المقاعد (حتى 6) مع دائرة «…» إن زاد العدد.
+class _FaceStrip extends StatefulWidget {
+  final List<String> uids;
+  final int total;
+  const _FaceStrip({required this.uids, required this.total});
+  @override
+  State<_FaceStrip> createState() => _FaceStripState();
+}
+
+class _FaceStripState extends State<_FaceStrip> {
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _FaceStrip old) {
+    super.didUpdateWidget(old);
+    _load();
+  }
+
+  Future<void> _load() async {
+    for (final u in widget.uids.take(6)) {
+      if (Profiles.peek(u) == null) {
+        await Profiles.get(u);
+        if (mounted) setState(() {});
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const sz = 24.0, step = 17.0;
+    final list = widget.uids.take(6).toList();
+    final more = widget.total > list.length;
+    final n = list.length + (more ? 1 : 0);
+    return SizedBox(
+      width: sz + step * (n - 1),
+      height: sz,
+      child: Stack(children: [
+        for (var i = 0; i < list.length; i++)
+          PositionedDirectional(
+            start: i * step,
+            child: Container(
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5)),
+              child: Avatar(name: Profiles.peek(list[i])?.name ?? '', key2: list[i], size: sz),
+            ),
+          ),
+        if (more)
+          PositionedDirectional(
+            start: list.length * step,
+            child: Container(
+              width: sz, height: sz,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: Colors.black54, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5)),
+              child: const Icon(Icons.more_horiz_rounded, size: 14, color: Colors.white),
+            ),
+          ),
+      ]),
+    );
   }
 }

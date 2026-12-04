@@ -17,6 +17,7 @@ const LIVE_SEAT = `(s.uid = (SELECT owner_uid FROM rooms WHERE id = s.room_id)
 export const PRESENCE_TTL_S = Number(process.env.PRESENCE_TTL_SECONDS ?? 45);
 
 /** أوضاع الميكروفون المتاحة (عدد المقاعد شاملاً مقعد المضيف). */
+export const MAX_MODERATORS = 5;
 export const SEAT_MODES = [2, 5, 8, 9, 12, 15, 20];
 
 export interface RoomSummary {
@@ -30,6 +31,8 @@ export interface RoomSummary {
   isPrivate: boolean;
   createdAt: string;
   themeId?: string | null;
+  imageUrl?: string | null;
+  gameKind?: string | null;
   seated?: { uid: string; frame: string | null }[];
 }
 
@@ -63,6 +66,9 @@ export class RoomService {
     private readonly voice: VoiceProvider,
     private readonly onVoiceError: (e: unknown) => void = () => {},
   ) {}
+
+  /** يحوّل مسار صورة محفوظ إلى رابط عام (يُضبط من التطبيق إن وُجد تخزين). */
+  publicUrl?: (path: string) => string;
 
   // ---------- أدوات داخلية ----------
 
@@ -143,7 +149,7 @@ export class RoomService {
     topic: string | null,
     country: string | null = null,
     password: string | null = null,
-    maxSeats = 9,
+    maxSeatsArg?: number,
   ): Promise<RoomSummary> {
     const cleanTitle = title.trim();
     if (cleanTitle.length < 3 || cleanTitle.length > 60) throw badRequest('invalid_title');
@@ -153,16 +159,25 @@ export class RoomService {
     if (cleanCountry && !isSupportedCountry(cleanCountry)) throw badRequest('invalid_country');
     if (password !== null && !isValidRoomPassword(password)) throw badRequest('invalid_password');
     const passwordHash = password === null ? null : hashRoomPassword(password);
-    if (!SEAT_MODES.includes(maxSeats)) throw badRequest('invalid_seat_mode');
+    if (maxSeatsArg !== undefined && !SEAT_MODES.includes(maxSeatsArg)) throw badRequest('invalid_seat_mode');
 
     try {
       return await this.tx(async (c) => {
+        // إعدادات غرفته السابقة (الوضع، الصورة، الخلفية، الأقفال) تُستعاد تلقائياً
+        const prev = (await c.query('SELECT * FROM room_profiles WHERE owner_uid = $1', [uid])).rows[0];
+        const maxSeats = maxSeatsArg ?? (prev && SEAT_MODES.includes(prev.max_seats as number) ? (prev.max_seats as number) : 9);
         const r = await c.query(
           `INSERT INTO rooms(owner_uid, title, topic, max_seats, country, password_hash, theme_id)
-           VALUES ($1,$2,$3,$4,$5,$6, (SELECT id FROM room_themes WHERE id LIKE 'bg\\_%' AND active ORDER BY random() LIMIT 1))
+           VALUES ($1,$2,$3,$4,$5,$6, COALESCE((SELECT id FROM room_themes WHERE id = $7 AND active), (SELECT id FROM room_themes WHERE id LIKE 'bg\\_%' AND active ORDER BY random() LIMIT 1)))
            RETURNING id, created_at, theme_id`,
-          [uid, cleanTitle, cleanTopic, maxSeats, cleanCountry, passwordHash],
+          [uid, cleanTitle, cleanTopic, maxSeats, cleanCountry, passwordHash, prev?.theme_id ?? null],
         );
+        if (prev) {
+          await c.query(
+            'UPDATE rooms SET image_path = $2, seat_approval = $3, chat_locked = $4, entry_locked = $5 WHERE id = $1',
+            [r.rows[0].id, prev.image_path, prev.seat_approval, prev.chat_locked, prev.entry_locked],
+          );
+        }
         const id = r.rows[0].id as string;
         await c.query(`INSERT INTO room_roles(room_id, uid, role) VALUES ($1,$2,'owner')`, [id, uid]);
         await c.query(`INSERT INTO room_seats(room_id, seat_no, uid) VALUES ($1,0,$2)`, [id, uid]);
@@ -187,6 +202,23 @@ export class RoomService {
     }
   }
 
+  /** آخر إعدادات محفوظة لغرفة هذا المالك (لتعبئة نافذة الإنشاء). */
+  async myRoomProfile(uid: string) {
+    const r = (await this.pool.query('SELECT * FROM room_profiles WHERE owner_uid = $1', [uid])).rows[0];
+    if (!r) return null;
+    return {
+      title: r.title as string,
+      topic: (r.topic as string | null) ?? null,
+      country: (r.country as string | null) ?? null,
+      maxSeats: r.max_seats as number,
+      themeId: (r.theme_id as string | null) ?? null,
+      imageUrl: r.image_path && this.publicUrl ? this.publicUrl(r.image_path as string) : null,
+      seatApproval: r.seat_approval as boolean,
+      chatLocked: r.chat_locked as boolean,
+      entryLocked: r.entry_locked as boolean,
+    };
+  }
+
   /** followedBy: يقتصر على غرف من يتابعهم هذا المستخدم. */
   async listOpenRooms(limit = 50, country: string | null = null, followedBy: string | null = null): Promise<RoomSummary[]> {
     const cc = country ? country.trim().toUpperCase() : null;
@@ -194,7 +226,8 @@ export class RoomService {
     await this.maybeSweep();
     // لا تُعرض غرفة مالكها منقطع (بعد فترة سماح من إنشائها) ولا مقاعد أصحابها منقطعون
     const r = await this.pool.query(
-      `SELECT r.id, r.title, r.topic, r.owner_uid, r.max_seats, r.country, r.created_at, r.theme_id, (r.password_hash IS NOT NULL) AS is_private,
+      `SELECT r.id, r.title, r.topic, r.owner_uid, r.max_seats, r.country, r.created_at, r.theme_id, r.image_path, (r.password_hash IS NOT NULL) AS is_private,
+              (SELECT g.kind FROM games g WHERE g.room_id = r.id AND g.status IN ('lobby','playing') LIMIT 1) AS game_kind,
               (SELECT count(*) FROM room_seats s WHERE s.room_id = r.id AND ${LIVE_SEAT})::int AS seated,
               COALESCE((SELECT json_agg(t.uid ORDER BY t.seat_no) FROM (SELECT s2.uid, s2.seat_no FROM room_seats s2 WHERE s2.room_id = r.id AND ${LIVE_SEAT.replaceAll('s.', 's2.')} ORDER BY s2.seat_no LIMIT 8) t), '[]'::json) AS seated_uids
          FROM rooms r WHERE r.status = 'open' AND ($2::text IS NULL OR r.country = $2)
@@ -215,6 +248,8 @@ export class RoomService {
       isPrivate: x.is_private as boolean,
       createdAt: (x.created_at as Date).toISOString(),
       themeId: (x.theme_id as string | null) ?? null,
+      imageUrl: x.image_path && this.publicUrl ? this.publicUrl(x.image_path as string) : null,
+      gameKind: (x.game_kind as string | null) ?? null,
       seated: (x.seated_uids as string[]).map((uid) => ({ uid, frame: null })),
     }));
   }
@@ -223,7 +258,7 @@ export class RoomService {
   async getRoomState(uid: string, roomId: string) {
     await this.maybeSweep();
     const room = await this.pool.query(
-      `SELECT id, title, topic, owner_uid, max_seats, created_at, theme_id, chat_locked, entry_locked, seat_approval, (password_hash IS NOT NULL) AS is_private
+      `SELECT id, title, topic, owner_uid, max_seats, created_at, theme_id, chat_locked, entry_locked, seat_approval, image_path, (password_hash IS NOT NULL) AS is_private
          FROM rooms WHERE id = $1 AND status = 'open'`,
       [roomId],
     );
@@ -259,6 +294,8 @@ export class RoomService {
       chatLocked: room.rows[0].chat_locked as boolean,
       entryLocked: room.rows[0].entry_locked as boolean,
       seatApproval: room.rows[0].seat_approval as boolean,
+      imageUrl: room.rows[0].image_path && this.publicUrl ? this.publicUrl(room.rows[0].image_path as string) : null,
+      moderators: (await this.pool.query(`SELECT uid FROM room_roles WHERE room_id = $1 AND role = 'moderator' ORDER BY uid`, [roomId])).rows.map((x) => x.uid as string),
       myRole,
       mySeat: (mine?.seat_no as number | undefined) ?? null,
       createdAt: (room.rows[0].created_at as Date).toISOString(),
@@ -778,6 +815,27 @@ export class RoomService {
     return { ok: true, voiceSynced: await this.sync(() => this.voice.removeParticipant(roomId, target)) };
   }
 
+  async assertOwner(actor: string, roomId: string): Promise<void> {
+    await this.openRoom(this.pool, roomId);
+    if ((await this.roleOf(this.pool, roomId, actor)) !== 'owner') throw forbidden('owner_only');
+  }
+
+  async setTitle(actor: string, roomId: string, title: string): Promise<{ title: string }> {
+    await this.assertOwner(actor, roomId);
+    const t = title.trim();
+    if (t.length < 3 || t.length > 60) throw badRequest('invalid_title');
+    await this.pool.query('UPDATE rooms SET title = $2 WHERE id = $1', [roomId, t]);
+    return { title: t };
+  }
+
+  /** يحفظ مسار الصورة الجديد ويعيد القديم لحذفه. */
+  async setImagePath(actor: string, roomId: string, path: string): Promise<string | null> {
+    await this.assertOwner(actor, roomId);
+    const old = await this.pool.query('SELECT image_path FROM rooms WHERE id = $1', [roomId]);
+    await this.pool.query('UPDATE rooms SET image_path = $2 WHERE id = $1', [roomId, path]);
+    return (old.rows[0]?.image_path as string | null) ?? null;
+  }
+
   async setModerator(actor: string, roomId: string, target: string, makeMod: boolean): Promise<void> {
     await this.tx(async (c) => {
       await this.openRoom(c, roomId, true);
@@ -785,6 +843,8 @@ export class RoomService {
       if (target === actor) throw badRequest('cannot_target_self');
       if (makeMod) {
         await this.assertNotBanned(c, roomId, target);
+        const n = await c.query(`SELECT count(*)::int AS n FROM room_roles WHERE room_id = $1 AND role = 'moderator' AND uid <> $2`, [roomId, target]);
+        if ((n.rows[0].n as number) >= MAX_MODERATORS) throw conflict('too_many_moderators');
         await c.query(
           `INSERT INTO room_roles(room_id, uid, role) VALUES ($1,$2,'moderator') ON CONFLICT (room_id, uid) DO NOTHING`,
           [roomId, target],
