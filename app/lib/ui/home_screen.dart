@@ -138,6 +138,24 @@ class _HomeScreenState extends State<HomeScreen> {
 
   static const _topics = <String>['عشوائي', 'دردشة', 'شعر', 'موسيقى', 'ألعاب', 'قصص', 'تعارف', 'قرآن'];
 
+  /// زر المنزل: إن كانت لك غرفة مفتوحة يدخلها مباشرة، وإلا تُفتح نافذة الإنشاء.
+  Future<void> _myRoom() async {
+    try {
+      final r = await Api.i.get('/me/room') as Map;
+      final room = r['room'] as Map?;
+      if (room != null) {
+        if (!mounted) return;
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => RoomScreen(roomId: room['id'] as String, title: room['title'] as String)));
+        _load();
+        return;
+      }
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+      return;
+    }
+    await _create();
+  }
+
   Future<void> _create() async {
     final title = TextEditingController();
     final pass = TextEditingController();
@@ -254,7 +272,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     _topTab(2, 'المجاورون'),
                     const Spacer(),
                     _iconBtn(Icons.search_rounded, () => setState(() => searching = true)),
-                    _iconBtn(Icons.add_rounded, _create, filled: true),
+                    _iconBtn(Icons.home_rounded, _myRoom, filled: true),
                   ]),
           ),
           Expanded(

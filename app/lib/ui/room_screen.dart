@@ -339,6 +339,52 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// قفل الغرفة بكلمة سر (6 أرقام) أو فتحها؛ للمالك فقط.
+  Future<void> _roomPassword() async {
+    final s = state;
+    if (s == null) return;
+    final c = TextEditingController();
+    final r = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: C.surface,
+          title: Text(s.isPrivate ? 'الغرفة مقفلة' : 'قفل الغرفة', style: kufi(17)),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(s.isPrivate ? 'اكتب رمزاً جديداً لتغييره، أو افتح القفل.' : 'لن يدخل الغرفة إلا من يعرف الرمز.', style: plex(12.5, color: C.muted)),
+            const SizedBox(height: 8),
+            TextField(
+              controller: c,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              obscureText: true,
+              style: plex(14),
+              decoration: InputDecoration(hintText: '6 أرقام', hintStyle: plex(14, color: C.muted), counterText: ''),
+            ),
+          ]),
+          actions: [
+            if (s.isPrivate) TextButton(onPressed: () => Navigator.pop(ctx, 'remove'), child: Text('فتح القفل', style: plex(14, color: C.muted))),
+            TextButton(onPressed: () => Navigator.pop(ctx, 'set'), child: Text(s.isPrivate ? 'تغيير الرمز' : 'قفل', style: plex(14, w: FontWeight.w600, color: C.amber))),
+          ],
+        ),
+      ),
+    );
+    if (r == null) return;
+    final pass = c.text.trim();
+    if (r == 'set' && !RegExp(r'^[0-9]{6}$').hasMatch(pass)) {
+      if (mounted) toast(context, 'كلمة السر 6 أرقام بالضبط');
+      return;
+    }
+    try {
+      await Api.i.put('/rooms/${widget.roomId}/password', body: {'password': r == 'set' ? pass : null});
+      await _refreshState();
+      if (mounted) toast(context, r == 'set' ? 'تم قفل الغرفة' : 'تم فتح الغرفة للجميع');
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
   Future<void> _toggleApproval() async {
     final s = state;
     if (s == null) return;
@@ -369,6 +415,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
         child: Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 6, children: [
           if (s.myRole == 'owner') _roomPill('وضع الميكروفون · ${s.maxSeats}', _openMode),
+          if (s.myRole == 'owner') _roomPill(s.isPrivate ? 'الغرفة مقفلة · فتح' : 'قفل الغرفة', _roomPassword, on: s.isPrivate),
           _roomPill(s.seatApproval ? 'الصعود بموافقة: مفعّل' : 'الصعود بموافقة: معطّل', _toggleApproval, on: s.seatApproval),
         ]),
       );
@@ -558,7 +605,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final s = state;
     return PopScope(
       canPop: false,
-      onPopInvoked: (didPop) { if (!didPop) _exit(); },
+      onPopInvoked: (didPop) { if (!didPop) _minimize(); },
       child: Scaffold(
       backgroundColor: C.ink,
       body: Stack(children: [
@@ -595,6 +642,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }
 
   /// «احتفظ» = غرفة مصغّرة تبقى تعمل، «خروج» = مغادرة كاملة.
+  /// زر الرجوع في الهاتف: تبقى الغرفة مصغّرة (صوت وموسيقى وحضور) ولا تُغادَر؛ المغادرة من زر الخروج فقط.
+  void _minimize() {
+    if (state == null || !voice.connected) {
+      Navigator.pop(context);
+      return;
+    }
+    keep = true;
+    Navigator.pop(context);
+  }
+
   Future<void> _exit() async {
     if (state == null || !voice.connected) {
       Navigator.pop(context);

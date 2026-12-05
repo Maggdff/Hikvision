@@ -48,7 +48,7 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
   late String? imageUrl = widget.state.imageUrl;
   late List<String> mods = [...widget.state.moderators];
   bool busy = false;
-  static const maxMods = 5;
+  static const maxMods = 12;
 
   @override
   void initState() {

@@ -122,6 +122,8 @@ export function buildApp(deps?: AppDeps) {
       }
     });
 
+    api.get('/me/room', async (req) => ({ room: await rooms.myOpenRoom(req.uid) }));
+
     api.get('/me/room-profile', async (req) => ({ profile: await rooms.myRoomProfile(req.uid) }));
 
     api.post('/rooms', async (req, reply) => {

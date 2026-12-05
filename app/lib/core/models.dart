@@ -74,7 +74,7 @@ class RoomState {
   final RoomMusic? music;
   final DateTime receivedAt = DateTime.now();
   final int maxSeats, giftTotal;
-  final bool chatLocked, entryLocked, seatApproval;
+  final bool chatLocked, entryLocked, seatApproval, isPrivate;
   final PkInfo? pk;
   final String? imageUrl;
   final List<String> moderators;
@@ -92,6 +92,7 @@ class RoomState {
         moderators = ((j['moderators'] ?? const []) as List).cast<String>(),
         pk = j['pk'] == null ? null : PkInfo.fromJson(j['pk'] as Map),
         seatApproval = j['seatApproval'] == true,
+        isPrivate = j['isPrivate'] == true,
         chatLocked = j['chatLocked'] == true,
         entryLocked = j['entryLocked'] == true,
         myRole = (j['myRole'] ?? 'listener') as String,

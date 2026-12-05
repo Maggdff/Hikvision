@@ -17,7 +17,7 @@ const LIVE_SEAT = `(s.uid = (SELECT owner_uid FROM rooms WHERE id = s.room_id)
 export const PRESENCE_TTL_S = Number(process.env.PRESENCE_TTL_SECONDS ?? 45);
 
 /** أوضاع الميكروفون المتاحة (عدد المقاعد شاملاً مقعد المضيف). */
-export const MAX_MODERATORS = 5;
+export const MAX_MODERATORS = 12;
 export const SEAT_MODES = [2, 5, 8, 9, 12, 15, 20];
 
 export interface RoomSummary {
@@ -177,6 +177,12 @@ export class RoomService {
             'UPDATE rooms SET image_path = $2, seat_approval = $3, chat_locked = $4, entry_locked = $5 WHERE id = $1',
             [r.rows[0].id, prev.image_path, prev.seat_approval, prev.chat_locked, prev.entry_locked],
           );
+          await c.query(
+            `INSERT INTO room_roles(room_id, uid, role)
+             SELECT $1, uid, 'moderator' FROM room_profile_mods WHERE owner_uid = $2 AND uid <> $2
+             ON CONFLICT DO NOTHING`,
+            [r.rows[0].id, uid],
+          );
         }
         const id = r.rows[0].id as string;
         await c.query(`INSERT INTO room_roles(room_id, uid, role) VALUES ($1,$2,'owner')`, [id, uid]);
@@ -200,6 +206,14 @@ export class RoomService {
       if ((e as { code?: string }).code === '23505') throw conflict('active_room_exists');
       throw e;
     }
+  }
+
+  /** غرفة هذا المستخدم المفتوحة الآن إن وُجدت (غرفة واحدة مفتوحة لكل مالك). */
+  async myOpenRoom(uid: string): Promise<{ id: string; title: string; isPrivate: boolean } | null> {
+    await this.maybeSweep();
+    const r = await this.pool.query(`SELECT id, title, (password_hash IS NOT NULL) AS is_private FROM rooms WHERE owner_uid = $1 AND status = 'open' LIMIT 1`, [uid]);
+    const x = r.rows[0];
+    return x ? { id: x.id as string, title: x.title as string, isPrivate: x.is_private as boolean } : null;
   }
 
   /** آخر إعدادات محفوظة لغرفة هذا المالك (لتعبئة نافذة الإنشاء). */
@@ -294,6 +308,7 @@ export class RoomService {
       chatLocked: room.rows[0].chat_locked as boolean,
       entryLocked: room.rows[0].entry_locked as boolean,
       seatApproval: room.rows[0].seat_approval as boolean,
+      isPrivate: room.rows[0].is_private as boolean,
       imageUrl: room.rows[0].image_path && this.publicUrl ? this.publicUrl(room.rows[0].image_path as string) : null,
       moderators: (await this.pool.query(`SELECT uid FROM room_roles WHERE room_id = $1 AND role = 'moderator' ORDER BY uid`, [roomId])).rows.map((x) => x.uid as string),
       myRole,

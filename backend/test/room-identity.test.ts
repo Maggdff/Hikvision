@@ -68,29 +68,39 @@ d('room identity: title, image, moderators (Postgres)', () => {
     expect(list.imageUrl).toMatch(/^https:\/\/store\.example\/rooms\//);
   });
 
-  it('moderators appear in state and are capped at 5', async () => {
+  it('moderators appear in state and are capped at 12', async () => {
     const id = await mk();
-    for (let i = 1; i <= 6; i++) await call(`m${i}`, 'POST', `/rooms/${id}/join`);
-    for (let i = 1; i <= 5; i++) expect((await call('o', 'PUT', `/rooms/${id}/moderators/m${i}`)).statusCode).toBe(204);
-    expect((await call('o', 'PUT', `/rooms/${id}/moderators/m6`)).statusCode).toBe(409);
+    for (let i = 1; i <= 13; i++) await call(`m${i}`, 'POST', `/rooms/${id}/join`);
+    for (let i = 1; i <= 12; i++) expect((await call('o', 'PUT', `/rooms/${id}/moderators/m${i}`)).statusCode).toBe(204);
+    expect((await call('o', 'PUT', `/rooms/${id}/moderators/m13`)).statusCode).toBe(409);
     expect((await call('o', 'PUT', `/rooms/${id}/moderators/m1`)).statusCode).toBe(204); // إعادة تعيين نفسه لا تُحسب
-    expect((await call('o', 'GET', `/rooms/${id}`)).json().moderators).toEqual(['m1', 'm2', 'm3', 'm4', 'm5']);
+    expect(((await call('o', 'GET', `/rooms/${id}`)).json().moderators as string[]).length).toBe(12);
     await call('o', 'DELETE', `/rooms/${id}/moderators/m2`);
-    expect((await call('o', 'PUT', `/rooms/${id}/moderators/m6`)).statusCode).toBe(204);
+    expect((await call('o', 'PUT', `/rooms/${id}/moderators/m13`)).statusCode).toBe(204);
   });
+
   it('room settings persist per owner across close and re-create', async () => {
     const id = await mk();
+    await call('m1', 'POST', `/rooms/${id}/join`);
+    await call('m2', 'POST', `/rooms/${id}/join`);
+    await call('o', 'PUT', `/rooms/${id}/moderators/m1`);
+    await call('o', 'PUT', `/rooms/${id}/moderators/m2`);
+    await call('o', 'DELETE', `/rooms/${id}/moderators/m2`);
     await call('o', 'PUT', `/rooms/${id}/seat-mode`, { maxSeats: 12 });
     await call('o', 'PUT', `/rooms/${id}/lock`, { approval: true });
     await call('o', 'PUT', `/rooms/${id}/lock`, { chat: true });
     const img = await app.inject({ method: 'POST', url: `/v1/rooms/${id}/image`, headers: { authorization: 'Bearer o', 'content-type': 'image/jpeg' }, payload: jpeg() });
     const theme = (await call('o', 'GET', `/rooms/${id}`)).json().themeId as string | null;
     expect((await call('o', 'GET', '/me/room-profile')).json().profile).toBeNull();
+    expect((await call('o', 'GET', '/me/room')).json().room).toMatchObject({ id });
     expect((await call('o', 'POST', `/rooms/${id}/leave`)).statusCode).toBeLessThan(300);
+    expect((await call('o', 'GET', '/me/room')).json().room).toBeNull();
     const prof = (await call('o', 'GET', '/me/room-profile')).json().profile;
     expect(prof).toMatchObject({ title: 'غرفة الاختبار', maxSeats: 12, seatApproval: true, chatLocked: true, imageUrl: img.json().url });
     const id2 = (await call('o', 'POST', '/rooms', { title: 'اسم آخر للغرفة' })).json().id as string;
     const st = (await call('o', 'GET', `/rooms/${id2}`)).json();
+    expect(st.moderators).toEqual(['m1']);
+    expect(st.isPrivate).toBe(false);
     expect(st).toMatchObject({ title: 'اسم آخر للغرفة', maxSeats: 12, seatApproval: true, chatLocked: true, entryLocked: false, imageUrl: img.json().url, themeId: theme });
     // اختيار صريح للوضع عند الإنشاء يغلب المحفوظ
     await call('o', 'POST', `/rooms/${id2}/leave`);
