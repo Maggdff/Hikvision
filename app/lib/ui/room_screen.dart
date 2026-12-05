@@ -16,6 +16,7 @@ import '../room/active_room.dart';
 import '../room/music.dart';
 import '../room/voice.dart';
 import '../core/assets.dart';
+import '../core/vip_styles.dart';
 import 'animated_emoji.dart';
 import 'gift_banner.dart';
 import 'games_hub_screen.dart';
@@ -157,6 +158,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         if (seat.frame != null) Catalog.refreshIfMissing(frameId: seat.frame);
       }
       Profiles.get(s.ownerUid).then((_) => mounted ? setState(() {}) : null);
+      VipStyles.prefetch([me, s.ownerUid, ...s.seats.map((e) => e.uid)]).then((_) => mounted ? setState(() {}) : null);
       if (mounted) setState(() => state = s);
       music.apply(s.music, s.receivedAt);
     } on ApiException catch (e) {
@@ -199,10 +201,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       final fresh = (r['messages'] as List).map((e) => ChatMessage.fromJson(e as Map)).toList();
       if (fresh.isEmpty || !mounted) return;
       final firstLoad = lastMsgId == 0;
+      VipStyles.prefetch(fresh.map((m) => m.uid)).then((_) { if (mounted) setState(() {}); });
       for (final m in fresh) {
-        Profiles.get(m.uid);
+        if (m.uid != 'mystery') Profiles.get(m.uid);
         if (m.id > lastMsgId) lastMsgId = m.id;
-        if (m.kind == 'text' && !firstLoad && kRoomEmojis.contains(m.body.trim())) {
+        if (m.kind == 'text' && !firstLoad && (kRoomEmojis.contains(m.body.trim()) || kVipEmojis.contains(m.body.trim()))) {
           final u = m.uid;
           emojiBy[u] = m.body.trim();
           Timer(const Duration(milliseconds: 2800), () { if (mounted && emojiBy[u] == m.body.trim()) setState(() => emojiBy.remove(u)); });
@@ -438,9 +441,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-            for (final e in kRoomEmojis)
+            for (final e in [...kRoomEmojis, ...kVipEmojis])
               GestureDetector(
                 onTap: () async {
+                  if (kVipEmojis.contains(e) && !(VipStyles.peek(me)?.has('exclusive_emoji') ?? false)) {
+                    toast(context, 'إيموجي حصرية لأعضاء VIP');
+                    return;
+                  }
                   Navigator.pop(ctx);
                   try {
                     await Api.i.post('/rooms/${widget.roomId}/messages', body: {'body': e});
@@ -449,7 +456,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                     if (mounted) toast(context, x.message);
                   }
                 },
-                child: Container(width: 54, height: 54, alignment: Alignment.center, decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(16)), child: AnimatedEmoji(emoji: e, size: 28)),
+                child: Container(width: 54, height: 54, alignment: Alignment.center, decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(16)), child: Opacity(opacity: kVipEmojis.contains(e) && !(VipStyles.peek(me)?.has('exclusive_emoji') ?? false) ? .4 : 1, child: AnimatedEmoji(emoji: e, size: 28))),
               ),
           ]),
         ),
@@ -993,11 +1000,19 @@ Column(children: [
           width: 80,
           child: Text(seat == null ? '${i + 1}' : (Profiles.peek(seat.uid)?.name ?? ''),
               textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: seat == null ? plex(15, w: FontWeight.w600, color: Colors.white) : plex(11.5, w: FontWeight.w500, color: C.cream)),
+              style: seat == null ? plex(15, w: FontWeight.w600, color: Colors.white) : plex(11.5, w: FontWeight.w500, color: VipStyles.peek(seat.uid)?.nameColor ?? C.cream)),
         ),
         if (seat != null) ...[const SizedBox(height: 4), _points(seat.points, 10, 9, 16)],
       ]),
     );
+  }
+
+  Widget _nameLine(String uid, String name) {
+    final st = VipStyles.peek(uid);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      if (st != null && st.has('vip_icon')) ...[VipTag(st.level), const SizedBox(width: 5)],
+      Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(11, w: st?.nameColor != null ? FontWeight.w700 : FontWeight.w400, color: st?.nameColor ?? C.muted))),
+    ]);
   }
 
   Widget _msg(ChatMessage m) {
@@ -1012,20 +1027,38 @@ Column(children: [
         ]),
       );
     }
-    if (kRoomEmojis.contains(m.body.trim())) {
+    if (m.kind == 'entry') {
+      final mystery = m.meta?['mystery'] == true;
+      final st = VipStyles.peek(m.uid);
+      return Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [Color(0x66C79A3E), Color(0x33F6DD9C)])),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(mystery ? Icons.masks : Icons.workspace_premium_rounded, size: 16, color: const Color(0xFFF6DD9C)),
+            const SizedBox(width: 6),
+            if (!mystery && st != null) ...[VipTag(st.level), const SizedBox(width: 6)],
+            Flexible(child: Text(mystery ? 'دخل رجل غامض الغرفة للتو' : '$name دخل الغرفة', style: plex(12.5, w: FontWeight.w600, color: const Color(0xFFF6DD9C)))),
+          ]),
+        ),
+      );
+    }
+    if (kRoomEmojis.contains(m.body.trim()) || kVipEmojis.contains(m.body.trim())) {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(name, style: plex(11, color: C.muted)),
+        _nameLine(m.uid, name),
         const SizedBox(height: 3),
         AnimatedEmoji(emoji: m.body.trim(), size: 34),
       ]);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(name, style: plex(11, color: C.muted)),
+      _nameLine(m.uid, name),
       const SizedBox(height: 3),
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: .38),
+          color: (VipStyles.peek(m.uid)?.has('exclusive_bubble') ?? false) ? null : Colors.black.withValues(alpha: .38),
+          gradient: (VipStyles.peek(m.uid)?.has('exclusive_bubble') ?? false) ? const LinearGradient(colors: [Color(0xAAC79A3E), Color(0x88392A10)]) : null,
+          border: (VipStyles.peek(m.uid)?.has('exclusive_bubble') ?? false) ? Border.all(color: const Color(0x88F6DD9C)) : null,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Text(m.body, style: plex(14, color: const Color(0xFFFFE082), height: 1.5)),

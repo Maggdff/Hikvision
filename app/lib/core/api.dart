@@ -29,6 +29,8 @@ class ApiException implements Exception {
       case 'target_private': return 'لا يمكن تحدي غرفة خاصة';
       case 'pk_not_pending': return 'الدعوة لم تعد متاحة';
       case 'invalid_target': return 'غرفة غير صالحة للتحدي';
+      case 'vip_protected': return 'هذا العضو محمي بامتياز VIP';
+      case 'vip_required': return 'يتطلب عضوية VIP';
       case 'staff_only': return 'هذا الإجراء للمضيف والمشرفين فقط';
       case 'owner_only': return 'هذا الإجراء للمضيف فقط';
       case 'insufficient_role': return 'لا تملك صلاحية على هذا المستخدم';

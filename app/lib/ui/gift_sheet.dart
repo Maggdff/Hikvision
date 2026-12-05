@@ -5,6 +5,7 @@ import '../core/colors.dart';
 import '../core/icons.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
+import '../core/vip_styles.dart';
 import '../core/catalog.dart';
 import 'svga.dart';
 import 'widgets.dart';
@@ -179,7 +180,10 @@ class _GiftSheetState extends State<GiftSheet> {
                     : Icn(Ic.forGift(g.id), size: 30, color: C.amber, sw: 1.5),
               ),
               const SizedBox(height: 8),
-              Text(g.nameAr, style: plex(12)),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Flexible(child: Text(g.nameAr, style: plex(12), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                if (g.minVip != null) ...[const SizedBox(width: 4), VipTag(g.minVip!)],
+              ]),
               const SizedBox(height: 8),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 const CoinIcon(12),

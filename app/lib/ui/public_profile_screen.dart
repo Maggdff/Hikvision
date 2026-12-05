@@ -8,6 +8,7 @@ import '../core/countries.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
 import 'chat_screen.dart';
+import '../core/vip_styles.dart';
 import 'moments_screen.dart';
 import 'widgets.dart';
 
@@ -56,6 +57,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       } catch (_) {}
       Profiles.invalidate(widget.uid);
       await Profiles.get(widget.uid);
+      VipStyles.invalidate(widget.uid);
+      await VipStyles.prefetch([widget.uid]);
       var vis = 0, fr = 0;
       try {
         final st = await Api.i.get('/users/${widget.uid}/stats') as Map;
@@ -150,6 +153,9 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       );
 
   Widget _cover() {
+    final vs = VipStyles.peek(widget.uid);
+    final decor = vs != null && (vs.has('profile_decor') || vs.has('profile_effect'));
+    final hideCountry = vs != null && vs.has('hide_country');
     return SizedBox(
       height: 250,
       child: Stack(fit: StackFit.expand, children: [
@@ -165,13 +171,20 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         PositionedDirectional(
           start: 18, end: 18, bottom: 16,
           child: Row(children: [
-            Avatar(name: name, key2: widget.uid, size: 64, frame: frame),
+            Container(
+              padding: decor ? const EdgeInsets.all(3) : EdgeInsets.zero,
+              decoration: decor ? const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFFF6E3B4), Color(0xFFC79A3E), Color(0xFFF6E3B4)])) : null,
+              child: Avatar(name: name, key2: widget.uid, size: 64, frame: frame),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(name, style: kufi(22, color: Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
+                Row(children: [
+                  Flexible(child: Text(name, style: kufi(22, color: vs?.nameColor ?? Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  if (vs != null && vs.has('vip_icon')) ...[const SizedBox(width: 8), VipTag(vs.level)],
+                ]),
                 const SizedBox(height: 4),
-                Text('ID:$username${country != null && kCountries[country] != null ? '  ·  ${kCountries[country]}' : ''}',
+                Text('ID:$username${!hideCountry && country != null && kCountries[country] != null ? '  ·  ${kCountries[country]}' : ''}',
                     style: plex(12.5, color: Colors.white70)),
               ]),
             ),

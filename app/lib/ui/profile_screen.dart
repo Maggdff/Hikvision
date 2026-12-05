@@ -14,6 +14,7 @@ import 'games_hub_screen.dart';
 import 'moments_screen.dart';
 import 'store_screen.dart';
 import 'tasks_screen.dart';
+import 'vip_screen.dart';
 import 'widgets.dart';
 
 /// شاشة "أنا" بتصميم Majlis الفاتح. تعرض بيانات حقيقية فقط.
@@ -275,7 +276,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             _load();
                           }),
                           _tile(Icons.photo_library_outlined, const Color(0xFFE6E9FF), const Color(0xFF5B6CFF), 'لحظاتي', () => Navigator.push(context, MaterialPageRoute(builder: (_) => MomentsScreen(uid: uid)))),
-                          const Expanded(child: SizedBox()),
+                          _tile(Icons.workspace_premium_rounded, const Color(0xFF2A2F3F), const Color(0xFFE9C97A), 'VIP', () async {
+                            await Navigator.push(context, MaterialPageRoute(builder: (_) => const VipScreen()));
+                            _load();
+                          }),
                           const Expanded(child: SizedBox()),
                         ]),
                       ),

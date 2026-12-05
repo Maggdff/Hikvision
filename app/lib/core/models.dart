@@ -126,8 +126,10 @@ class Gift {
   final String id, nameAr, nameEn, tier;
   final int priceCoins;
   final String? iconUrl, effectUrl;
+  final int? minVip;
   Gift.fromJson(Map j)
-      : iconUrl = j['iconUrl'] as String?,
+      : minVip = (j['minVip'] as num?)?.toInt(),
+        iconUrl = j['iconUrl'] as String?,
         effectUrl = j['effectUrl'] as String?,
         id = j['id'] as String,
         nameAr = j['nameAr'] as String,

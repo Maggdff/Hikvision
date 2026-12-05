@@ -1,12 +1,16 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/countries.dart';
 import '../core/profiles.dart';
+import '../core/vip_styles.dart';
 import 'widgets.dart';
 
 /// تعديل الاسم والنبذة والدولة. يكتب على users/{uid} بالحقول المسموحة في قواعد Firestore فقط.
@@ -33,6 +37,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.initState();
     _load();
     _loadPhotos();
+    VipStyles.invalidate(uid);
+    VipStyles.prefetch([uid]).then((_) { if (mounted) setState(() {}); });
   }
 
   Future<void> _loadPhotos() async {
@@ -57,14 +63,28 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   Future<void> _pickPhoto(int slot) async {
     if (busySlot != null) return;
-    final x = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1080, maxHeight: 1080, imageQuality: 80);
-    if (x == null) return;
+    Uint8List bytes;
+    if (VipStyles.peek(uid)?.has('dynamic_avatar') ?? false) {
+      // عضو VIP: يُسمح بـ GIF متحرك فلا نعيد ترميز الصورة
+      final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['gif', 'jpg', 'jpeg', 'png', 'webp'], withData: true);
+      final b = r?.files.single.bytes;
+      if (b == null) return;
+      if (b.length > 1400000) {
+        if (mounted) toast(context, 'الحد الأقصى لحجم الصورة 1.4 ميغابايت');
+        return;
+      }
+      bytes = b;
+    } else {
+      final x = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1080, maxHeight: 1080, imageQuality: 80);
+      if (x == null) return;
+      bytes = await x.readAsBytes();
+    }
     setState(() => busySlot = slot);
     try {
-      final bytes = await x.readAsBytes();
+      final isGif = bytes.length > 4 && bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46;
       final isPng = bytes.length > 4 && bytes[0] == 0x89 && bytes[1] == 0x50;
       final isWebp = bytes.length > 12 && bytes[8] == 0x57 && bytes[9] == 0x45;
-      final r = await Api.i.postBytes('/me/photos/$slot', bytes, contentType: isPng ? 'image/png' : (isWebp ? 'image/webp' : 'image/jpeg')) as Map;
+      final r = await Api.i.postBytes('/me/photos/$slot', bytes, contentType: isGif ? 'image/gif' : (isPng ? 'image/png' : (isWebp ? 'image/webp' : 'image/jpeg'))) as Map;
       if (slot == 0) await _syncAvatar(r['url'] as String);
       await _loadPhotos();
     } on ApiException catch (e) {
@@ -176,6 +196,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
+  String? vipColor;
+
+  Future<void> _setColor(String? c) async {
+    try {
+      await Api.i.put('/me/vip-style', body: {'nameColor': c});
+      VipStyles.invalidate(uid);
+      await VipStyles.prefetch([uid]);
+      if (mounted) setState(() => vipColor = c);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
   Future<void> _pickBirth() async {
     final now = DateTime.now();
     final d = await showDatePicker(
@@ -274,6 +307,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       style: plex(16, w: FontWeight.w600, color: Y.ink),
                       decoration: const InputDecoration(border: InputBorder.none, counterText: ''),
                     ), h: 58),
+                    if (VipStyles.peek(uid)?.has('colored_name') == true || VipStyles.peek(uid)?.has('colored_nick') == true || VipStyles.peek(uid)?.has('color_id') == true) ...[
+                      _label('لون الاسم (VIP)'),
+                      _box(Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Wrap(spacing: 10, runSpacing: 10, children: [
+                          GestureDetector(
+                            onTap: () => _setColor(null),
+                            child: Container(width: 34, height: 34, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Y.line, width: 2)), child: const Icon(Icons.format_color_reset_rounded, size: 18, color: Y.muted)),
+                          ),
+                          for (final c in const ['#E53935', '#FB8C00', '#F9A825', '#43A047', '#00ACC1', '#1E88E5', '#8E24AA', '#EC407A', '#6D4C41', '#212121'])
+                            GestureDetector(
+                              onTap: () => _setColor(c),
+                              child: Container(
+                                width: 34, height: 34,
+                                decoration: BoxDecoration(shape: BoxShape.circle, color: Color(0xFF000000 | int.parse(c.substring(1), radix: 16)), border: vipColor == c ? Border.all(color: Y.ink, width: 3) : null),
+                              ),
+                            ),
+                        ]),
+                      )),
+                    ],
                     _label('تاريخ الميلاد'),
                     GestureDetector(
                       onTap: _pickBirth,

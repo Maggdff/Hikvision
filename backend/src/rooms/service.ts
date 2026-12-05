@@ -40,7 +40,7 @@ export interface ChatMessage {
   id: number;
   uid: string;
   body: string;
-  kind: 'text' | 'gift';
+  kind: 'text' | 'gift' | 'entry';
   meta: Record<string, unknown>;
   createdAt: string;
 }
@@ -60,6 +60,9 @@ export interface ActionResult {
   voiceSynced: boolean;
 }
 
+/** إيموجي حصرية لعضوية VIP (يجب أن تطابق kVipEmojis في التطبيق). */
+export const VIP_EMOJIS = ['👑', '💎', '🦄', '🚀', '🏆', '🐉', '🌟', '🔱'];
+
 export class RoomService {
   constructor(
     private readonly pool: pg.Pool,
@@ -69,6 +72,9 @@ export class RoomService {
 
   /** يحوّل مسار صورة محفوظ إلى رابط عام (يُضبط من التطبيق إن وُجد تخزين). */
   publicUrl?: (path: string) => string;
+
+  /** يُضبط من التطبيق: هل للمستخدم امتياز VIP فعّال بهذا المفتاح؟ */
+  perk: (uid: string, key: string) => Promise<boolean> = async () => false;
 
   // ---------- أدوات داخلية ----------
 
@@ -496,10 +502,21 @@ export class RoomService {
       'INSERT INTO room_access(room_id, uid) VALUES ($1,$2) ON CONFLICT DO NOTHING',
       [roomId, uid],
     );
+    const prior = await this.pool.query(`SELECT 1 FROM room_presence WHERE room_id = $1 AND uid = $2 AND last_seen > now() - interval '2 minutes'`, [roomId, uid]);
     await this.pool.query(
       'INSERT INTO room_presence(room_id, uid) VALUES ($1,$2) ON CONFLICT (room_id, uid) DO UPDATE SET last_seen = now()',
       [roomId, uid],
     );
+    if (!prior.rowCount) {
+      // دخول VIP: «رجل غامض» بلا هوية للنخبة، أو إعلان دخول باسمه لصاحب مؤثرات الدخول
+      const mystery = await this.perk(uid, 'elite_stealth');
+      if (mystery || (await this.perk(uid, 'entry_effects'))) {
+        await this.pool.query(
+          `INSERT INTO room_messages(room_id, uid, body, kind, meta) VALUES ($1,$2,$3,'entry',$4)`,
+          [roomId, mystery ? 'mystery' : uid, mystery ? 'دخل رجل غامض الغرفة للتو' : 'دخل الغرفة', JSON.stringify({ mystery })],
+        );
+      }
+    }
     const seat = await this.pool.query('SELECT seat_no FROM room_seats WHERE room_id = $1 AND uid = $2', [roomId, uid]);
     const seatNo: number | null = seat.rows[0]?.seat_no ?? null;
     const token = await this.voice.issueToken({ roomId, uid, canPublish: seatNo !== null });
@@ -533,6 +550,7 @@ export class RoomService {
     await this.openRoom(this.pool, roomId);
     await this.assertNotBanned(this.pool, roomId, uid);
     if (!(await this.hasAccess(this.pool, roomId, uid))) throw forbidden('join_required');
+    if (VIP_EMOJIS.includes(text) && !(await this.perk(uid, 'exclusive_emoji'))) throw forbidden('vip_required');
     const cl = await this.pool.query('SELECT chat_locked FROM rooms WHERE id = $1', [roomId]);
     if (cl.rows[0]?.chat_locked && (await this.roleOf(this.pool, roomId, uid)) === 'member') throw forbidden('chat_locked');
     const recent = await this.pool.query(
@@ -566,7 +584,7 @@ export class RoomService {
         );
     return r.rows.map((x) => ({
       id: Number(x.id), uid: x.uid as string, body: x.body as string,
-      kind: x.kind as 'text' | 'gift', meta: x.meta as Record<string, unknown>, createdAt: (x.created_at as Date).toISOString(),
+      kind: x.kind as 'text' | 'gift' | 'entry', meta: x.meta as Record<string, unknown>, createdAt: (x.created_at as Date).toISOString(),
     }));
   }
 
@@ -816,7 +834,13 @@ export class RoomService {
   async kick(actor: string, roomId: string, target: string, ban: boolean): Promise<ActionResult> {
     await this.tx(async (c) => {
       await this.openRoom(c, roomId, true);
-      await this.assertCanActOn(c, roomId, actor, target);
+      // حماية VIP: منع الطرد يحمي من الطرد والحظر، وحماية الحظر تحمي من الحظر فقط
+      if (await this.perk(target, 'kick_immunity')) throw forbidden('vip_protected');
+      if (ban && (await this.perk(target, 'ban_protection'))) throw forbidden('vip_protected');
+      // امتياز «إزالة المستخدمين»: طرد (لا حظر) أي عضو عادي حتى بلا رتبة إشراف
+      const vipKick = !ban && actor !== target && (await this.roleOf(c, roomId, actor)) === 'member'
+        && (await this.roleOf(c, roomId, target)) === 'member' && (await this.perk(actor, 'kick_users'));
+      if (!vipKick) await this.assertCanActOn(c, roomId, actor, target);
       await c.query('DELETE FROM room_seats WHERE room_id = $1 AND uid = $2', [roomId, target]);
       await c.query(`UPDATE seat_requests SET status='rejected', decided_at=now() WHERE room_id=$1 AND uid=$2 AND status='pending'`, [roomId, target]);
       if (ban) {

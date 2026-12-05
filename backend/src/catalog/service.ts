@@ -50,10 +50,10 @@ export class CatalogService {
 
   async publicCatalog() {
     const g = await this.pool.query(
-      `SELECT id, name_ar, name_en, price_coins, tier, icon_path, effect_path, updated_at
+      `SELECT id, name_ar, name_en, price_coins, tier, icon_path, effect_path, updated_at, min_vip
          FROM gifts WHERE active ORDER BY sort_order, price_coins`);
     const f = await this.pool.query(
-      `SELECT id, name_ar, name_en, price_coins, asset_path, updated_at
+      `SELECT id, name_ar, name_en, price_coins, asset_path, updated_at, min_vip
          FROM frames WHERE active ORDER BY sort_order, price_coins`);
     const th = await this.pool.query(
       `SELECT id, name_ar, name_en, image_path, updated_at FROM room_themes WHERE active ORDER BY sort_order, id`);
@@ -63,11 +63,11 @@ export class CatalogService {
       themes: th.rows.map((x) => ({ id: x.id, nameAr: x.name_ar, nameEn: x.name_en, imageUrl: this.url(x.image_path, x.updated_at) })),
       tracks: tr.rows.map((x) => ({ id: x.id, title: x.title, artist: x.artist, url: this.url(x.path, x.updated_at) })),
       gifts: g.rows.map((x) => ({
-        id: x.id, nameAr: x.name_ar, nameEn: x.name_en, priceCoins: x.price_coins, tier: x.tier,
+        id: x.id, nameAr: x.name_ar, nameEn: x.name_en, priceCoins: x.price_coins, tier: x.tier, minVip: x.min_vip ?? null,
         iconUrl: this.url(x.icon_path, x.updated_at), effectUrl: this.url(x.effect_path, x.updated_at),
       })),
       frames: f.rows.map((x) => ({
-        id: x.id, nameAr: x.name_ar, nameEn: x.name_en, priceCoins: x.price_coins,
+        id: x.id, nameAr: x.name_ar, nameEn: x.name_en, priceCoins: x.price_coins, minVip: x.min_vip ?? null,
         assetUrl: this.url(x.asset_path, x.updated_at),
       })),
     };
@@ -75,9 +75,9 @@ export class CatalogService {
 
   async adminCatalog() {
     const g = await this.pool.query(
-      `SELECT id, name_ar, name_en, price_coins, tier, active, sort_order, icon_path, effect_path FROM gifts ORDER BY sort_order, price_coins`);
+      `SELECT id, name_ar, name_en, price_coins, tier, active, sort_order, icon_path, effect_path, min_vip FROM gifts ORDER BY sort_order, price_coins`);
     const f = await this.pool.query(
-      `SELECT id, name_ar, name_en, price_coins, active, sort_order, asset_path FROM frames ORDER BY sort_order, price_coins`);
+      `SELECT id, name_ar, name_en, price_coins, active, sort_order, asset_path, min_vip FROM frames ORDER BY sort_order, price_coins`);
     const th = await this.pool.query(
       `SELECT id, name_ar, name_en, image_path, active, sort_order FROM room_themes ORDER BY sort_order, id`);
     const tr = await this.pool.query(
@@ -88,11 +88,11 @@ export class CatalogService {
       assetsBaseUrl: this.baseUrl,
       gifts: g.rows.map((x) => ({
         id: x.id, nameAr: x.name_ar, nameEn: x.name_en, priceCoins: x.price_coins, tier: x.tier,
-        active: x.active, sortOrder: x.sort_order, iconPath: x.icon_path, effectPath: x.effect_path,
+        active: x.active, sortOrder: x.sort_order, iconPath: x.icon_path, effectPath: x.effect_path, minVip: x.min_vip ?? null,
       })),
       frames: f.rows.map((x) => ({
         id: x.id, nameAr: x.name_ar, nameEn: x.name_en, priceCoins: x.price_coins,
-        active: x.active, sortOrder: x.sort_order, assetPath: x.asset_path,
+        active: x.active, sortOrder: x.sort_order, assetPath: x.asset_path, minVip: x.min_vip ?? null,
       })),
     };
   }
@@ -126,6 +126,13 @@ export class CatalogService {
        WHERE id = $1`,
       [id, v.nameAr ?? null, v.nameEn ?? null, v.priceCoins ?? null, v.tier ?? null, v.active ?? null, v.sortOrder ?? null,
         v.iconPath !== undefined, v.iconPath ?? null, v.effectPath !== undefined, v.effectPath ?? null]);
+  }
+
+  /** اشتراط مستوى VIP أدنى لهدية/إطار (null = للجميع). */
+  async setMinVip(table: 'gifts' | 'frames', id: string, v: unknown): Promise<void> {
+    if (v === undefined) return;
+    if (v !== null && (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 12)) throw badRequest('invalid_min_vip');
+    await this.pool.query(`UPDATE ${table} SET min_vip = $2 WHERE id = $1`, [id, v]);
   }
 
   async upsertFrame(id: string, b: Record<string, unknown>): Promise<void> {

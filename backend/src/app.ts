@@ -9,6 +9,7 @@ import { DmService } from './dm/service.js';
 import { GameService } from './games/service.js';
 import { CatTableService } from './games/cat-table.js';
 import { TrackService } from './tracks/service.js';
+import { VipService } from './vip/service.js';
 import { ExtrasService } from './extras/service.js';
 import { PhotoService, type ObjectStore } from './photos/service.js';
 import { RoomService } from './rooms/service.js';
@@ -93,6 +94,10 @@ export function buildApp(deps?: AppDeps) {
     return { ...st, music: { ...pub, url } };
   };
   const photos = new PhotoService(deps.pool, deps.photoStore);
+  const vip = new VipService(deps.pool, economy);
+  rooms.perk = (u, k) => vip.hasPerk(u, k);
+  photos.canGif = (u) => vip.hasPerk(u, 'dynamic_avatar');
+  economy.vipInfo = (u) => vip.info(u);
   const extras = new ExtrasService(deps.pool, economy, photos, (p) => deps.photoStore?.publicUrl(p) ?? null);
   // صور خام (يصغّرها التطبيق قبل الرفع؛ الحد 1.5MB)
   // جسم JSON فارغ مقبول (PUT/DELETE/POST بلا جسم تحمل Content-Type: application/json) بدل رفضه بـ 400
@@ -163,6 +168,7 @@ export function buildApp(deps?: AppDeps) {
       adminOnly(req.uid);
       const body = (req.body ?? {}) as Record<string, unknown>;
       await catalog.upsertGift(req.params.id, body);
+      await catalog.setMinVip('gifts', req.params.id, body.minVip);
       purgeCdn(deps.assetsBaseUrl ?? '', [body.iconPath, body.effectPath]);
       return reply.status(204).send();
     });
@@ -184,6 +190,7 @@ export function buildApp(deps?: AppDeps) {
       adminOnly(req.uid);
       const body = (req.body ?? {}) as Record<string, unknown>;
       await catalog.upsertFrame(req.params.id, body);
+      await catalog.setMinVip('frames', req.params.id, body.minVip);
       purgeCdn(deps.assetsBaseUrl ?? '', [body.assetPath]);
       return reply.status(204).send();
     });
@@ -195,6 +202,35 @@ export function buildApp(deps?: AppDeps) {
         throw badRequest('invalid_request');
       }
       return economy.sendGift(req.uid, uuidParam(req.params.id), b.giftId, uidParam(b.recipientUid), key);
+    });
+
+    api.get('/vip', async (req) => vip.catalog(req.uid));
+    api.get<{ Querystring: { uids?: string } }>('/vip/styles', async (req) => {
+      const uids = (req.query.uids ?? '').split(',').filter(Boolean).slice(0, 60).map(uidParam);
+      return { styles: await vip.styles(uids) };
+    });
+    api.put('/me/vip-style', async (req, reply) => {
+      const c = ((req.body ?? {}) as { nameColor?: unknown }).nameColor;
+      if (c !== null && typeof c !== 'string') throw badRequest('invalid_color');
+      await vip.setNameColor(req.uid, (c as string | null) ?? null);
+      return reply.status(204).send();
+    });
+    api.post<{ Params: { level: string } }>('/vip/:level/buy', async (req) => {
+      const key = req.headers['idempotency-key'];
+      if (typeof key !== 'string') throw badRequest('invalid_key');
+      const b = (req.body ?? {}) as { toUid?: unknown };
+      const to = typeof b.toUid === 'string' && b.toUid ? uidParam(b.toUid) : undefined;
+      return vip.buy(req.uid, Number(req.params.level), key, to);
+    });
+    api.put<{ Params: { level: string } }>('/admin/vip/:level', async (req, reply) => {
+      if (!admins.has(req.uid)) throw new HttpError(403, 'admin_only');
+      await vip.adminSetLevel(Number(req.params.level), (req.body ?? {}) as Record<string, unknown>);
+      return reply.status(204).send();
+    });
+    api.put<{ Params: { level: string } }>('/admin/vip/:level/perks', async (req, reply) => {
+      if (!admins.has(req.uid)) throw new HttpError(403, 'admin_only');
+      await vip.adminSetPerks(Number(req.params.level), ((req.body ?? {}) as { perks?: unknown }).perks);
+      return reply.status(204).send();
     });
 
     api.post('/admin/grants', async (req) => {
@@ -228,7 +264,7 @@ export function buildApp(deps?: AppDeps) {
     // إحصاءات الملف: زوّار، أصدقاء (متابعة متبادلة)، متابَعون، معجبون. زيارة ملف غيرك تُسجَّل مرة لكل زائر.
     api.get<{ Params: { uid: string } }>('/users/:uid/stats', async (req) => {
       const target = uidParam(req.params.uid);
-      if (target !== req.uid) {
+      if (target !== req.uid && !(await vip.hasPerk(req.uid, 'hide_visits'))) {
         await deps.pool.query(
           `INSERT INTO profile_visits(visitor_uid, target_uid) VALUES ($1,$2)
            ON CONFLICT (visitor_uid, target_uid) DO UPDATE SET last_at = now()`, [req.uid, target]);
@@ -258,7 +294,7 @@ export function buildApp(deps?: AppDeps) {
       await economy.equipFrame(req.uid, b.frameId as string | null);
       return reply.status(204).send();
     });
-    api.get('/me', async (req) => ({ uid: req.uid, isAdmin: admins.has(req.uid), frame: await economy.frameOf(req.uid) }));
+    api.get('/me', async (req) => ({ uid: req.uid, isAdmin: admins.has(req.uid), frame: await economy.frameOf(req.uid), vip: (await vip.mine(req.uid))?.level ?? null }));
 
     api.get<{ Querystring: { kind?: string } }>('/leaderboard', async (req) => {
       const kind = req.query.kind === 'wealth' ? 'wealth' : req.query.kind === 'charm' ? 'charm' : null;

@@ -47,11 +47,15 @@ const MAX_BYTES = 1_500_000;
 function sniff(b: Buffer): { ext: string; type: string } | null {
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { ext: 'jpg', type: 'image/jpeg' };
   if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { ext: 'png', type: 'image/png' };
+  if (b.subarray(0, 4).toString('latin1') === 'GIF8') return { ext: 'gif', type: 'image/gif' };
   if (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return { ext: 'webp', type: 'image/webp' };
   return null;
 }
 
 export class PhotoService {
+  /** يُضبط من التطبيق: هل يحق للمستخدم رفع GIF (امتياز الصورة الرمزية الديناميكية)؟ */
+  canGif: (uid: string) => Promise<boolean> = async () => false;
+
   constructor(private readonly pool: pg.Pool, private readonly store?: ObjectStore) {}
 
   async list(uid: string): Promise<Photo[]> {
@@ -71,6 +75,7 @@ export class PhotoService {
     if (!Buffer.isBuffer(bytes) || bytes.length < 1000 || bytes.length > MAX_BYTES) throw badRequest('invalid_image');
     const kind = sniff(bytes);
     if (!kind) throw badRequest('invalid_image');
+    if (kind.ext === 'gif' && !(await this.canGif(uid))) throw new HttpError(403, 'vip_required');
     const path = `${uid}/${slot}-${Date.now().toString(36)}.${kind.ext}`;
     await this.store.put(path, bytes, kind.type);
     const old = await this.pool.query('SELECT path FROM user_photos WHERE uid = $1 AND slot = $2', [uid, slot]);

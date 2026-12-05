@@ -6,6 +6,7 @@ export interface Gift {
   nameAr: string;
   nameEn: string;
   priceCoins: number;
+  minVip?: number | null;
   tier: 'small' | 'medium' | 'large';
 }
 
@@ -35,6 +36,9 @@ const MAX_GRANT = 1_000_000;
  * ولا يُخزَّن في أي عمود قابل للتعديل. كل حركة معاملة متوازنة بمفتاح idempotency.
  */
 export class EconomyService {
+  /** يُضبط من التطبيق: معلومات VIP الفعّال للمستخدم. */
+  vipInfo: (uid: string) => Promise<{ level: number; perks: string[] } | null> = async () => null;
+
   constructor(private readonly pool: pg.Pool) {}
 
   private async tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
@@ -122,10 +126,10 @@ export class EconomyService {
 
   async listGifts(): Promise<Gift[]> {
     const r = await this.pool.query(
-      `SELECT id, name_ar, name_en, price_coins, tier FROM gifts WHERE active ORDER BY sort_order, price_coins`,
+      `SELECT id, name_ar, name_en, price_coins, tier, min_vip FROM gifts WHERE active ORDER BY sort_order, price_coins`,
     );
     return r.rows.map((x) => ({
-      id: x.id, nameAr: x.name_ar, nameEn: x.name_en, priceCoins: x.price_coins, tier: x.tier,
+      id: x.id, nameAr: x.name_ar, nameEn: x.name_en, priceCoins: x.price_coins, tier: x.tier, minVip: x.min_vip ?? null,
     }));
   }
 
@@ -188,8 +192,12 @@ export class EconomyService {
         throw conflict('recipient_not_on_stage');
       }
 
-      const g = await c.query('SELECT id, name_ar, name_en, price_coins FROM gifts WHERE id = $1 AND active', [giftId]);
+      const g = await c.query('SELECT id, name_ar, name_en, price_coins, min_vip FROM gifts WHERE id = $1 AND active', [giftId]);
       if (!g.rows[0]) throw notFound('gift_not_found');
+      if (g.rows[0].min_vip) {
+        const v = await this.vipInfo(uid);
+        if (!v || v.level < Number(g.rows[0].min_vip) || !v.perks.includes('exclusive_gifts')) throw forbidden('vip_required');
+      }
       const price = Number(g.rows[0].price_coins);
 
       const bal = await this.balanceOf(c, wallet);
@@ -247,8 +255,12 @@ export class EconomyService {
       if ((await c.query('SELECT 1 FROM ledger_transactions WHERE idempotency_key = $1', [idem])).rowCount) {
         return { ok: true as const, balance: await this.balanceOf(c, wallet), replayed: true };
       }
-      const f = await c.query('SELECT id, price_coins FROM frames WHERE id = $1 AND active', [frameId]);
+      const f = await c.query('SELECT id, price_coins, min_vip FROM frames WHERE id = $1 AND active', [frameId]);
       if (!f.rows[0]) throw notFound('frame_not_found');
+      if (f.rows[0].min_vip) {
+        const v = await this.vipInfo(uid);
+        if (!v || v.level < Number(f.rows[0].min_vip) || !v.perks.includes('premium_profile')) throw forbidden('vip_required');
+      }
       if ((await c.query('SELECT 1 FROM user_frames WHERE uid = $1 AND frame_id = $2', [uid, frameId])).rowCount) {
         throw conflict('already_owned');
       }
@@ -265,6 +277,31 @@ export class EconomyService {
       await c.query(`INSERT INTO ledger_entries(transaction_id, account_id, direction, amount) VALUES ($1,$2,'credit',$3)`, [txId, sink, price]);
       await c.query('INSERT INTO user_frames(uid, frame_id, ledger_tx_id) VALUES ($1,$2,$3)', [uid, frameId, txId]);
       return { ok: true as const, balance: bal - price, replayed: false };
+    });
+  }
+
+  /** خصم عملات من محفظة المستخدم إلى حساب مبيعات المتجر، ثم تنفيذ `after` داخل نفس المعاملة (ذرّياً). */
+  async spendCoins<T>(
+    uid: string, price: number, idem: string, meta: Record<string, unknown>,
+    after: (c: pg.PoolClient, txId: number) => Promise<T>,
+  ): Promise<{ replayed: boolean; balance: number; result: T | null }> {
+    return this.tx(async (c) => {
+      const wallet = await this.lockWallet(c, uid);
+      if ((await c.query('SELECT 1 FROM ledger_transactions WHERE idempotency_key = $1', [idem])).rowCount) {
+        return { replayed: true, balance: await this.balanceOf(c, wallet), result: null };
+      }
+      const bal = await this.balanceOf(c, wallet);
+      if (bal < price) throw paymentRequired('insufficient_funds');
+      const sink = await this.platformAccount(c, 'platform:store_sales');
+      const t = await c.query(
+        `INSERT INTO ledger_transactions(idempotency_key, type, metadata) VALUES ($1,'wallet_debit',$2) RETURNING id`,
+        [idem, JSON.stringify({ ...meta, uid, price })],
+      );
+      const txId = Number(t.rows[0].id);
+      await c.query(`INSERT INTO ledger_entries(transaction_id, account_id, direction, amount) VALUES ($1,$2,'debit',$3)`, [txId, wallet, price]);
+      await c.query(`INSERT INTO ledger_entries(transaction_id, account_id, direction, amount) VALUES ($1,$2,'credit',$3)`, [txId, sink, price]);
+      const result = await after(c, txId);
+      return { replayed: false, balance: bal - price, result };
     });
   }
 
