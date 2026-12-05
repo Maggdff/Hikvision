@@ -70,19 +70,21 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
+    return Container(
+      decoration: const BoxDecoration(gradient: Y.pageGradient),
+      child: SafeArea(
       bottom: false,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 8), child: Text('الرسائل', style: kufi(22))),
+        Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 8), child: Text('الرسائل', style: kufi(24, color: Y.ink))),
         Expanded(
           child: error != null && threads == null
               ? ErrorBox(message: error!, onRetry: () { setState(() => error = null); _load(); })
               : threads == null
                   ? const Loading()
                   : threads!.isEmpty
-                      ? Center(child: Text('لا توجد محادثات بعد', style: plex(13, color: C.muted)))
+                      ? Center(child: Text('لا توجد محادثات بعد', style: plex(13, color: Y.muted)))
                       : RefreshIndicator(
-                          color: C.amber,
+                          color: Y.mint,
                           onRefresh: _load,
                           child: ListView.builder(
                             padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
@@ -99,24 +101,24 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 10),
                                   child: Row(children: [
-                                    Avatar(name: name, key2: t.peer, size: 48),
+                                    Avatar(name: name, key2: t.peer, size: 54),
                                     const SizedBox(width: 12),
                                     Expanded(
                                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                        Text(name, style: plex(14.5, w: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                        Text(name, style: plex(15, w: FontWeight.w700, color: Y.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
                                         const SizedBox(height: 3),
-                                        Text(t.lastBody, style: plex(12.5, color: C.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                        Text(t.lastBody, style: plex(12.5, color: Y.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
                                       ]),
                                     ),
                                     const SizedBox(width: 8),
                                     Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                                      Text(_time(t.at), style: plex(11, color: C.muted)),
+                                      Text(_time(t.at), style: plex(11, color: Y.muted)),
                                       if (t.unread > 0) ...[
                                         const SizedBox(height: 5),
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-                                          decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(9)),
-                                          child: Text('${t.unread}', style: plex(11, w: FontWeight.w600, color: C.onAmber)),
+                                          decoration: BoxDecoration(color: Y.pink, borderRadius: BorderRadius.circular(9)),
+                                          child: Text('${t.unread}', style: plex(11, w: FontWeight.w600, color: Colors.white)),
                                         ),
                                       ],
                                     ]),
@@ -128,6 +130,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         ),
         ),
       ]),
-    );
+    ));
   }
 }

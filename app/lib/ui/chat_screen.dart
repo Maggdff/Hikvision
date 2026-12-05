@@ -93,8 +93,8 @@ class _ChatScreenState extends State<ChatScreen> {
         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .75),
         margin: const EdgeInsets.symmetric(vertical: 3),
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-        decoration: BoxDecoration(color: mine ? C.amber : C.surface2, borderRadius: BorderRadius.circular(16)),
-        child: Text(m.body, style: plex(14, color: mine ? C.onAmber : C.cream, height: 1.5)),
+        decoration: BoxDecoration(color: mine ? Y.mint : Y.card, borderRadius: BorderRadius.only(topLeft: const Radius.circular(18), topRight: const Radius.circular(18), bottomLeft: Radius.circular(mine ? 4 : 18), bottomRight: Radius.circular(mine ? 18 : 4))),
+        child: Text(m.body, style: plex(14, color: mine ? Colors.white : Y.ink, height: 1.5)),
       ),
     );
   }
@@ -104,12 +104,12 @@ class _ChatScreenState extends State<ChatScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: C.ink,
+        backgroundColor: Y.bg,
         appBar: AppBar(
-          backgroundColor: C.ink,
+          backgroundColor: Y.bgTop,
           elevation: 0,
-          iconTheme: const IconThemeData(color: C.cream),
-          title: Text(widget.peerName.isEmpty ? 'محادثة' : widget.peerName, style: kufi(17)),
+          iconTheme: const IconThemeData(color: Y.ink),
+          title: Text(widget.peerName.isEmpty ? 'محادثة' : widget.peerName, style: kufi(18, color: Y.ink)),
         ),
         body: Column(children: [
           Expanded(
@@ -118,7 +118,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 : error != null
                     ? ErrorBox(message: error!, onRetry: () { setState(() { loading = true; error = null; }); _poll(first: true); })
                     : msgs.isEmpty
-                        ? Center(child: Text('ابدأ المحادثة', style: plex(13, color: C.muted)))
+                        ? Center(child: Text('ابدأ المحادثة', style: plex(13, color: Y.muted)))
                         : ListView.builder(
                             controller: scroll,
                             padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
@@ -128,19 +128,19 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
           Container(
             padding: EdgeInsets.fromLTRB(12, 8, 12, 8 + MediaQuery.of(context).padding.bottom),
-            decoration: const BoxDecoration(color: C.surface, border: Border(top: BorderSide(color: C.line))),
+            decoration: const BoxDecoration(color: Y.card, border: Border(top: BorderSide(color: Y.line))),
             child: Row(children: [
               Expanded(
                 child: Container(
                   height: 44,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(22)),
+                  decoration: BoxDecoration(color: Y.bg, borderRadius: BorderRadius.circular(22)),
                   child: TextField(
                     controller: input,
                     maxLength: 500,
-                    style: plex(14),
+                    style: plex(14, color: Y.ink),
                     onSubmitted: (_) => _send(),
-                    decoration: InputDecoration(border: InputBorder.none, counterText: '', hintText: 'اكتب رسالة', hintStyle: plex(14, color: C.muted)),
+                    decoration: InputDecoration(border: InputBorder.none, counterText: '', hintText: 'اكتب رسالة', hintStyle: plex(14, color: Y.muted)),
                   ),
                 ),
               ),
@@ -151,8 +151,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   height: 44,
                   padding: const EdgeInsets.symmetric(horizontal: 18),
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(22)),
-                  child: Text('إرسال', style: plex(14, w: FontWeight.w600, color: C.onAmber)),
+                  decoration: BoxDecoration(color: Y.mint, borderRadius: BorderRadius.circular(22)),
+                  child: Text('إرسال', style: plex(14, w: FontWeight.w700, color: Colors.white)),
                 ),
               ),
             ]),

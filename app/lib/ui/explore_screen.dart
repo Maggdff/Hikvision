@@ -85,34 +85,36 @@ class _ExploreScreenState extends State<ExploreScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
         margin: const EdgeInsetsDirectional.only(end: 8),
-        decoration: BoxDecoration(color: on ? C.amber : C.surface2, borderRadius: BorderRadius.circular(18)),
-        child: Text(label, style: plex(13, w: FontWeight.w500, color: on ? C.onAmber : C.muted)),
+        decoration: BoxDecoration(color: on ? Y.mint : Y.card, borderRadius: BorderRadius.circular(18)),
+        child: Text(label, style: plex(13, w: FontWeight.w500, color: on ? Colors.white : Y.sub)),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
+    return Container(
+      decoration: const BoxDecoration(gradient: Y.pageGradient),
+      child: SafeArea(
       bottom: false,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 10), child: Text('استكشف', style: kufi(22))),
+        Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 10), child: Text('استكشف', style: kufi(24, color: Y.ink))),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18),
           child: Container(
             height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(22)),
+            decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(22)),
             child: Row(children: [
-              const Icn(Ic.search, size: 18, color: C.muted),
+              const Icn(Ic.search, size: 18, color: Y.muted),
               const SizedBox(width: 8),
               Expanded(
                 child: TextField(
                   controller: search,
-                  style: plex(14),
+                  style: plex(14, color: Y.ink),
                   textInputAction: TextInputAction.search,
                   onSubmitted: (_) => _find(),
-                  decoration: InputDecoration(border: InputBorder.none, hintText: 'ابحث باسم المستخدم', hintStyle: plex(14, color: C.muted)),
+                  decoration: InputDecoration(border: InputBorder.none, hintText: 'ابحث باسم المستخدم', hintStyle: plex(14, color: Y.muted)),
                 ),
               ),
             ]),
@@ -127,18 +129,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(18),
-                gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [C.surface2, C.surface]),
-                border: Border.all(color: C.amber.withValues(alpha: .6)),
+                color: Y.card,
               ),
               child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('الألعاب', style: kufi(16, color: C.amber)),
+                    Text('الألعاب', style: kufi(16, color: Y.mintDark)),
                     const SizedBox(height: 2),
-                    Text('القط الجشع وUNO والشطرنج وعجلة الحظ — للجميع', style: plex(12, color: C.muted)),
+                    Text('القط الجشع وUNO والشطرنج وعجلة الحظ — للجميع', style: plex(12, color: Y.muted)),
                   ]),
                 ),
-                const Icon(Icons.chevron_left_rounded, color: C.amber),
+                const Icon(Icons.chevron_left_rounded, color: Y.mintDark),
               ]),
             ),
           ),
@@ -146,7 +147,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         const SizedBox(height: 16),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18),
-          child: Row(children: [Text('الأوائل', style: kufi(16)), const SizedBox(width: 14), _tab('الجاذبية', 0), _tab('الثروة', 1)]),
+          child: Row(children: [Text('الأوائل', style: kufi(16, color: Y.ink)), const SizedBox(width: 14), _tab('الجاذبية', 0), _tab('الثروة', 1)]),
         ),
         const SizedBox(height: 6),
         Expanded(
@@ -155,9 +156,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
               : entries == null
                   ? const Loading()
                   : entries!.isEmpty
-                      ? Center(child: Text('لا توجد بيانات بعد، تظهر عند إرسال الهدايا', style: plex(13, color: C.muted)))
+                      ? Center(child: Text('لا توجد بيانات بعد، تظهر عند إرسال الهدايا', style: plex(13, color: Y.muted)))
                       : RefreshIndicator(
-                          color: C.amber,
+                          color: Y.mint,
                           onRefresh: _load,
                           child: ListView.builder(
                             padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
@@ -171,14 +172,14 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 8),
                                   child: Row(children: [
-                                    SizedBox(width: 26, child: Text('${i + 1}', style: kufi(16, color: i < 3 ? C.amber : C.muted))),
+                                    SizedBox(width: 26, child: Text('${i + 1}', style: kufi(16, color: i < 3 ? Y.gold : Y.muted))),
                                     Avatar(name: name, key2: e.uid, size: 44),
                                     const SizedBox(width: 12),
-                                    Expanded(child: Text(name, style: plex(14.5, w: FontWeight.w500), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                    Expanded(child: Text(name, style: plex(14.5, w: FontWeight.w600, color: Y.ink), maxLines: 1, overflow: TextOverflow.ellipsis)),
                                     Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                                      Text(groupedNumber(e.points), style: plex(13, w: FontWeight.w600)),
+                                      Text(groupedNumber(e.points), style: plex(13, w: FontWeight.w700, color: Y.ink)),
                                       const SizedBox(height: 2),
-                                      Text('مستوى ${e.level}', style: plex(11, color: C.muted)),
+                                      Text('مستوى ${e.level}', style: plex(11, color: Y.muted)),
                                     ]),
                                   ]),
                                 ),
@@ -188,6 +189,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         ),
         ),
       ]),
-    );
+    ));
   }
 }

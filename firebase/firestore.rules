@@ -22,7 +22,7 @@ service cloud.firestore {
       // تعديل الملف: للمالك فقط وللحقول الأربعة فقط (username وcreatedAt ثابتان).
       // قائمة الدول يجب أن تطابق backend/src/rooms/countries.ts.
       allow update: if isOwner(uid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'bio', 'country', 'photoUrl'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'bio', 'country', 'photoUrl', 'birthDate', 'interests'])
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() >= 1
         && request.resource.data.displayName.size() <= 30
@@ -30,6 +30,8 @@ service cloud.firestore {
         && request.resource.data.bio.size() <= 160
         && (!('country' in request.resource.data)
             || request.resource.data.country in ['AE','BH','DJ','DZ','EG','IQ','JO','KM','KW','LB','LY','MA','MR','OM','PS','QA','SA','SD','SY','SO','TN','YE'])
+        && (!('birthDate' in request.resource.data) || (request.resource.data.birthDate is string && request.resource.data.birthDate.size() <= 10))
+        && (!('interests' in request.resource.data) || (request.resource.data.interests is list && request.resource.data.interests.size() <= 8))
         // الصورة الرمزية: رابط داخل مجلد المستخدم نفسه في Supabase فقط (أو فارغ للحذف)
         && (!('photoUrl' in request.resource.data)
             || request.resource.data.photoUrl == ''

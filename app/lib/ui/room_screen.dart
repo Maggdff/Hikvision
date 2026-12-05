@@ -18,6 +18,7 @@ import '../room/voice.dart';
 import '../core/assets.dart';
 import 'animated_emoji.dart';
 import 'gift_banner.dart';
+import 'messages_screen.dart';
 import 'pk_bar.dart';
 import 'room_info_sheet.dart';
 import 'gift_sheet.dart';
@@ -269,6 +270,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
+  bool pendingSeat = false;
+
   Future<void> _seatTap(int i) async {
     final s = state;
     if (s == null) return;
@@ -293,6 +296,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         if (r['status'] == 'approved') {
           await _refreshState();
         } else if (mounted) {
+          setState(() => pendingSeat = true);
           toast(context, 'أُرسل طلب الصعود، بانتظار موافقة المضيف');
         }
       } on ApiException catch (e) {
@@ -730,6 +734,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                         const Icn(Ic.user, size: 12, color: C.muted),
                         const SizedBox(width: 4),
                         Text('${s.seats.length}', style: plex(10.5, color: C.muted)),
+                        if (s.seatApproval && s.mySeat == null && pendingSeat) ...[
+                          const SizedBox(width: 10),
+                          Text('قيد الانتظار', style: plex(10.5, w: FontWeight.w700, color: C.amber)),
+                        ],
                       ]),
                     ]),
                   ),
@@ -866,11 +874,13 @@ Column(children: [
           width: 56, height: 56,
           child: seat == null
               ? Container(
-                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: C.cream.withValues(alpha: .28), width: 1.5)),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .14)),
                   alignment: Alignment.center,
                   child: locked
-                      ? const Icon(Icons.lock_rounded, size: 21, color: C.muted)
-                      : const Icn(Ic.mic, size: 21.28, color: C.muted, sw: 1.5),
+                      ? const Icon(Icons.lock_rounded, size: 24, color: Colors.white70)
+                      : (s.seatApproval
+                          ? const Icon(Icons.weekend_outlined, size: 26, color: Colors.white)
+                          : const Icn(Ic.mic, size: 21.28, color: Colors.white70, sw: 1.5)),
                 )
               : Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
                   Avatar(name: Profiles.peek(seat.uid)?.name ?? '', key2: seat.uid, size: 56, ring: speaking.contains(seat.uid), frame: seat.frame),
@@ -894,7 +904,7 @@ Column(children: [
           width: 80,
           child: Text(seat == null ? '${i + 1}' : (Profiles.peek(seat.uid)?.name ?? ''),
               textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: plex(11.5, w: FontWeight.w500, color: seat == null ? C.muted : C.cream)),
+              style: seat == null ? plex(15, w: FontWeight.w600, color: Colors.white) : plex(11.5, w: FontWeight.w500, color: C.cream)),
         ),
         if (seat != null) ...[const SizedBox(height: 4), _points(seat.points, 10, 9, 16)],
       ]),
@@ -926,12 +936,10 @@ Column(children: [
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: C.surface,
-          border: Border.all(color: C.line),
-          borderRadius: const BorderRadiusDirectional.only(
-            topStart: Radius.circular(4), topEnd: Radius.circular(14), bottomStart: Radius.circular(14), bottomEnd: Radius.circular(14)),
+          color: Colors.black.withValues(alpha: .38),
+          borderRadius: BorderRadius.circular(16),
         ),
-        child: Text(m.body, style: plex(13)),
+        child: Text(m.body, style: plex(14, color: const Color(0xFFFFE082), height: 1.5)),
       ),
     ]);
   }
@@ -939,7 +947,7 @@ Column(children: [
   Widget _bottomBar(RoomState s) => Container(
         height: 76,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: const BoxDecoration(color: C.surface, border: Border(top: BorderSide(color: C.line))),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: .25)),
         child: Row(children: [
           GestureDetector(
             onTap: _openMenu,
@@ -950,15 +958,15 @@ Column(children: [
               height: 42,
               margin: const EdgeInsets.symmetric(horizontal: 8),
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(21)),
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(21)),
               child: Row(children: [
                 Expanded(child: TextField(
                 controller: input,
                 enabled: !(s.chatLocked && s.myRole == 'member'),
                 onSubmitted: (_) => _sendText(),
                 maxLength: 300,
-                style: plex(13),
-                cursorColor: C.amber,
+                style: plex(13, color: Colors.white),
+                cursorColor: Colors.white,
                 decoration: InputDecoration(border: InputBorder.none, counterText: '', hintText: (s.chatLocked && s.myRole == 'member') ? 'الدردشة مقفلة' : 'اكتب رسالة…', hintStyle: plex(13, color: C.muted)),
               )),
                 GestureDetector(
@@ -985,12 +993,22 @@ Column(children: [
             const SizedBox(width: 8),
           ],
           GestureDetector(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: Scaffold(backgroundColor: Y.bg, appBar: AppBar(backgroundColor: Y.bgTop, elevation: 0, iconTheme: const IconThemeData(color: Y.ink)), body: const MessagesScreen())))),
+            child: Container(
+              width: 44, height: 44,
+              margin: const EdgeInsetsDirectional.only(end: 8),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), shape: BoxShape.circle),
+              child: const Icon(Icons.mail_outline_rounded, size: 22, color: Colors.white),
+            ),
+          ),
+          GestureDetector(
             onTap: _openGifts,
             child: Container(
               width: 48, height: 48,
               alignment: Alignment.center,
-              decoration: const BoxDecoration(color: C.amber, shape: BoxShape.circle),
-              child: const Icn(Ic.gift, size: 24, color: C.onAmber, sw: 1.8),
+              decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFB06CFF), Color(0xFF5B8CFF)])),
+              child: const Icn(Ic.gift, size: 24, color: Colors.white, sw: 1.8),
             ),
           ),
         ]),

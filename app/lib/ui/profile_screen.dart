@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/api.dart';
 import '../core/colors.dart';
@@ -9,6 +10,7 @@ import '../core/models.dart';
 import '../core/profiles.dart';
 import 'admin_catalog_screen.dart';
 import 'edit_profile_screen.dart';
+import 'games_hub_screen.dart';
 import 'store_screen.dart';
 import 'widgets.dart';
 
@@ -101,49 +103,86 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (ok == true) await FirebaseAuth.instance.signOut();
   }
 
-  Color get _ink => C.ink;
+  Color get _ink => Y.ink;
 
   TextStyle _k(double s, {Color? c}) => kufi(s, color: c ?? _ink);
   TextStyle _p(double s, {FontWeight w = FontWeight.w400, Color? c}) => plex(s, w: w, color: c ?? _ink);
 
   Widget _stat(String v, String label) => Expanded(
         child: Column(children: [
-          Text(v, style: _k(20)),
-          const SizedBox(height: 3),
-          Text(label, style: _p(11.5, c: C.paperMuted)),
+          Text(v, style: _k(24, c: Y.ink)),
+          const SizedBox(height: 4),
+          Text(label, style: _p(12.5, c: Y.muted)),
         ]),
       );
 
-  Widget _row(String icon, String label, {Widget? trailing, VoidCallback? onTap}) => GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.paperLine)),
-          child: Row(children: [
+  Widget _walletCard(String value, String label, Widget icon, {VoidCallback? onTap}) => Expanded(
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
+            decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(18)),
+            child: Row(children: [
+              icon,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(value, style: _k(24), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(label, style: _p(12.5, c: Y.muted)),
+                ]),
+              ),
+              const Icon(Icons.chevron_left_rounded, size: 22, color: Y.muted),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _tile(IconData icon, Color bg, Color fg, String label, VoidCallback onTap) => Expanded(
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: Column(children: [
             Container(
-              width: 36, height: 36,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: C.paper, borderRadius: BorderRadius.circular(10)),
-              child: Icn(icon, size: 19, color: _ink),
+              width: 62, height: 62,
+              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(18)),
+              child: Icon(icon, size: 32, color: fg),
             ),
-            const SizedBox(width: 12),
-            Expanded(child: Text(label, style: _p(14.5, w: FontWeight.w500))),
-            if (trailing != null) ...[trailing, const SizedBox(width: 12)],
-            Transform.scale(scaleX: -1, child: const Icn(Ic.chevron, size: 18, color: C.paperChevron)),
+            const SizedBox(height: 8),
+            Text(label, textAlign: TextAlign.center, style: _p(13.5, w: FontWeight.w600)),
           ]),
         ),
       );
 
-  Widget _lvl(int n) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-        decoration: BoxDecoration(color: C.ink, borderRadius: BorderRadius.circular(6)),
-        child: Text('$n', style: plex(11, w: FontWeight.w600, color: C.amber)),
+  Widget _row(IconData icon, Color fg, String label, {Widget? trailing, VoidCallback? onTap}) => GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 15),
+          child: Row(children: [
+            Icon(icon, size: 28, color: fg),
+            const SizedBox(width: 14),
+            Expanded(child: Text(label, style: _p(16, w: FontWeight.w600))),
+            if (trailing != null) ...[trailing, const SizedBox(width: 10)],
+            const Icon(Icons.chevron_left_rounded, size: 24, color: Y.muted),
+          ]),
+        ),
       );
+
+  Widget _lvl(int n, Color bg) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+        child: Text('$n', style: plex(13, w: FontWeight.w800, color: Colors.white)),
+      );
+
+  Future<void> _edit() async {
+    final ok = await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditProfileScreen()));
+    if (ok == true) _load();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: C.paper,
+      decoration: const BoxDecoration(gradient: Y.pageGradient),
       child: SafeArea(
         bottom: false,
         child: loading
@@ -151,80 +190,97 @@ class _ProfileScreenState extends State<ProfileScreen> {
             : error != null
                 ? ErrorBox(message: error!, onRetry: _load)
                 : RefreshIndicator(
-                    color: C.amber,
+                    color: Y.mint,
                     onRefresh: _load,
-                    child: ListView(padding: const EdgeInsets.fromLTRB(18, 14, 18, 24), children: [
-                      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                        GestureDetector(onTap: _signOut, child: Icn(Ic.settings, size: 23, color: _ink)),
-                        const SizedBox(width: 23),
-                      ]),
-                      const SizedBox(height: 28),
+                    child: ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 24), children: [
                       Row(children: [
-                        Padding(padding: const EdgeInsets.all(14), child: Avatar(name: name, key2: uid, size: 84, frame: frame)),
-                        const SizedBox(width: 2),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(name, style: _k(21), maxLines: 1, overflow: TextOverflow.ellipsis),
-                            const SizedBox(height: 4),
-                            Text('@$username', style: _p(12.5, c: C.paperMuted)),
+                        GestureDetector(onTap: _signOut, child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.settings_outlined, size: 28, color: Y.ink))),
+                      ]),
+                      const SizedBox(height: 18),
+                      GestureDetector(
+                        onTap: _edit,
+                        behavior: HitTestBehavior.opaque,
+                        child: Row(children: [
+                          Stack(clipBehavior: Clip.none, children: [
+                            Avatar(name: name, key2: uid, size: 92, frame: frame),
+                            PositionedDirectional(
+                              bottom: -2, start: -2,
+                              child: Container(
+                                width: 34, height: 34,
+                                decoration: BoxDecoration(color: Y.mint, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2.5)),
+                                child: const Icon(Icons.edit_rounded, size: 17, color: Colors.white),
+                              ),
+                            ),
                           ]),
-                        ),
-                      ]),
-                      const SizedBox(height: 28),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(name, style: _k(26), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              const SizedBox(height: 6),
+                              GestureDetector(
+                                onTap: () {
+                                  Clipboard.setData(ClipboardData(text: username));
+                                  toast(context, 'تم نسخ المعرّف');
+                                },
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  const Icon(Icons.copy_rounded, size: 16, color: Y.muted),
+                                  const SizedBox(width: 6),
+                                  Text('ID:$username', style: _p(14, c: Y.muted)),
+                                ]),
+                              ),
+                            ]),
+                          ),
+                          const Icon(Icons.chevron_left_rounded, size: 26, color: Y.muted),
+                        ]),
+                      ),
+                      const SizedBox(height: 22),
                       Row(children: [
-                        _stat('${visitors ?? 0}', 'زوّار'),
-                        _stat('${friends ?? 0}', 'أصدقاء'),
+                        _stat('${visitors ?? 0}', 'الزوار'),
+                        _stat('${friends ?? 0}', 'أصدقاؤك'),
                         _stat('${following ?? 0}', 'تمت المتابعة'),
                         _stat('${followers ?? 0}', 'المعجبون'),
                       ]),
-                      const SizedBox(height: 28),
-                      Row(children: [
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-                            decoration: BoxDecoration(color: C.ink, borderRadius: BorderRadius.circular(18)),
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Row(children: [Text(groupedNumber(balance ?? 0), style: kufi(24)), const SizedBox(width: 8), const CoinIcon(22)]),
-                              const SizedBox(height: 4),
-                              Text('رصيدي', style: plex(12, color: C.muted)),
-                            ]),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.paperLine)),
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Row(children: [Text(groupedNumber(charm?.points ?? 0), style: _k(24)), const SizedBox(width: 8), DiamondIcon(20, color: _ink)]),
-                              const SizedBox(height: 4),
-                              Text('الجاذبية', style: _p(12, c: C.paperMuted)),
-                            ]),
-                          ),
-                        ),
-                      ]),
                       const SizedBox(height: 18),
-                      _row(Ic.star, 'مستوى الثروة', trailing: _lvl(wealth?.level ?? 1)),
-                      const SizedBox(height: 8),
-                      _row(Ic.crown, 'مستوى الجاذبية', trailing: _lvl(charm?.level ?? 1)),
-                      const SizedBox(height: 8),
-                      _row(Ic.user, 'تعديل البيانات', onTap: () async {
-                        final ok = await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditProfileScreen()));
-                        if (ok == true) _load();
-                      }),
-                      const SizedBox(height: 8),
-                      _row(Ic.crown, 'متجر الإطارات', onTap: () async {
-                        await Navigator.push(context, MaterialPageRoute(builder: (_) => const StoreScreen()));
-                        _load();
-                      }),
-                      if (isAdmin) ...[
-                        const SizedBox(height: 8),
-                        _row(Ic.gift, 'عملات تجريبية (50,000)', onTap: _testCoins),
-                        const SizedBox(height: 8),
-                        _row(Ic.settings, 'إدارة المحتوى (هدايا، إطارات، سمات، موسيقى)', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminCatalogScreen()))),
-                      ],
-                      const SizedBox(height: 8),
-                      _row(Ic.power, 'تسجيل الخروج', onTap: _signOut),
+                      Row(children: [
+                        _walletCard(groupedNumber(balance ?? 0), 'العملات', const CoinIcon(40), onTap: () => toast(context, 'الشحن غير متاح بعد')),
+                        const SizedBox(width: 10),
+                        _walletCard(groupedNumber(charm?.points ?? 0), 'الجاذبية', const DiamondIcon(38, color: Color(0xFF29B6F6))),
+                      ]),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(8, 18, 8, 14),
+                        decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(18)),
+                        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          _tile(Icons.storefront_rounded, const Color(0xFFFFE3EF), const Color(0xFFFF4D8D), 'المتجر', () async {
+                            await Navigator.push(context, MaterialPageRoute(builder: (_) => const StoreScreen()));
+                            _load();
+                          }),
+                          _tile(Icons.checkroom_rounded, const Color(0xFFE0F2FF), const Color(0xFF2B8CE6), 'مظهري', () async {
+                            await Navigator.push(context, MaterialPageRoute(builder: (_) => const StoreScreen()));
+                            _load();
+                          }),
+                          _tile(Icons.sports_esports_rounded, const Color(0xFFFFE0F7), const Color(0xFFB04DE0), 'ألعاب', () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: Scaffold(backgroundColor: Y.bg, appBar: AppBar(backgroundColor: Y.bg, elevation: 0, iconTheme: const IconThemeData(color: Y.ink)), body: const GamesHubScreen()))))),
+                          _tile(Icons.edit_note_rounded, const Color(0xFFE3F8EE), Y.mintDark, 'تعديل البيانات', _edit),
+                        ]),
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(18)),
+                        child: Column(children: [
+                          _row(Icons.workspace_premium_outlined, const Color(0xFFFF5C8A), 'مستوى الثروة', trailing: _lvl(wealth?.level ?? 1, Y.mint)),
+                          const Divider(height: 1, color: Y.line),
+                          _row(Icons.favorite_border_rounded, const Color(0xFF8E7CF0), 'مستوى الجاذبية', trailing: _lvl(charm?.level ?? 1, const Color(0xFFFF5C8A))),
+                          const Divider(height: 1, color: Y.line),
+                          _row(Icons.power_settings_new_rounded, Colors.redAccent, 'تسجيل الخروج', onTap: _signOut),
+                          if (isAdmin) ...[
+                            const Divider(height: 1, color: Y.line),
+                            _row(Icons.card_giftcard_rounded, Y.gold, 'عملات تجريبية (50,000)', onTap: _testCoins),
+                            const Divider(height: 1, color: Y.line),
+                            _row(Icons.tune_rounded, Y.sub, 'إدارة المحتوى (هدايا، إطارات، سمات، موسيقى)', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminCatalogScreen()))),
+                          ],
+                        ]),
+                      ),
                     ]),
                   ),
       ),

@@ -90,15 +90,15 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: C.ink,
-        appBar: AppBar(automaticallyImplyLeading: !widget.embedded, backgroundColor: C.ink, elevation: 0, iconTheme: const IconThemeData(color: C.cream), title: Text('الألعاب', style: kufi(18))),
+        backgroundColor: Y.bg,
+        appBar: AppBar(automaticallyImplyLeading: !widget.embedded, backgroundColor: Y.bgTop, elevation: 0, iconTheme: const IconThemeData(color: Y.ink), title: Text('الألعاب', style: kufi(22, color: Y.ink))),
         body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 28), children: [
           _catCard(),
           const SizedBox(height: 12),
           const SizedBox(height: 22),
-          Text('ابدأ طاولة جديدة', style: kufi(15)),
+          Text('ابدأ طاولة جديدة', style: kufi(16, color: Y.ink)),
           const SizedBox(height: 4),
-          Text('يراها ويدخلها أي مستخدم من قائمة الطاولات المفتوحة', style: plex(12, color: C.muted)),
+          Text('يراها ويدخلها أي مستخدم من قائمة الطاولات المفتوحة', style: plex(12, color: Y.muted)),
           const SizedBox(height: 12),
           Row(children: [
             for (final k in _kindNames.entries) ...[
@@ -107,14 +107,14 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
             ],
           ]),
           const SizedBox(height: 24),
-          Text('طاولات مفتوحة', style: kufi(15)),
+          Text('طاولات مفتوحة', style: kufi(16, color: Y.ink)),
           const SizedBox(height: 10),
           if (loading)
-            const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(color: C.amber)))
+            const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(color: Y.mint)))
           else if (error != null)
-            Text(error!, style: plex(13, color: C.muted))
+            Text(error!, style: plex(13, color: Y.muted))
           else if (tables.isEmpty)
-            Padding(padding: const EdgeInsets.symmetric(vertical: 24), child: Center(child: Text('لا توجد طاولات الآن — ابدأ واحدة وادعُ أصدقاءك', style: plex(13, color: C.muted))))
+            Padding(padding: const EdgeInsets.symmetric(vertical: 24), child: Center(child: Text('لا توجد طاولات الآن — ابدأ واحدة وادعُ أصدقاءك', style: plex(13, color: Y.muted))))
           else
             for (final g in tables) _tableRow(g),
         ]),
@@ -156,11 +156,11 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
         child: Container(
           height: 74,
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line)),
+          decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(18)),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(label, style: kufi(14)),
+            Text(label, style: kufi(15, color: Y.ink)),
             const SizedBox(height: 4),
-            Text('طاولة جديدة', style: plex(11, color: C.amber)),
+            Text('طاولة جديدة', style: plex(11, color: Y.mintDark)),
           ]),
         ),
       );
@@ -172,14 +172,14 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line)),
+      decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(18)),
       child: Row(children: [
         Avatar(name: Profiles.peek(host)?.name ?? '', key2: host, size: 38),
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_kindNames[g['kind']] ?? '${g['kind']}', style: plex(14.5, w: FontWeight.w600)),
-            Text('${host == me ? 'أنت' : (Profiles.peek(host)?.name ?? '...')} · ${g['players']}/${g['max']} · ${lobby ? 'بانتظار لاعبين' : 'جارية'}', style: plex(11.5, color: C.muted)),
+            Text(_kindNames[g['kind']] ?? '${g['kind']}', style: plex(14.5, w: FontWeight.w700, color: Y.ink)),
+            Text('${host == me ? 'أنت' : (Profiles.peek(host)?.name ?? '...')} · ${g['players']}/${g['max']} · ${lobby ? 'بانتظار لاعبين' : 'جارية'}', style: plex(11.5, color: Y.muted)),
           ]),
         ),
         GestureDetector(
@@ -188,8 +188,8 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
             opacity: lobby && full && host != me ? .45 : 1,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(color: lobby ? C.amber : C.surface2, borderRadius: BorderRadius.circular(12)),
-              child: Text(host == me ? 'فتح' : (lobby ? 'انضمام' : 'مشاهدة'), style: plex(13, w: FontWeight.w600, color: lobby ? C.onAmber : C.cream)),
+              decoration: BoxDecoration(color: lobby ? Y.mint : Y.bg, borderRadius: BorderRadius.circular(14)),
+              child: Text(host == me ? 'فتح' : (lobby ? 'انضمام' : 'مشاهدة'), style: plex(13, w: FontWeight.w600, color: lobby ? Colors.white : Y.ink)),
             ),
           ),
         ),

@@ -60,7 +60,7 @@ class _StoreScreenState extends State<StoreScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: C.ink,
+      backgroundColor: Y.bg,
       body: SafeArea(
         child: Column(children: [
           Padding(
@@ -71,13 +71,13 @@ class _StoreScreenState extends State<StoreScreen> {
                 child: Container(
                   width: 40, height: 40,
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.line)),
-                  child: Transform.scale(scaleX: -1, child: const Icn(Ic.chevron, size: 19, color: C.cream)),
+                  decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(12)),
+                  child: Transform.scale(scaleX: -1, child: const Icn(Ic.chevron, size: 19, color: Y.ink)),
                 ),
               ),
               const SizedBox(width: 12),
-              Expanded(child: Text('متجر الإطارات', style: kufi(17))),
-              Text(balance == null ? '' : groupedNumber(balance!), style: plex(14, w: FontWeight.w600)),
+              Expanded(child: Text('متجر الإطارات', style: kufi(19, color: Y.ink))),
+              Text(balance == null ? '' : groupedNumber(balance!), style: plex(14, w: FontWeight.w700, color: Y.ink)),
               const SizedBox(width: 6),
               const CoinIcon(18),
             ]),
@@ -102,16 +102,16 @@ class _StoreScreenState extends State<StoreScreen> {
         final label = !f.owned ? 'شراء' : (f.equipped ? 'إزالة' : 'تفعيل');
         return Container(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
+          decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(18)),
           child: Column(children: [
             Expanded(child: asset == null ? const SizedBox() : SvgaView(url: asset)),
             const SizedBox(height: 8),
-            Text(f.nameAr, style: plex(13, w: FontWeight.w500)),
+            Text(f.nameAr, style: plex(13, w: FontWeight.w600, color: Y.ink)),
             const SizedBox(height: 6),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               const CoinIcon(12),
               const SizedBox(width: 4),
-              Text(groupedNumber(f.priceCoins), style: plex(12, w: FontWeight.w500, color: C.amber)),
+              Text(groupedNumber(f.priceCoins), style: plex(12, w: FontWeight.w500, color: Y.mintDark)),
             ]),
             const SizedBox(height: 10),
             GestureDetector(
@@ -119,10 +119,10 @@ class _StoreScreenState extends State<StoreScreen> {
               child: Container(
                 height: 36,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: f.equipped ? C.surface2 : C.amber, borderRadius: BorderRadius.circular(18)),
+                decoration: BoxDecoration(color: f.equipped ? Y.bg : Y.mint, borderRadius: BorderRadius.circular(18)),
                 child: busy
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: C.onAmber))
-                    : Text(label, style: plex(13, w: FontWeight.w600, color: f.equipped ? C.cream : C.onAmber)),
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : Text(label, style: plex(13, w: FontWeight.w600, color: f.equipped ? Y.ink : Colors.white)),
               ),
             ),
           ]),

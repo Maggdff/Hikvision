@@ -20,7 +20,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   final uid = FirebaseAuth.instance.currentUser!.uid;
   final name = TextEditingController();
   final bio = TextEditingController();
-  String? country;
+  String? country, birth;
+  List<String> interests = [];
   bool loading = true, saving = false;
   String? error;
   final picker = ImagePicker();
@@ -89,41 +90,39 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     if (mounted) setState(() => busySlot = null);
   }
 
-  Widget _photoSlot(int slot) {
+  Widget _photoSlot(int slot, {double size = 92}) {
     final url = photos[slot];
     final busy = busySlot == slot;
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: AspectRatio(
-          aspectRatio: 1,
-          child: GestureDetector(
-            onTap: () => _pickPhoto(slot),
-            child: Stack(fit: StackFit.expand, children: [
-              Container(
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: slot == 0 && url != null ? C.amber : C.paperLine, width: slot == 0 && url != null ? 2 : 1)),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(13),
-                  child: url == null
-                      ? Center(child: Text(slot == 0 ? 'الرمزية +' : '+', style: plex(slot == 0 ? 11.5 : 20, color: C.paperMuted)))
-                      : Image.network(url, fit: BoxFit.cover, cacheWidth: 360, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-                ),
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 10),
+      child: SizedBox(
+        width: size, height: size,
+        child: GestureDetector(
+          onTap: () => _pickPhoto(slot),
+          child: Stack(fit: StackFit.expand, children: [
+            Container(
+              decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(14)),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: url == null
+                    ? const Center(child: Icon(Icons.add_rounded, size: 34, color: Y.ink))
+                    : Image.network(url, fit: BoxFit.cover, cacheWidth: 360, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
               ),
-              if (busy) Container(decoration: BoxDecoration(color: Colors.white70, borderRadius: BorderRadius.circular(14)), child: const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: C.ink)))),
-              if (url != null && !busy)
-                Positioned(
-                  top: 4, left: 4,
-                  child: GestureDetector(
-                    onTap: () => _removePhoto(slot),
-                    child: Container(
-                      width: 22, height: 22,
-                      decoration: const BoxDecoration(color: C.ink, shape: BoxShape.circle),
-                      child: const Icon(Icons.close, size: 14, color: C.cream),
-                    ),
+            ),
+            if (busy) Container(decoration: BoxDecoration(color: Colors.white70, borderRadius: BorderRadius.circular(14)), child: const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Y.mint)))),
+            if (url != null && !busy)
+              PositionedDirectional(
+                top: 4, end: 4,
+                child: GestureDetector(
+                  onTap: () => _removePhoto(slot),
+                  child: Container(
+                    width: 22, height: 22,
+                    decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                    child: const Icon(Icons.close, size: 14, color: Colors.white),
                   ),
                 ),
-            ]),
-          ),
+              ),
+          ]),
         ),
       ),
     );
@@ -144,6 +143,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       bio.text = (m?['bio'] ?? '') as String;
       final c = m?['country'];
       country = c is String && kCountries.containsKey(c) ? c : null;
+      birth = m?['birthDate'] as String?;
+      interests = ((m?['interests'] ?? const []) as List).whereType<String>().toList();
     } catch (_) {
       error = 'تعذّر تحميل بياناتك';
     }
@@ -162,6 +163,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         'displayName': n,
         'bio': bio.text.trim(),
         if (country != null) 'country': country,
+        if (birth != null) 'birthDate': birth,
+        'interests': interests,
       });
       Profiles.invalidate(uid);
       if (mounted) Navigator.pop(context, true);
@@ -173,17 +176,56 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
+  Future<void> _pickBirth() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: DateTime.tryParse(birth ?? '') ?? DateTime(now.year - 20, 1, 1),
+      firstDate: DateTime(1940),
+      lastDate: DateTime(now.year - 13, now.month, now.day),
+    );
+    if (d != null) setState(() => birth = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
+  }
+
+  Future<void> _addInterest() async {
+    if (interests.length >= 8) {
+      toast(context, 'الحد الأقصى 8 علامات');
+      return;
+    }
+    final c = TextEditingController();
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: Colors.white,
+          title: Text('علامة اهتمام', style: kufi(16, color: Y.ink)),
+          content: TextField(controller: c, maxLength: 16, autofocus: true, style: plex(14, color: Y.ink)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text('إلغاء', style: plex(14, color: Y.muted))),
+            TextButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text('إضافة', style: plex(14, w: FontWeight.w700, color: Y.mintDark))),
+          ],
+        ),
+      ),
+    );
+    c.dispose();
+    if (v != null && v.isNotEmpty && !interests.contains(v)) setState(() => interests.add(v));
+  }
+
   Widget _box(Widget child, {double? h}) => Container(
         height: h,
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.paperLine)),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        color: Colors.white,
         child: child,
       );
 
-  Widget _label(String t) => Padding(
-        padding: const EdgeInsets.only(bottom: 6, right: 2),
-        child: Text(t, style: plex(12, color: C.paperMuted)),
+  Widget _label(String t, {String? trailing}) => Padding(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
+        child: Row(children: [
+          Expanded(child: Text(t, style: plex(13.5, color: Y.muted))),
+          if (trailing != null) Text(trailing, style: plex(13.5, color: Y.muted)),
+        ]),
       );
 
   @override
@@ -191,66 +233,105 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: C.paper,
+        backgroundColor: Y.bg,
         appBar: AppBar(
-          backgroundColor: C.paper,
+          backgroundColor: Colors.white,
           elevation: 0,
-          iconTheme: const IconThemeData(color: C.ink),
-          title: Text('تعديل البيانات', style: kufi(18, color: C.ink)),
+          centerTitle: true,
+          iconTheme: const IconThemeData(color: Y.ink),
+          title: Text('تعديل البيانات الشخصية', style: kufi(18, color: Y.ink)),
+          actions: [
+            GestureDetector(
+              onTap: saving ? null : _save,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Center(
+                  child: saving
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Y.mint))
+                      : Text('حفظ', style: plex(16, w: FontWeight.w700, color: Y.mintDark)),
+                ),
+              ),
+            ),
+          ],
         ),
         body: loading
             ? const Loading()
             : error != null
                 ? ErrorBox(message: error!, onRetry: () { setState(() { loading = true; error = null; }); _load(); })
-                : ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 24), children: [
-                    _label('الصور (الأولى هي صورتك الرمزية)'),
+                : ListView(padding: const EdgeInsets.only(bottom: 30), children: [
+                    _label('الصورة الرمزية'),
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Row(children: [_photoSlot(0, size: 130)])),
+                    _label('ألبوم'),
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: Row(children: [for (var i = 0; i < 4; i++) _photoSlot(i)]),
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: Row(children: [for (var i = 1; i < 4; i++) _photoSlot(i)]),
                     ),
-                    _label('الاسم'),
+                    _label('الكنية', trailing: '${name.text.length}/30'),
                     _box(TextField(
                       controller: name,
                       maxLength: 30,
-                      style: plex(14, color: C.ink),
+                      onChanged: (_) => setState(() {}),
+                      style: plex(16, w: FontWeight.w600, color: Y.ink),
                       decoration: const InputDecoration(border: InputBorder.none, counterText: ''),
-                    ), h: 46),
-                    _label('النبذة'),
+                    ), h: 58),
+                    _label('تاريخ الميلاد'),
+                    GestureDetector(
+                      onTap: _pickBirth,
+                      child: _box(Row(children: [
+                        Expanded(child: Text(birth ?? 'اختر التاريخ', style: plex(16, w: FontWeight.w600, color: birth == null ? Y.muted : Y.ink))),
+                        const Icon(Icons.chevron_left_rounded, color: Y.ink),
+                      ]), h: 58),
+                    ),
+                    _label('الدولة/المنطقة'),
+                    _box(Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final e in kCountries.entries)
+                          GestureDetector(
+                            onTap: () => setState(() => country = e.key),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: country == e.key ? Y.mint : Y.bg,
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Text(e.value, style: plex(13, w: FontWeight.w600, color: country == e.key ? Colors.white : Y.ink)),
+                            ),
+                          ),
+                      ]),
+                    )),
+                    _label('علامات الاهتمام'),
+                    _box(Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final t in interests)
+                          GestureDetector(
+                            onTap: () => setState(() => interests.remove(t)),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                              decoration: BoxDecoration(color: Y.bg, borderRadius: BorderRadius.circular(16)),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                Text(t, style: plex(13, color: Y.ink)),
+                                const SizedBox(width: 6),
+                                const Icon(Icons.close, size: 14, color: Y.muted),
+                              ]),
+                            ),
+                          ),
+                        GestureDetector(
+                          onTap: _addInterest,
+                          child: Text(interests.isEmpty ? 'انقر لإضافة بطاقة!' : '+ إضافة', style: plex(14, color: Y.muted)),
+                        ),
+                      ]),
+                    )),
+                    _label('توقيع شخصية', trailing: '${bio.text.length}/160'),
                     _box(TextField(
                       controller: bio,
                       maxLength: 160,
                       maxLines: 4,
-                      style: plex(14, color: C.ink),
-                      decoration: const InputDecoration(border: InputBorder.none),
+                      onChanged: (_) => setState(() {}),
+                      style: plex(15, color: Y.ink),
+                      decoration: InputDecoration(border: InputBorder.none, counterText: '', hintText: 'كسلان، لا توقيع الآن', hintStyle: plex(15, color: Y.muted)),
                     )),
-                    _label('الدولة'),
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      for (final e in kCountries.entries)
-                        GestureDetector(
-                          onTap: () => setState(() => country = e.key),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: country == e.key ? C.ink : Colors.white,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: country == e.key ? C.ink : C.paperLine),
-                            ),
-                            child: Text(e.value, style: plex(13, w: FontWeight.w500, color: country == e.key ? C.amber : C.ink)),
-                          ),
-                        ),
-                    ]),
-                    const SizedBox(height: 24),
-                    GestureDetector(
-                      onTap: saving ? null : _save,
-                      child: Container(
-                        height: 48,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(16)),
-                        child: saving
-                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: C.onAmber))
-                            : Text('حفظ', style: plex(15, w: FontWeight.w600, color: C.onAmber)),
-                      ),
-                    ),
                   ]),
       ),
     );

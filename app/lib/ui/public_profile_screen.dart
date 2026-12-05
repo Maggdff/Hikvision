@@ -22,6 +22,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   final me = FirebaseAuth.instance.currentUser!.uid;
   String name = '', username = '', bio = '';
   String? country, frame;
+  List<String> interests = [];
   int followers = 0, following = 0, visitors = 0, friends = 0;
   bool iFollow = false, loading = true, busy = false;
   LevelInfo? wealth, charm;
@@ -44,6 +45,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       username = (m['username'] ?? '') as String;
       bio = (m['bio'] ?? '') as String;
       country = m['country'] as String?;
+      interests = ((m['interests'] ?? const []) as List).whereType<String>().toList();
       final lv = await Api.i.get('/users/${widget.uid}/levels') as Map;
       final so = await Api.i.get('/users/${widget.uid}/social') as Map;
       try {
@@ -104,42 +106,78 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
 
   Widget _stat(String v, String label) => Expanded(
         child: Column(children: [
-          Text(v, style: kufi(20, color: C.ink)),
+          Text(v, style: kufi(22, color: Y.ink)),
           const SizedBox(height: 3),
-          Text(label, style: plex(11.5, color: C.paperMuted)),
+          Text(label, style: plex(12.5, color: Y.muted)),
         ]),
       );
 
-  Widget _lvl(String label, int n) => Expanded(
+  Widget _lvl(String label, int n, Color bg) => Expanded(
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.paperLine)),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(16)),
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Text(label, style: plex(13.5, w: FontWeight.w500, color: C.ink)),
+            Text(label, style: plex(13.5, w: FontWeight.w600, color: Y.ink)),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-              decoration: BoxDecoration(color: C.ink, borderRadius: BorderRadius.circular(6)),
-              child: Text('$n', style: plex(11, w: FontWeight.w600, color: C.amber)),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+              child: Text('$n', style: plex(13, w: FontWeight.w800, color: Colors.white)),
             ),
           ]),
         ),
       );
 
-  Widget _btn(String label, VoidCallback onTap, {bool filled = true}) => Expanded(
+  Widget _btn(String label, IconData icon, VoidCallback onTap, {bool filled = true}) => Expanded(
         child: GestureDetector(
           onTap: onTap,
           child: Container(
-            height: 46,
+            height: 52,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: filled ? C.amber : Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: filled ? null : Border.all(color: C.paperLine),
+              color: filled ? Y.mint : Y.card,
+              borderRadius: BorderRadius.circular(26),
+              border: filled ? null : Border.all(color: Y.line),
             ),
-            child: Text(label, style: plex(14.5, w: FontWeight.w600, color: filled ? C.onAmber : C.ink)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 20, color: filled ? Colors.white : Y.ink),
+              const SizedBox(width: 6),
+              Text(label, style: plex(15, w: FontWeight.w700, color: filled ? Colors.white : Y.ink)),
+            ]),
           ),
         ),
       );
+
+  Widget _cover() {
+    return SizedBox(
+      height: 250,
+      child: Stack(fit: StackFit.expand, children: [
+        if (photos.isNotEmpty)
+          Image.network(photos.first, fit: BoxFit.cover, cacheWidth: 900, errorBuilder: (_, __, ___) => const DecoratedBox(decoration: BoxDecoration(gradient: Y.pageGradient)))
+        else
+          const DecoratedBox(decoration: BoxDecoration(gradient: Y.pageGradient)),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x33000000), Color(0x00000000), Color(0x99000000)]),
+          ),
+        ),
+        PositionedDirectional(
+          start: 18, end: 18, bottom: 16,
+          child: Row(children: [
+            Avatar(name: name, key2: widget.uid, size: 64, frame: frame),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(name, style: kufi(22, color: Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 4),
+                Text('ID:$username${country != null && kCountries[country] != null ? '  ·  ${kCountries[country]}' : ''}',
+                    style: plex(12.5, color: Colors.white70)),
+              ]),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -147,17 +185,18 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: C.paper,
+        backgroundColor: Y.bg,
+        extendBodyBehindAppBar: true,
         appBar: AppBar(
-          backgroundColor: C.paper,
+          backgroundColor: Colors.transparent,
           elevation: 0,
-          iconTheme: const IconThemeData(color: C.ink),
+          iconTheme: const IconThemeData(color: Colors.white),
           actions: [
             if (!self && !loading && error == null)
               PopupMenuButton<String>(
                 color: Colors.white,
                 onSelected: (v) { if (v == 'block') _block(); },
-                itemBuilder: (_) => [PopupMenuItem(value: 'block', child: Text('حظر المراسلة', style: plex(13.5, color: C.ink)))],
+                itemBuilder: (_) => [PopupMenuItem(value: 'block', child: Text('حظر المراسلة', style: plex(13.5, color: Y.ink)))],
               ),
           ],
         ),
@@ -165,54 +204,63 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
             ? const Loading()
             : error != null
                 ? ErrorBox(message: error!, onRetry: _load)
-                : ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 24), children: [
-                    Row(children: [
-                      Padding(padding: const EdgeInsets.all(14), child: Avatar(name: name, key2: widget.uid, size: 84, frame: frame)),
-                      const SizedBox(width: 2),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(name, style: kufi(21, color: C.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          const SizedBox(height: 4),
-                          Text('@$username${country != null && kCountries[country] != null ? '  ·  ${kCountries[country]}' : ''}',
-                              style: plex(12.5, color: C.paperMuted)),
+                : ListView(padding: EdgeInsets.zero, children: [
+                    _cover(),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [_stat('$visitors', 'الزوار'), _stat('$friends', 'أصدقاء'), _stat('$following', 'تمت المتابعة'), _stat('$followers', 'المعجبون')]),
+                        const SizedBox(height: 18),
+                        Row(children: [
+                          _lvl('مستوى الثروة', wealth?.level ?? 1, Y.mint),
+                          const SizedBox(width: 10),
+                          _lvl('مستوى الجاذبية', charm?.level ?? 1, Y.pink),
                         ]),
-                      ),
-                    ]),
-                    if (bio.isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      Text(bio, style: plex(13.5, color: C.ink, height: 1.6)),
-                    ],
-                    if (photos.length > 1) ...[
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        height: 92,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: photos.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 8),
-                          itemBuilder: (_, i) => ClipRRect(
-                            borderRadius: BorderRadius.circular(14),
-                            child: Image.network(photos[i], width: 92, height: 92, fit: BoxFit.cover, cacheWidth: 300, errorBuilder: (_, __, ___) => const SizedBox(width: 92, height: 92)),
+                        if (bio.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(16)),
+                            child: Text(bio, style: plex(14, color: Y.ink, height: 1.6)),
                           ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 24),
-                    Row(children: [_stat('$visitors', 'زوّار'), _stat('$friends', 'أصدقاء'), _stat('$following', 'تمت المتابعة'), _stat('$followers', 'المعجبون')]),
-                    const SizedBox(height: 22),
-                    Row(children: [
-                      _lvl('مستوى الثروة', wealth?.level ?? 1),
-                      const SizedBox(width: 10),
-                      _lvl('مستوى الجاذبية', charm?.level ?? 1),
-                    ]),
-                    if (!self) ...[
-                      const SizedBox(height: 22),
-                      Row(children: [
-                        _btn(iFollow ? 'تمت المتابعة' : 'متابعة', _toggleFollow, filled: !iFollow),
-                        const SizedBox(width: 10),
-                        _btn('مراسلة', () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(peerUid: widget.uid, peerName: name))), filled: iFollow),
+                        ],
+                        if (interests.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          Wrap(spacing: 8, runSpacing: 8, children: [
+                            for (final t in interests)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(16)),
+                                child: Text(t, style: plex(13, color: Y.ink)),
+                              ),
+                          ]),
+                        ],
+                        if (photos.length > 1) ...[
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            height: 92,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: photos.length - 1,
+                              separatorBuilder: (_, __) => const SizedBox(width: 8),
+                              itemBuilder: (_, i) => ClipRRect(
+                                borderRadius: BorderRadius.circular(14),
+                                child: Image.network(photos[i + 1], width: 92, height: 92, fit: BoxFit.cover, cacheWidth: 300, errorBuilder: (_, __, ___) => const SizedBox(width: 92, height: 92)),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (!self) ...[
+                          const SizedBox(height: 22),
+                          Row(children: [
+                            _btn(iFollow ? 'تمت المتابعة' : 'متابعة', iFollow ? Icons.check_rounded : Icons.add_rounded, _toggleFollow, filled: !iFollow),
+                            const SizedBox(width: 10),
+                            _btn('مراسلة', Icons.chat_bubble_outline_rounded, () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(peerUid: widget.uid, peerName: name))), filled: iFollow),
+                          ]),
+                        ],
                       ]),
-                    ],
+                    ),
                   ]),
       ),
     );

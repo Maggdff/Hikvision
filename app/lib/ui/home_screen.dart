@@ -153,6 +153,25 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) toast(context, e.message);
       return;
     }
+    // لا غرفة مفتوحة: إن كانت لك إعدادات محفوظة تُفتح غرفتك بها مباشرة دون نافذة إنشاء
+    try {
+      final r = await Api.i.get('/me/room-profile') as Map;
+      final pf = r['profile'] as Map?;
+      if (pf != null) {
+        final t = pf['topic'] as String?;
+        final made = await Api.i.post('/rooms', body: {
+          'title': pf['title'],
+          if (t != null) 'topic': t,
+        }) as Map;
+        if (!mounted) return;
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => RoomScreen(roomId: made['id'] as String, title: pf['title'] as String)));
+        _load();
+        return;
+      }
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+      return;
+    }
     await _create();
   }
 
