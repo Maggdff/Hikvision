@@ -8,6 +8,7 @@ import '../core/countries.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
 import 'chat_screen.dart';
+import 'moments_screen.dart';
 import 'widgets.dart';
 
 /// ملف مستخدم آخر: بيانات حقيقية فقط (Firestore للاسم والنبذة والدولة، والخادم للمستويات والمتابعة).
@@ -23,6 +24,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   String name = '', username = '', bio = '';
   String? country, frame;
   List<String> interests = [];
+  int tab = 0;
   int followers = 0, following = 0, visitors = 0, friends = 0;
   bool iFollow = false, loading = true, busy = false;
   LevelInfo? wealth, charm;
@@ -210,12 +212,30 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                       padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Row(children: [_stat('$visitors', 'الزوار'), _stat('$friends', 'أصدقاء'), _stat('$following', 'تمت المتابعة'), _stat('$followers', 'المعجبون')]),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 16),
                         Row(children: [
-                          _lvl('مستوى الثروة', wealth?.level ?? 1, Y.mint),
-                          const SizedBox(width: 10),
-                          _lvl('مستوى الجاذبية', charm?.level ?? 1, Y.pink),
+                          for (final e in const ['ملف التعريف', 'تألق', 'لحظات'].asMap().entries)
+                            Expanded(
+                              child: GestureDetector(
+                                onTap: () => setState(() => tab = e.key),
+                                behavior: HitTestBehavior.opaque,
+                                child: Column(children: [
+                                  Text(e.value, style: plex(15, w: tab == e.key ? FontWeight.w800 : FontWeight.w500, color: tab == e.key ? Y.ink : Y.muted)),
+                                  const SizedBox(height: 6),
+                                  Container(width: 26, height: 3, decoration: BoxDecoration(color: tab == e.key ? Y.mint : Colors.transparent, borderRadius: BorderRadius.circular(2))),
+                                ]),
+                              ),
+                            ),
                         ]),
+                        const SizedBox(height: 14),
+                        if (tab == 1)
+                          Row(children: [
+                            _lvl('مستوى الثروة', wealth?.level ?? 1, Y.mint),
+                            const SizedBox(width: 10),
+                            _lvl('مستوى الجاذبية', charm?.level ?? 1, Y.pink),
+                          ]),
+                        if (tab == 2) MomentsList(uid: widget.uid),
+                        if (tab == 0) ...[
                         if (bio.isNotEmpty) ...[
                           const SizedBox(height: 14),
                           Container(
@@ -250,6 +270,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                               ),
                             ),
                           ),
+                        ],
                         ],
                         if (!self) ...[
                           const SizedBox(height: 22),

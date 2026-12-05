@@ -9,6 +9,7 @@ import { DmService } from './dm/service.js';
 import { GameService } from './games/service.js';
 import { CatTableService } from './games/cat-table.js';
 import { TrackService } from './tracks/service.js';
+import { ExtrasService } from './extras/service.js';
 import { PhotoService, type ObjectStore } from './photos/service.js';
 import { RoomService } from './rooms/service.js';
 import { PkService } from './rooms/pk.js';
@@ -76,7 +77,7 @@ export function buildApp(deps?: AppDeps) {
 
   const economy = new EconomyService(deps.pool);
   const social = new SocialService(deps.pool);
-  const dm = new DmService(deps.pool);
+  const dm = new DmService(deps.pool, (p) => deps.photoStore?.publicUrl(p) ?? null);
   const games = new GameService(deps.pool, rooms);
   const catTable = new CatTableService(deps.pool);
   const tracks = new TrackService(deps.pool, rooms, deps.photoStore);
@@ -92,6 +93,7 @@ export function buildApp(deps?: AppDeps) {
     return { ...st, music: { ...pub, url } };
   };
   const photos = new PhotoService(deps.pool, deps.photoStore);
+  const extras = new ExtrasService(deps.pool, economy, photos, (p) => deps.photoStore?.publicUrl(p) ?? null);
   // صور خام (يصغّرها التطبيق قبل الرفع؛ الحد 1.5MB)
   // جسم JSON فارغ مقبول (PUT/DELETE/POST بلا جسم تحمل Content-Type: application/json) بدل رفضه بـ 400
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
@@ -329,6 +331,26 @@ export function buildApp(deps?: AppDeps) {
       if (typeof b.body !== 'string') throw badRequest('invalid_body');
       return reply.status(201).send(await dm.send(req.uid, uidParam(req.params.uid), b.body));
     });
+    api.post<{ Params: { uid: string } }>('/dm/:uid/image', async (req, reply) => {
+      const up = await photos.putObject(`dm/${req.uid}`, req.body);
+      return reply.status(201).send(await dm.sendImage(req.uid, uidParam(req.params.uid), up.path));
+    });
+    api.get<{ Params: { id: string } }>('/rooms/:id/gift-log', async (req) => ({ gifts: await extras.giftLog(uuidParam(req.params.id)) }));
+    api.get<{ Params: { uid: string } }>('/users/:uid/moments', async (req) => ({ moments: await extras.moments(uidParam(req.params.uid)) }));
+    api.post('/me/moments', async (req, reply) => {
+      const b = (req.body ?? {}) as { body?: unknown };
+      return reply.status(201).send(await extras.addMoment(req.uid, b.body, undefined));
+    });
+    api.post('/me/moments/image', async (req, reply) => reply.status(201).send(await extras.addMoment(req.uid, '', req.body)));
+    api.delete<{ Params: { id: string } }>('/me/moments/:id', async (req, reply) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id < 1) throw badRequest('invalid_id');
+      await extras.removeMoment(req.uid, id);
+      return reply.status(204).send();
+    });
+    api.get('/me/tasks', async (req) => ({ tasks: await extras.tasks(req.uid) }));
+    api.post<{ Params: { id: string } }>('/me/tasks/:id/claim', async (req) => extras.claim(req.uid, req.params.id));
+
     api.put<{ Params: { uid: string } }>('/dm-blocks/:uid', async (req, reply) => {
       await dm.block(req.uid, uidParam(req.params.uid));
       return reply.status(204).send();

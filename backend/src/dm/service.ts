@@ -1,14 +1,14 @@
 import type pg from 'pg';
 import { badRequest, forbidden, tooManyRequests } from '../errors.js';
 
-export interface DmMessage { id: number; senderUid: string; body: string; createdAt: string }
+export interface DmMessage { id: number; senderUid: string; body: string; createdAt: string; kind: 'text' | 'image'; mediaUrl: string | null }
 export interface DmThread { peerUid: string; lastBody: string; lastSenderUid: string; lastAt: string; unread: number }
 
 const pair = (a: string, b: string): [string, string] => (a < b ? [a, b] : [b, a]);
 
 /** رسائل خاصة نصية: حد 500 حرف، 8 رسائل/10 ثوانٍ لكل مرسل، وحظر من الطرف الآخر. */
 export class DmService {
-  constructor(private readonly pool: pg.Pool) {}
+  constructor(private readonly pool: pg.Pool, private readonly urlOf: (path: string) => string | null = () => null) {}
 
   async send(me: string, peer: string, body: string): Promise<DmMessage> {
     if (me === peer) throw badRequest('cannot_message_self');
@@ -29,7 +29,23 @@ export class DmService {
       `INSERT INTO dm_messages(user_a, user_b, sender_uid, body) VALUES ($1,$2,$3,$4) RETURNING id, created_at`,
       [a, b, me, text],
     );
-    return { id: Number(r.rows[0].id), senderUid: me, body: text, createdAt: r.rows[0].created_at.toISOString() };
+    return { id: Number(r.rows[0].id), senderUid: me, body: text, createdAt: r.rows[0].created_at.toISOString(), kind: 'text', mediaUrl: null };
+  }
+
+  /** رسالة صورة: المسار مخزّن من الخدمة بعد التحقق من الصورة. */
+  async sendImage(me: string, peer: string, path: string): Promise<DmMessage> {
+    if (me === peer) throw badRequest('cannot_message_self');
+    const blocked = await this.pool.query(
+      `SELECT 1 FROM dm_blocks WHERE (blocker_uid = $1 AND blocked_uid = $2) OR (blocker_uid = $2 AND blocked_uid = $1)`,
+      [peer, me],
+    );
+    if (blocked.rowCount) throw forbidden('dm_blocked');
+    const [a, b] = pair(me, peer);
+    const r = await this.pool.query(
+      `INSERT INTO dm_messages(user_a, user_b, sender_uid, body, kind, media_path) VALUES ($1,$2,$3,'📷 صورة','image',$4) RETURNING id, created_at`,
+      [a, b, me, path],
+    );
+    return { id: Number(r.rows[0].id), senderUid: me, body: '📷 صورة', createdAt: r.rows[0].created_at.toISOString(), kind: 'image', mediaUrl: this.urlOf(path) };
   }
 
   /** رسائل المحادثة (الأحدث 50 أو ما بعد after). القراءة تعلّم المحادثة مقروءة. */
@@ -37,15 +53,16 @@ export class DmService {
     const [a, b] = pair(me, peer);
     const r = after === null
       ? await this.pool.query(
-          `SELECT * FROM (SELECT id, sender_uid, body, created_at FROM dm_messages WHERE user_a=$1 AND user_b=$2 ORDER BY id DESC LIMIT 50) t ORDER BY id`,
+          `SELECT * FROM (SELECT id, sender_uid, body, created_at, kind, media_path FROM dm_messages WHERE user_a=$1 AND user_b=$2 ORDER BY id DESC LIMIT 50) t ORDER BY id`,
           [a, b],
         )
       : await this.pool.query(
-          `SELECT id, sender_uid, body, created_at FROM dm_messages WHERE user_a=$1 AND user_b=$2 AND id > $3 ORDER BY id LIMIT 100`,
+          `SELECT id, sender_uid, body, created_at, kind, media_path FROM dm_messages WHERE user_a=$1 AND user_b=$2 AND id > $3 ORDER BY id LIMIT 100`,
           [a, b, after],
         );
     const msgs = r.rows.map((x) => ({
       id: Number(x.id), senderUid: x.sender_uid as string, body: x.body as string, createdAt: (x.created_at as Date).toISOString(),
+      kind: (x.kind as 'text' | 'image'), mediaUrl: x.media_path ? this.urlOf(x.media_path as string) : null,
     }));
     if (msgs.length) {
       await this.pool.query(

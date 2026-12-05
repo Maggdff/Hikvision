@@ -11,7 +11,9 @@ import '../core/profiles.dart';
 import 'admin_catalog_screen.dart';
 import 'edit_profile_screen.dart';
 import 'games_hub_screen.dart';
+import 'moments_screen.dart';
 import 'store_screen.dart';
+import 'tasks_screen.dart';
 import 'widgets.dart';
 
 /// شاشة "أنا" بتصميم Majlis الفاتح. تعرض بيانات حقيقية فقط.
@@ -261,6 +263,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           }),
                           _tile(Icons.sports_esports_rounded, const Color(0xFFFFE0F7), const Color(0xFFB04DE0), 'ألعاب', () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: Scaffold(backgroundColor: Y.bg, appBar: AppBar(backgroundColor: Y.bg, elevation: 0, iconTheme: const IconThemeData(color: Y.ink)), body: const GamesHubScreen()))))),
                           _tile(Icons.edit_note_rounded, const Color(0xFFE3F8EE), Y.mintDark, 'تعديل البيانات', _edit),
+                        ]),
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(8, 18, 8, 14),
+                        decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(18)),
+                        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          _tile(Icons.task_alt_rounded, const Color(0xFFFFF0D6), const Color(0xFFF59E0B), 'المهام اليومية', () async {
+                            await Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()));
+                            _load();
+                          }),
+                          _tile(Icons.photo_library_outlined, const Color(0xFFE6E9FF), const Color(0xFF5B6CFF), 'لحظاتي', () => Navigator.push(context, MaterialPageRoute(builder: (_) => MomentsScreen(uid: uid)))),
+                          const Expanded(child: SizedBox()),
+                          const Expanded(child: SizedBox()),
                         ]),
                       ),
                       const SizedBox(height: 14),

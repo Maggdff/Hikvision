@@ -18,6 +18,7 @@ import '../room/voice.dart';
 import '../core/assets.dart';
 import 'animated_emoji.dart';
 import 'gift_banner.dart';
+import 'games_hub_screen.dart';
 import 'messages_screen.dart';
 import 'pk_bar.dart';
 import 'room_info_sheet.dart';
@@ -58,6 +59,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _loadMyLevel();
     final held = ActiveRoom.i.take(widget.roomId);
     if (held != null) {
       voice = held.voice;
@@ -455,6 +457,70 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _openGiftLog() async {
+    List<Map> rows = [];
+    try {
+      final r = await Api.i.get('/rooms/${widget.roomId}/gift-log') as Map;
+      rows = (r['gifts'] as List).cast<Map>();
+      for (final g in rows) {
+        Profiles.get(g['senderUid'] as String);
+        Profiles.get(g['recipientUid'] as String);
+      }
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+      return;
+    }
+    if (!mounted) return;
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: C.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * .6,
+          child: Column(children: [
+            const SizedBox(height: 14),
+            Text('سجل الهدايا', style: kufi(17)),
+            const SizedBox(height: 8),
+            Expanded(
+              child: rows.isEmpty
+                  ? Center(child: Text('لا توجد هدايا بعد', style: plex(13, color: C.muted)))
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                      itemCount: rows.length,
+                      itemBuilder: (_, i) {
+                        final g = rows[i];
+                        final from = Profiles.peek(g['senderUid'] as String)?.name ?? '...';
+                        final to = Profiles.peek(g['recipientUid'] as String)?.name ?? '...';
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: Row(children: [
+                            const Icn(Ic.gift, size: 16, color: C.amber),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text('$from ← $to · ${g['nameAr']}', style: plex(13), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                            Text(groupedNumber((g['priceCoins'] as num).toInt()), style: plex(12.5, w: FontWeight.w600, color: C.amber)),
+                          ]),
+                        );
+                      },
+                    ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  int myWealthLevel = 1;
+
+  Future<void> _loadMyLevel() async {
+    try {
+      final lv = await Api.i.get('/levels') as Map;
+      if (mounted) setState(() => myWealthLevel = LevelInfo.fromJson(lv['wealth'] as Map).level);
+    } catch (_) {}
+  }
+
   void _openScoreboard() {
     final s = state;
     if (s == null) return;
@@ -767,6 +833,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           _chipBox(Row(children: [const Icn(Ic.clock, size: 13, color: C.muted), const SizedBox(width: 5), Text(_elapsed(), style: plex(11.5, color: C.muted))])),
           const SizedBox(width: 8),
           _chipBox(Row(children: [Text(compactNumber(s.giftTotal), style: plex(11.5, color: C.muted)), const SizedBox(width: 5), const DiamondIcon(12, color: C.cream, opacity: .9)])),
+          const SizedBox(width: 8),
+          GestureDetector(onTap: _openGiftLog, child: _chipBox(Row(children: [const Icn(Ic.gift, size: 13, color: C.muted), const SizedBox(width: 5), Text('سجل', style: plex(11.5, color: C.muted))]))),
         ]),
       ),
       if (s.pk != null) PkBar(roomId: widget.roomId, pk: s.pk!, isOwner: s.ownerUid == me, onChanged: _refreshState),
@@ -777,13 +845,34 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       if (s.myRole == 'owner' || s.myRole == 'moderator') _hostTools(s),
       Expanded(
         flex: s.maxSeats > 9 ? 2 : 1,
-        child: ListView.separated(
+        child: Stack(children: [
+        ListView.separated(
           controller: scroll,
           padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
           itemCount: messages.length,
           separatorBuilder: (_, __) => const SizedBox(height: 10),
           itemBuilder: (_, i) => _msg(messages[i]),
         ),
+        PositionedDirectional(
+          start: 8, bottom: 8,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(color: const Color(0xFF2E9E6B), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white54)),
+              child: Text('LV$myWealthLevel', style: plex(12, w: FontWeight.w800, color: Colors.white)),
+            ),
+            const SizedBox(height: 10),
+            GestureDetector(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GamesHubScreen())),
+              child: Container(
+                width: 46, height: 46,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .16)),
+                child: const Icon(Icons.sports_esports_rounded, color: Colors.white, size: 26),
+              ),
+            ),
+          ]),
+        ),
+        ]),
       ),
       _bottomBar(s),
     ]);
