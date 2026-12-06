@@ -129,7 +129,7 @@ class EntryBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gold = const Color(0xFFF6DD9C);
+    const gold = Color(0xFFF6DD9C);
     return Center(
       child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
         Container(

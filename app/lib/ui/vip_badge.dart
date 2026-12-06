@@ -120,5 +120,5 @@ class VipBadgePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(VipBadgePainter old) => old.level != level || old.shimmer != shimmer;
+  bool shouldRepaint(VipBadgePainter oldDelegate) => oldDelegate.level != level || oldDelegate.shimmer != shimmer;
 }

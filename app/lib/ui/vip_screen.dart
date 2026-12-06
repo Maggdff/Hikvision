@@ -368,7 +368,7 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             if (available)
               Text.rich(TextSpan(children: [
-                TextSpan(text: groupedNumber(price!), style: kufi(22, color: Colors.white)),
+                TextSpan(text: groupedNumber(price), style: kufi(22, color: Colors.white)),
                 TextSpan(text: ' عملة/ $days يوم', style: plex(13.5, color: Colors.white70)),
               ]))
             else
