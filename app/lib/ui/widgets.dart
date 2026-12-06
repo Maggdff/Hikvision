@@ -20,14 +20,16 @@ class Avatar extends StatelessWidget {
   final bool ring;
   /// معرّف الإطار المتحرك (SVGA) إن وُجد، مثل 'vip6'.
   final String? frame;
-  const Avatar({super.key, required this.name, required this.key2, required this.size, this.ring = false, this.frame});
+  /// رابط SVGA مباشر (إطار VIP التلقائي) يُستخدم إن لم يوجد `frame`.
+  final String? frameUrl;
+  const Avatar({super.key, required this.name, required this.key2, required this.size, this.ring = false, this.frame, this.frameUrl});
 
   @override
   Widget build(BuildContext context) {
-    if (frame == null) return _build(null);
+    if (frame == null) return _build(frameUrl);
     return ValueListenableBuilder<int>(
       valueListenable: Catalog.rev,
-      builder: (_, __, ___) => _build(Catalog.frameUrl(frame!)),
+      builder: (_, __, ___) => _build(Catalog.frameUrl(frame!) ?? frameUrl),
     );
   }
 

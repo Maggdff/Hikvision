@@ -18,6 +18,8 @@ import '../room/voice.dart';
 import '../core/assets.dart';
 import '../core/vip_styles.dart';
 import 'animated_emoji.dart';
+import 'vip_badge.dart';
+import 'vip_effects.dart';
 import 'gift_banner.dart';
 import 'games_hub_screen.dart';
 import 'messages_screen.dart';
@@ -841,6 +843,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           const SizedBox(width: 8),
           _chipBox(Row(children: [Text(compactNumber(s.giftTotal), style: plex(11.5, color: C.muted)), const SizedBox(width: 5), const DiamondIcon(12, color: C.cream, opacity: .9)])),
           const SizedBox(width: 8),
+          GestureDetector(
+            onTap: () => setState(() => VipPrefs.hideEntries.value = !VipPrefs.hideEntries.value),
+            child: _chipBox(Icon(VipPrefs.hideEntries.value ? Icons.visibility_off_outlined : Icons.auto_awesome, size: 14, color: C.muted)),
+          ),
+          const SizedBox(width: 8),
           GestureDetector(onTap: _openGiftLog, child: _chipBox(Row(children: [const Icn(Ic.gift, size: 13, color: C.muted), const SizedBox(width: 5), Text('سجل', style: plex(11.5, color: C.muted))]))),
         ]),
       ),
@@ -914,7 +921,7 @@ Column(children: [
         GestureDetector(
           onTap: s.ownerUid == me ? _toggleMic : null,
           child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
-            Avatar(name: hostName, key2: s.ownerUid, size: 80, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame),
+            _wave(s.ownerUid, speaking.contains(s.ownerUid), 80, Avatar(name: hostName, key2: s.ownerUid, size: 80, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame, frameUrl: VipStyles.peek(s.ownerUid)?.frameUrl)),
             const Positioned(top: -10, child: Icn(Ic.crown, size: 18, color: C.amber, sw: 1.8)),
             if (emojiBy[s.ownerUid] != null)
               Positioned(top: 8, child: IgnorePointer(child: AnimatedEmoji(key: ValueKey('h${emojiBy[s.ownerUid]}'), emoji: emojiBy[s.ownerUid]!, size: 40, burst: true))),
@@ -979,7 +986,7 @@ Column(children: [
                           : const Icn(Ic.mic, size: 21.28, color: Colors.white70, sw: 1.5)),
                 )
               : Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
-                  Avatar(name: Profiles.peek(seat.uid)?.name ?? '', key2: seat.uid, size: 56, ring: speaking.contains(seat.uid), frame: seat.frame),
+                  _wave(seat.uid, speaking.contains(seat.uid), 56, Avatar(name: Profiles.peek(seat.uid)?.name ?? '', key2: seat.uid, size: 56, ring: speaking.contains(seat.uid), frame: seat.frame, frameUrl: VipStyles.peek(seat.uid)?.frameUrl)),
                   if (seat.uid == s.ownerUid) const Positioned(top: -12, child: Icn(Ic.crown, size: 16, color: C.amber, sw: 1.8)),
                   if (emojiBy[seat.uid] != null)
                     Positioned(top: -6, child: IgnorePointer(child: AnimatedEmoji(key: ValueKey('${seat.uid}${emojiBy[seat.uid]}'), emoji: emojiBy[seat.uid]!, size: 34, burst: true))),
@@ -1007,6 +1014,12 @@ Column(children: [
     );
   }
 
+  Widget _wave(String uid, bool on, double size, Widget child) {
+    final st = VipStyles.peek(uid);
+    if (st == null || !st.has('mic_wave')) return child;
+    return MicWave(active: on, color: kVipPalettes[(st.level - 1).clamp(0, 11)].glow, size: size, child: child);
+  }
+
   Widget _nameLine(String uid, String name) {
     final st = VipStyles.peek(uid);
     return Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1030,18 +1043,8 @@ Column(children: [
     if (m.kind == 'entry') {
       final mystery = m.meta?['mystery'] == true;
       final st = VipStyles.peek(m.uid);
-      return Center(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [Color(0x66C79A3E), Color(0x33F6DD9C)])),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(mystery ? Icons.masks : Icons.workspace_premium_rounded, size: 16, color: const Color(0xFFF6DD9C)),
-            const SizedBox(width: 6),
-            if (!mystery && st != null) ...[VipTag(st.level), const SizedBox(width: 6)],
-            Flexible(child: Text(mystery ? 'دخل رجل غامض الغرفة للتو' : '$name دخل الغرفة', style: plex(12.5, w: FontWeight.w600, color: const Color(0xFFF6DD9C)))),
-          ]),
-        ),
-      );
+      if (VipPrefs.hideEntries.value && m.meta?['noHide'] != true) return const SizedBox.shrink();
+      return EntryBanner(mystery: mystery, name: name, style: st, carUrl: mystery ? null : m.meta?['carUrl'] as String?);
     }
     if (kRoomEmojis.contains(m.body.trim()) || kVipEmojis.contains(m.body.trim())) {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1061,7 +1064,9 @@ Column(children: [
           border: (VipStyles.peek(m.uid)?.has('exclusive_bubble') ?? false) ? Border.all(color: const Color(0x88F6DD9C)) : null,
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Text(m.body, style: plex(14, color: const Color(0xFFFFE082), height: 1.5)),
+        child: (VipStyles.peek(m.uid)?.has('typing_effect') ?? false)
+            ? ColorTypingText(m.body, level: VipStyles.peek(m.uid)!.level, style: plex(14, w: FontWeight.w700, height: 1.5))
+            : Text(m.body, style: plex(14, color: const Color(0xFFFFE082), height: 1.5)),
       ),
     ]);
   }

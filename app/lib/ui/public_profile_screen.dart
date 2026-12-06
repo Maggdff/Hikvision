@@ -174,7 +174,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
             Container(
               padding: decor ? const EdgeInsets.all(3) : EdgeInsets.zero,
               decoration: decor ? const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFFF6E3B4), Color(0xFFC79A3E), Color(0xFFF6E3B4)])) : null,
-              child: Avatar(name: name, key2: widget.uid, size: 64, frame: frame),
+              child: Avatar(name: name, key2: widget.uid, size: 64, frame: frame, frameUrl: vs?.frameUrl),
             ),
             const SizedBox(width: 12),
             Expanded(

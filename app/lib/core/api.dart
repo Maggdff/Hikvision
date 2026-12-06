@@ -31,6 +31,9 @@ class ApiException implements Exception {
       case 'invalid_target': return 'غرفة غير صالحة للتحدي';
       case 'vip_protected': return 'هذا العضو محمي بامتياز VIP';
       case 'vip_required': return 'يتطلب عضوية VIP';
+      case 'follow_limit_reached': return 'وصلت للحد الأقصى من المتابعة (يرتفع بعضوية VIP)';
+      case 'friend_limit_reached': return 'وصلت للحد الأقصى من الأصدقاء (يرتفع بعضوية VIP)';
+      case 'target_friend_limit_reached': return 'وصل هذا المستخدم للحد الأقصى من الأصدقاء';
       case 'staff_only': return 'هذا الإجراء للمضيف والمشرفين فقط';
       case 'owner_only': return 'هذا الإجراء للمضيف فقط';
       case 'insufficient_role': return 'لا تملك صلاحية على هذا المستخدم';

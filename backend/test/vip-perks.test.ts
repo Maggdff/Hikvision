@@ -61,11 +61,18 @@ d('VIP perks take effect (Postgres)', () => {
     await makeVip('elite');
     await call('elite', 'POST', `/rooms/${room}/join`);
     await call('plain2', 'POST', `/rooms/${room}/join`);
-    const msgs = (await call('own3', 'GET', `/rooms/${room}/messages`)).json().messages as { kind: string; uid: string; meta: { mystery?: boolean } }[];
-    const entries = msgs.filter((m) => m.kind === 'entry');
-    expect(entries).toHaveLength(1);
-    expect(entries[0]!.meta.mystery).toBe(true);
-    expect(entries[0]!.uid).toBe('mystery');
+    let msgs = (await call('own3', 'GET', `/rooms/${room}/messages`)).json().messages as { kind: string; uid: string; meta: { mystery?: boolean } }[];
+    let entries = msgs.filter((m) => m.kind === 'entry');
+    expect(entries).toHaveLength(1); // الافتراضي: إعلان باسمه (مؤثرات الدخول)
+    expect(entries[0]!.uid).toBe('elite');
+    expect((await call('plain2', 'PUT', '/me/vip-style', { entryMode: 'mystery' })).statusCode).toBe(403);
+    expect((await call('elite', 'PUT', '/me/vip-style', { entryMode: 'mystery' })).statusCode).toBe(204);
+    await pool.query(`DELETE FROM room_presence WHERE uid = 'elite'`);
+    await call('elite', 'POST', `/rooms/${room}/join`);
+    msgs = (await call('own3', 'GET', `/rooms/${room}/messages`)).json().messages as { kind: string; uid: string; meta: { mystery?: boolean } }[];
+    entries = msgs.filter((m) => m.kind === 'entry');
+    expect(entries.at(-1)!.meta.mystery).toBe(true);
+    expect(entries.at(-1)!.uid).toBe('mystery');
   });
 
   it('exclusive emoji and exclusive gifts require VIP', async () => {
@@ -95,5 +102,54 @@ d('VIP perks take effect (Postgres)', () => {
     expect(st.ghost.nameColor).toBe('#FF0000');
     expect(st.ghost.perks).toContain('vip_icon');
     expect(st.norm).toBeUndefined();
+  });
+
+  it('follow limit: base for regular users, scaled by VIP follow_bonus %', async () => {
+    await pool.query(`UPDATE app_settings SET value = 2 WHERE key = 'follow_limit'`);
+    for (const t of ['t1', 't2']) expect((await call('reg', 'PUT', `/follows/${t}`)).statusCode).toBe(204);
+    expect((await call('reg', 'PUT', '/follows/t3')).statusCode).toBe(409);
+    await makeVip('vf'); // VIP1 = 140% → 2 × 1.4 = 2 (floor 2.8)
+    await pool.query(`UPDATE vip_level_perks SET value = '200%' WHERE level = 1 AND perk_key = 'follow_bonus'`);
+    for (const t of ['t1', 't2', 't3', 't4']) expect((await call('vf', 'PUT', `/follows/${t}`)).statusCode).toBe(204);
+    expect((await call('vf', 'PUT', '/follows/t5')).statusCode).toBe(409);
+    await pool.query(`UPDATE app_settings SET value = 200 WHERE key = 'follow_limit'`);
+  });
+
+  it('friend limit: mutual follows capped, raised by more_friends %', async () => {
+    await pool.query(`UPDATE app_settings SET value = 1 WHERE key = 'friend_limit'`);
+    await call('f1', 'PUT', '/follows/me1'); await call('f2', 'PUT', '/follows/me1');
+    expect((await call('me1', 'PUT', '/follows/f1')).statusCode).toBe(204); // أول صديق
+    expect((await call('me1', 'PUT', '/follows/f2')).statusCode).toBe(409); // الحد 1
+    await makeVip('me1');
+    await pool.query(`UPDATE vip_level_perks SET value = '200%' WHERE level = 1 AND perk_key = 'more_friends'`);
+    await pool.query(`UPDATE app_settings SET value = 2 WHERE key = 'friend_limit'`);
+    // me1 صار حدّه 4، لكن f2 حدّه 2 وليس عنده أصدقاء بعد
+    expect((await call('me1', 'PUT', '/follows/f2')).statusCode).toBe(204);
+    await pool.query(`UPDATE app_settings SET value = 100 WHERE key = 'friend_limit'`);
+  });
+
+  it('invisible skips entry; car + noHide ride on the entry message; no_follow hides room face', async () => {
+    const room = await mk('own5');
+    await pool.query(`UPDATE vip_levels SET car_path = 'cars/c1.png' WHERE level = 1`);
+    await pool.query(`INSERT INTO vip_level_perks(level, perk_key) VALUES (1,'invisible'),(1,'no_follow'),(1,'no_hide_entry') ON CONFLICT DO NOTHING`);
+    await makeVip('ghost2');
+    expect((await call('ghost2', 'PUT', '/me/vip-style', { entryMode: 'invisible' })).statusCode).toBe(204);
+    await call('ghost2', 'POST', `/rooms/${room}/join`);
+    let msgs = (await call('own5', 'GET', `/rooms/${room}/messages`)).json().messages as { kind: string }[];
+    expect(msgs.filter((m) => m.kind === 'entry')).toHaveLength(0);
+    await makeVip('shown');
+    await call('shown', 'POST', `/rooms/${room}/join`);
+    msgs = (await call('own5', 'GET', `/rooms/${room}/messages`)).json().messages as { kind: string; meta: { carUrl: string | null; noHide: boolean } }[];
+    const e = msgs.find((m) => m.kind === 'entry') as unknown as { meta: { carUrl: string | null; noHide: boolean } };
+    expect(e.meta.noHide).toBe(true);
+    expect(e.meta.carUrl === null || e.meta.carUrl.includes('cars/c1.png')).toBe(true);
+  });
+
+  it('admin can set SVGA frame/car paths per level (validated)', async () => {
+    expect((await call('admin', 'PUT', '/admin/vip/1', { priceCoins: 40000, active: true, carPath: 'cars/vip1.svga', framePath: 'frames/vip1.svga' })).statusCode).toBe(204);
+    expect((await call('admin', 'PUT', '/admin/vip/1', { priceCoins: 40000, active: true, framePath: '../etc/passwd x' })).statusCode).toBe(400);
+    const l1 = (await call('u1', 'GET', '/vip')).json().levels[0];
+    expect(l1.carPath).toBe('cars/vip1.svga');
+    expect(l1.framePath).toBe('frames/vip1.svga');
   });
 });

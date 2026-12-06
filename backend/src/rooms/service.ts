@@ -75,6 +75,8 @@ export class RoomService {
 
   /** يُضبط من التطبيق: هل للمستخدم امتياز VIP فعّال بهذا المفتاح؟ */
   perk: (uid: string, key: string) => Promise<boolean> = async () => false;
+  carUrl: (uid: string) => Promise<string | null> = async () => null;
+  entryMode: (uid: string) => Promise<'mystery' | 'invisible' | null> = async () => null;
 
   // ---------- أدوات داخلية ----------
 
@@ -249,7 +251,9 @@ export class RoomService {
       `SELECT r.id, r.title, r.topic, r.owner_uid, r.max_seats, r.country, r.created_at, r.theme_id, r.image_path, (r.password_hash IS NOT NULL) AS is_private,
               (SELECT g.kind FROM games g WHERE g.room_id = r.id AND g.status IN ('lobby','playing') LIMIT 1) AS game_kind,
               (SELECT count(*) FROM room_seats s WHERE s.room_id = r.id AND ${LIVE_SEAT})::int AS seated,
-              COALESCE((SELECT json_agg(t.uid ORDER BY t.seat_no) FROM (SELECT s2.uid, s2.seat_no FROM room_seats s2 WHERE s2.room_id = r.id AND ${LIVE_SEAT.replaceAll('s.', 's2.')} ORDER BY s2.seat_no LIMIT 8) t), '[]'::json) AS seated_uids
+              COALESCE((SELECT json_agg(t.uid ORDER BY t.seat_no) FROM (SELECT s2.uid, s2.seat_no FROM room_seats s2 WHERE s2.room_id = r.id AND ${LIVE_SEAT.replaceAll('s.', 's2.')}
+                 AND NOT EXISTS (SELECT 1 FROM user_vip uv JOIN vip_level_perks lp ON lp.level = uv.level AND lp.perk_key = 'no_follow' WHERE uv.uid = s2.uid AND uv.expires_at > now())
+                 ORDER BY s2.seat_no LIMIT 8) t), '[]'::json) AS seated_uids
          FROM rooms r WHERE r.status = 'open' AND ($2::text IS NULL OR r.country = $2)
           AND (r.created_at > now() - make_interval(secs => $4)
                OR EXISTS (SELECT 1 FROM room_presence p WHERE p.room_id = r.id AND p.uid = r.owner_uid AND p.last_seen > now() - make_interval(secs => $4)))
@@ -509,11 +513,15 @@ export class RoomService {
     );
     if (!prior.rowCount) {
       // دخول VIP: «رجل غامض» بلا هوية للنخبة، أو إعلان دخول باسمه لصاحب مؤثرات الدخول
-      const mystery = await this.perk(uid, 'elite_stealth');
-      if (mystery || (await this.perk(uid, 'entry_effects'))) {
+      // «مخفي» لا يُعلن دخوله إطلاقاً
+      const mode = await this.entryMode(uid);
+      const mystery = mode === 'mystery' && (await this.perk(uid, 'elite_stealth'));
+      if (mode !== 'invisible' && (mystery || (await this.perk(uid, 'entry_effects')))) {
+        const noHide = await this.perk(uid, 'no_hide_entry');
+        const carUrl = mystery ? null : await this.carUrl(uid);
         await this.pool.query(
           `INSERT INTO room_messages(room_id, uid, body, kind, meta) VALUES ($1,$2,$3,'entry',$4)`,
-          [roomId, mystery ? 'mystery' : uid, mystery ? 'دخل رجل غامض الغرفة للتو' : 'دخل الغرفة', JSON.stringify({ mystery })],
+          [roomId, mystery ? 'mystery' : uid, mystery ? 'دخل رجل غامض الغرفة للتو' : 'دخل الغرفة', JSON.stringify({ mystery, noHide, carUrl })],
         );
       }
     }

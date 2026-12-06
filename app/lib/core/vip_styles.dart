@@ -7,7 +7,9 @@ class VipStyle {
   final int level;
   final Set<String> perks;
   final Color? nameColor;
-  const VipStyle(this.level, this.perks, this.nameColor);
+  final String? entryMode; // null | mystery | invisible
+  final String? frameUrl; // إطار SVGA تلقائي للمستوى
+  const VipStyle(this.level, this.perks, this.nameColor, [this.entryMode, this.frameUrl]);
   bool has(String k) => perks.contains(k);
 
   static Color? _hex(Object? v) {
@@ -19,6 +21,8 @@ class VipStyle {
         (j['level'] as num).toInt(),
         ((j['perks'] ?? const []) as List).whereType<String>().toSet(),
         _hex(j['nameColor']),
+        j['entryMode'] as String?,
+        j['frameUrl'] as String?,
       );
 }
 
@@ -76,3 +80,6 @@ class VipTag extends StatelessWidget {
 
 /// إيموجي حصرية (تطابق VIP_EMOJIS في الخادم).
 const kVipEmojis = ['👑', '💎', '🦄', '🚀', '🏆', '🐉', '🌟', '🔱'];
+
+/// هل الرابط ملف SVGA؟ (يتجاهل معاملات الاستعلام)
+bool isSvgaUrl(String url) => Uri.tryParse(url)?.path.toLowerCase().endsWith('.svga') ?? url.toLowerCase().contains('.svga');

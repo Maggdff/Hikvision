@@ -3,12 +3,56 @@ import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import type { EconomyService } from '../economy/service.js';
 
 export interface VipPerk { key: string; title: string; icon: string; value: string | null }
-export interface VipLevel { level: number; priceCoins: number | null; durationDays: number; active: boolean; perks: VipPerk[] }
+export interface VipLevel { level: number; priceCoins: number | null; durationDays: number; active: boolean; carUrl: string | null; carPath: string | null; frameUrl: string | null; framePath: string | null; perks: VipPerk[] }
 export interface VipMine { level: number; expiresAt: string }
 
 /** عضوية VIP: الشراء يمرّ بدفتر الأستاذ ذرّياً مع منح العضوية. لا بيانات ثابتة في الكود. */
 export class VipService {
-  constructor(private readonly pool: pg.Pool, private readonly economy: EconomyService) {}
+  constructor(
+    private readonly pool: pg.Pool,
+    private readonly economy: EconomyService,
+    private readonly assetUrl: (path: string) => string | null = () => null,
+  ) {}
+
+  /** قيمة امتياز كنسبة (مثل 140% → 1.4)؛ بلا امتياز أو بلا قيمة → 1. */
+  async multiplier(uid: string, key: string): Promise<number> {
+    const r = await this.pool.query(
+      `SELECT lp.value FROM user_vip u JOIN vip_level_perks lp ON lp.level = u.level AND lp.perk_key = $2
+        WHERE u.uid = $1 AND u.expires_at > now()`,
+      [uid, key],
+    );
+    const m = /^(\d{2,4})%$/.exec((r.rows[0]?.value as string | null) ?? '');
+    return m ? Number(m[1]) / 100 : 1;
+  }
+
+  /** سيارة المستوى الفعّال إن امتلك امتياز «السيارة». */
+  async carUrlOf(uid: string): Promise<string | null> {
+    const r = await this.pool.query(
+      `SELECT v.car_path FROM user_vip u JOIN vip_levels v ON v.level = u.level
+         JOIN vip_level_perks lp ON lp.level = u.level AND lp.perk_key = 'car'
+        WHERE u.uid = $1 AND u.expires_at > now()`,
+      [uid],
+    );
+    const p = r.rows[0]?.car_path as string | null | undefined;
+    return p ? this.assetUrl(p) : null;
+  }
+
+  async setting(key: string): Promise<number> {
+    const r = await this.pool.query('SELECT value FROM app_settings WHERE key = $1', [key]);
+    return r.rows[0]?.value ?? 0;
+  }
+
+  async settings(): Promise<Record<string, number>> {
+    const r = await this.pool.query('SELECT key, value FROM app_settings');
+    return Object.fromEntries(r.rows.map((x) => [x.key as string, x.value as number]));
+  }
+
+  async setSetting(key: string, value: unknown): Promise<void> {
+    if (!['follow_limit', 'friend_limit'].includes(key)) throw notFound('setting_not_found');
+    if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 100000) throw badRequest('invalid_value');
+    await this.pool.query('UPDATE app_settings SET value = $2 WHERE key = $1', [key, value]);
+  }
+
 
   async mine(uid: string): Promise<VipMine | null> {
     const r = await this.pool.query('SELECT level, expires_at FROM user_vip WHERE uid = $1 AND expires_at > now()', [uid]);
@@ -16,14 +60,15 @@ export class VipService {
   }
 
   /** مستوى VIP الفعّال وامتيازاته، أو null. */
-  async info(uid: string): Promise<{ level: number; perks: string[]; nameColor: string | null } | null> {
+  async info(uid: string): Promise<{ level: number; perks: string[]; nameColor: string | null; entryMode: 'mystery' | 'invisible' | null; frameUrl: string | null } | null> {
     const r = await this.pool.query(
-      `SELECT u.level, u.name_color, COALESCE(array_agg(lp.perk_key) FILTER (WHERE lp.perk_key IS NOT NULL), '{}') AS perks
-         FROM user_vip u LEFT JOIN vip_level_perks lp ON lp.level = u.level
-        WHERE u.uid = $1 AND u.expires_at > now() GROUP BY u.level, u.name_color`,
+      `SELECT u.level, u.name_color, u.entry_mode, v.frame_path, COALESCE(array_agg(lp.perk_key) FILTER (WHERE lp.perk_key IS NOT NULL), '{}') AS perks
+         FROM user_vip u JOIN vip_levels v ON v.level = u.level LEFT JOIN vip_level_perks lp ON lp.level = u.level
+        WHERE u.uid = $1 AND u.expires_at > now() GROUP BY u.level, u.name_color, u.entry_mode, v.frame_path`,
       [uid],
     );
-    return r.rows[0] ? { level: r.rows[0].level, perks: r.rows[0].perks as string[], nameColor: r.rows[0].name_color } : null;
+    return r.rows[0] ? { level: r.rows[0].level, perks: r.rows[0].perks as string[], nameColor: r.rows[0].name_color, entryMode: r.rows[0].entry_mode ?? null,
+      frameUrl: r.rows[0].frame_path && (r.rows[0].perks as string[]).includes('premium_profile') ? this.assetUrl(r.rows[0].frame_path as string) : null } : null;
   }
 
   async hasPerk(uid: string, key: string): Promise<boolean> {
@@ -31,13 +76,27 @@ export class VipService {
   }
 
   /** أنماط العرض العلنية لعدة مستخدمين (للأسماء الملونة والأيقونة والإخفاء). VIP فعّال فقط. */
-  async styles(uids: string[]): Promise<Record<string, { level: number; perks: string[]; nameColor: string | null }>> {
-    const out: Record<string, { level: number; perks: string[]; nameColor: string | null }> = {};
+  async styles(uids: string[]): Promise<Record<string, { level: number; perks: string[]; nameColor: string | null; entryMode: 'mystery' | 'invisible' | null; frameUrl: string | null }>> {
+    const out: Record<string, { level: number; perks: string[]; nameColor: string | null; entryMode: 'mystery' | 'invisible' | null; frameUrl: string | null }> = {};
     for (const u of uids.slice(0, 60)) {
       const i = await this.info(u);
       if (i) out[u] = i;
     }
     return out;
+  }
+
+  async entryMode(uid: string): Promise<'mystery' | 'invisible' | null> {
+    const r = await this.pool.query('SELECT entry_mode FROM user_vip WHERE uid = $1 AND expires_at > now()', [uid]);
+    return (r.rows[0]?.entry_mode as 'mystery' | 'invisible' | null | undefined) ?? null;
+  }
+
+  async setEntryMode(uid: string, mode: unknown): Promise<void> {
+    const i = await this.info(uid);
+    if (!i) throw forbidden('vip_required');
+    if (mode !== null && mode !== 'mystery' && mode !== 'invisible') throw badRequest('invalid_mode');
+    if (mode === 'mystery' && !i.perks.includes('elite_stealth')) throw forbidden('vip_required');
+    if (mode === 'invisible' && !i.perks.includes('invisible')) throw forbidden('vip_required');
+    await this.pool.query('UPDATE user_vip SET entry_mode = $2 WHERE uid = $1', [uid, mode]);
   }
 
   async setNameColor(uid: string, color: string | null): Promise<void> {
@@ -48,16 +107,20 @@ export class VipService {
   }
 
   async catalog(uid: string): Promise<{ levels: VipLevel[]; mine: VipMine | null; perkCatalog: { key: string; title: string; icon: string }[] }> {
-    const lv = await this.pool.query('SELECT level, price_coins, duration_days, active FROM vip_levels ORDER BY level');
+    const lv = await this.pool.query('SELECT level, price_coins, duration_days, active, car_path, frame_path FROM vip_levels ORDER BY level');
     const pk = await this.pool.query(
       `SELECT lp.level, p.key, p.title_ar, p.icon, lp.value FROM vip_level_perks lp
          JOIN vip_perks p ON p.key = lp.perk_key ORDER BY p.sort_order`,
     );
     const levels: VipLevel[] = lv.rows.map((x) => ({
       level: x.level, priceCoins: x.price_coins, durationDays: x.duration_days, active: x.active,
+      carUrl: x.car_path ? this.assetUrl(x.car_path as string) : null,
+      carPath: (x.car_path as string | null) ?? null,
+      frameUrl: x.frame_path ? this.assetUrl(x.frame_path as string) : null,
+      framePath: (x.frame_path as string | null) ?? null,
       perks: pk.rows.filter((p) => p.level === x.level).map((p) => ({
         key: p.key, icon: p.icon, value: p.value,
-        title: (p.title_ar as string).replace('{v}', (p.value as string | null) ?? ''),
+        title: (p.title_ar as string).replace('{v}', (p.value as string | null) ?? '').trim(),
       })),
     }));
     const all = await this.pool.query('SELECT key, title_ar, icon FROM vip_perks ORDER BY sort_order');
@@ -98,7 +161,7 @@ export class VipService {
   }
 
   // ---- الإدارة ----
-  async adminSetLevel(level: number, b: { priceCoins?: unknown; durationDays?: unknown; active?: unknown }): Promise<void> {
+  async adminSetLevel(level: number, b: { priceCoins?: unknown; durationDays?: unknown; active?: unknown; carPath?: unknown; framePath?: unknown }): Promise<void> {
     if (!Number.isInteger(level) || level < 1 || level > 12) throw badRequest('invalid_level');
     const price = b.priceCoins === null ? null : b.priceCoins;
     if (price !== null && (!Number.isInteger(price) || (price as number) < 1)) throw badRequest('invalid_price');
@@ -106,7 +169,11 @@ export class VipService {
     if (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 365) throw badRequest('invalid_duration');
     const active = b.active === true;
     if (active && price === null) throw badRequest('price_required');
-    await this.pool.query('UPDATE vip_levels SET price_coins = $2, duration_days = $3, active = $4 WHERE level = $1', [level, price, days, active]);
+    const car = typeof b.carPath === 'string' && b.carPath.trim() ? b.carPath.trim() : null;
+    if (car && !/^[A-Za-z0-9._\/-]{1,200}$/.test(car)) throw badRequest('invalid_path');
+    const frame = typeof b.framePath === 'string' && b.framePath.trim() ? b.framePath.trim() : null;
+    if (frame && !/^[A-Za-z0-9._\/-]{1,200}$/.test(frame)) throw badRequest('invalid_path');
+    await this.pool.query('UPDATE vip_levels SET price_coins = $2, duration_days = $3, active = $4, car_path = $5, frame_path = $6 WHERE level = $1', [level, price, days, active, car, frame]);
   }
 
   async adminSetPerks(level: number, perks: unknown): Promise<void> {

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../core/api.dart';
 import '../core/models.dart';
+import '../core/vip_styles.dart';
+import 'svga.dart';
 import 'vip_badge.dart';
 import 'widgets.dart';
 
@@ -190,6 +192,45 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
     }
   }
 
+  Future<void> _limits() async {
+    final s = await Api.i.get('/admin/settings') as Map;
+    final st = (s['settings'] as Map?) ?? const {};
+    final f = TextEditingController(text: '${st['follow_limit'] ?? ''}');
+    final fr = TextEditingController(text: '${st['friend_limit'] ?? ''}');
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: _panel,
+          title: Text('حدود المستخدم العادي', style: kufi(16, color: Colors.white)),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: f, keyboardType: TextInputType.number, style: plex(14, color: Colors.white), decoration: InputDecoration(labelText: 'أقصى عدد متابَعين', labelStyle: plex(13, color: _beige))),
+            TextField(controller: fr, keyboardType: TextInputType.number, style: plex(14, color: Colors.white), decoration: InputDecoration(labelText: 'أقصى عدد أصدقاء', labelStyle: plex(13, color: _beige))),
+            const SizedBox(height: 8),
+            Text('عضو VIP يضرب الحد بنسبة امتيازَي «المتابعة» و«مزيد من الأصدقاء» لمستواه (مثل 140%).', style: plex(12, color: _beige.withValues(alpha: .8))),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('إلغاء', style: plex(14, color: _beige))),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('حفظ', style: plex(14, w: FontWeight.w700, color: _gold))),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) {
+      try {
+        await Api.i.put('/admin/settings/follow_limit', body: {'value': int.tryParse(f.text.trim()) ?? 0});
+        await Api.i.put('/admin/settings/friend_limit', body: {'value': int.tryParse(fr.text.trim()) ?? 0});
+        if (mounted) toast(context, 'تم الحفظ');
+      } on ApiException catch (e) {
+        if (mounted) toast(context, e.message);
+      }
+    }
+    f.dispose();
+    fr.dispose();
+  }
+
   Future<void> _edit() async {
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -224,8 +265,11 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
   Widget _perk(Map p) => Column(mainAxisSize: MainAxisSize.min, children: [
         Container(
           width: 76, height: 76,
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xFF2F3548), border: Border.all(color: Colors.white.withValues(alpha: .10))),
-          child: Icon(_icon(p['icon'] as String), size: 34, color: _beige),
+          child: (p['key'] == 'car' && cur['carUrl'] != null)
+              ? Padding(padding: const EdgeInsets.all(8), child: isSvgaUrl(cur['carUrl'] as String) ? SvgaView(url: cur['carUrl'] as String) : Image.network(cur['carUrl'] as String, fit: BoxFit.contain, errorBuilder: (_, __, ___) => Icon(_icon(p['icon'] as String), size: 34, color: _beige)))
+              : Icon(_icon(p['icon'] as String), size: 34, color: _beige),
         ),
         const SizedBox(height: 10),
         Text(p['title'] as String, textAlign: TextAlign.center, maxLines: 3, style: plex(13, color: _beige.withValues(alpha: .85), height: 1.35)),
@@ -324,7 +368,7 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             if (available)
               Text.rich(TextSpan(children: [
-                TextSpan(text: groupedNumber(price), style: kufi(22, color: Colors.white)),
+                TextSpan(text: groupedNumber(price!), style: kufi(22, color: Colors.white)),
                 TextSpan(text: ' عملة/ $days يوم', style: plex(13.5, color: Colors.white70)),
               ]))
             else
@@ -381,6 +425,7 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
                           IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.chevron_right_rounded, size: 32, color: Colors.white)),
                           Text('VIP', style: plex(20, w: FontWeight.w800, color: Colors.white)),
                           const Spacer(),
+                          if (isAdmin) IconButton(onPressed: _limits, icon: const Icon(Icons.groups_2_outlined, color: _gold)),
                           if (isAdmin) IconButton(onPressed: _edit, icon: const Icon(Icons.tune_rounded, color: _gold)),
                         ]),
                       ),
@@ -442,6 +487,8 @@ class _AdminSheet extends StatefulWidget {
 class _AdminSheetState extends State<_AdminSheet> {
   late final price = TextEditingController(text: widget.data['priceCoins']?.toString() ?? '');
   late final days = TextEditingController(text: '${widget.data['durationDays'] ?? 30}');
+  late final car = TextEditingController(text: (widget.data['carPath'] ?? '') as String);
+  late final frame = TextEditingController(text: (widget.data['framePath'] ?? '') as String);
   late bool active = widget.data['active'] == true;
   final Map<String, String?> on = {};
   final Map<String, TextEditingController> vals = {};
@@ -463,6 +510,8 @@ class _AdminSheetState extends State<_AdminSheet> {
   void dispose() {
     price.dispose();
     days.dispose();
+    car.dispose();
+    frame.dispose();
     for (final c in vals.values) {
       c.dispose();
     }
@@ -473,7 +522,7 @@ class _AdminSheetState extends State<_AdminSheet> {
     setState(() => saving = true);
     try {
       final pr = price.text.trim().isEmpty ? null : int.tryParse(price.text.trim());
-      await Api.i.put('/admin/vip/${widget.level}', body: {'priceCoins': pr, 'durationDays': int.tryParse(days.text.trim()) ?? 30, 'active': active});
+      await Api.i.put('/admin/vip/${widget.level}', body: {'priceCoins': pr, 'durationDays': int.tryParse(days.text.trim()) ?? 30, 'active': active, 'carPath': car.text.trim(), 'framePath': frame.text.trim()});
       await Api.i.put('/admin/vip/${widget.level}/perks', body: {
         'perks': [for (final k in on.keys) {'key': k, if (vals[k] != null && vals[k]!.text.trim().isNotEmpty) 'value': vals[k]!.text.trim()}],
       });
@@ -499,6 +548,8 @@ class _AdminSheetState extends State<_AdminSheet> {
           const SizedBox(height: 10),
           TextField(controller: price, keyboardType: TextInputType.number, style: plex(15, color: Colors.white), decoration: _dec('السعر بالعملات (فارغ = غير مضبوط)')),
           TextField(controller: days, keyboardType: TextInputType.number, style: plex(15, color: Colors.white), decoration: _dec('المدة بالأيام')),
+          TextField(controller: car, style: plex(14, color: Colors.white), decoration: _dec('مسار السيارة (SVGA أو صورة) مثل cars/vip1.svga')),
+          TextField(controller: frame, style: plex(14, color: Colors.white), decoration: _dec('مسار إطار VIP (SVGA) مثل frames/vip1.svga')),
           SwitchListTile(value: active, onChanged: (v) => setState(() => active = v), activeColor: _gold, title: Text('متاح للشراء', style: plex(14, color: Colors.white))),
           const Divider(color: Colors.white24),
           for (final c in widget.catalog)

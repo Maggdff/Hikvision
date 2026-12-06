@@ -198,6 +198,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   String? vipColor;
 
+  Future<void> _setEntryMode(String? m) async {
+    try {
+      await Api.i.put('/me/vip-style', body: {'entryMode': m});
+      VipStyles.invalidate(uid);
+      await VipStyles.prefetch([uid]);
+      if (mounted) setState(() {});
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
   Future<void> _setColor(String? c) async {
     try {
       await Api.i.put('/me/vip-style', body: {'nameColor': c});
@@ -322,6 +333,27 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               child: Container(
                                 width: 34, height: 34,
                                 decoration: BoxDecoration(shape: BoxShape.circle, color: Color(0xFF000000 | int.parse(c.substring(1), radix: 16)), border: vipColor == c ? Border.all(color: Y.ink, width: 3) : null),
+                              ),
+                            ),
+                        ]),
+                      )),
+                    ],
+                    if (VipStyles.peek(uid)?.has('elite_stealth') == true || VipStyles.peek(uid)?.has('invisible') == true) ...[
+                      _label('وضع الدخول إلى الغرف (VIP)'),
+                      _box(Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Wrap(spacing: 8, runSpacing: 8, children: [
+                          for (final m in [
+                            (null, 'عادي'),
+                            if (VipStyles.peek(uid)?.has('elite_stealth') == true) ('mystery', 'رجل غامض'),
+                            if (VipStyles.peek(uid)?.has('invisible') == true) ('invisible', 'مخفي'),
+                          ])
+                            GestureDetector(
+                              onTap: () => _setEntryMode(m.$1),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                decoration: BoxDecoration(color: VipStyles.peek(uid)?.entryMode == m.$1 ? Y.mint : Y.bg, borderRadius: BorderRadius.circular(18)),
+                                child: Text(m.$2, style: plex(13, w: FontWeight.w600, color: VipStyles.peek(uid)?.entryMode == m.$1 ? Colors.white : Y.ink)),
                               ),
                             ),
                         ]),

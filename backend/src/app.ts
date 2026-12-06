@@ -94,8 +94,11 @@ export function buildApp(deps?: AppDeps) {
     return { ...st, music: { ...pub, url } };
   };
   const photos = new PhotoService(deps.pool, deps.photoStore);
-  const vip = new VipService(deps.pool, economy);
+  const vip = new VipService(deps.pool, economy, (p) => catalog.url(p, new Date(0)));
+  social.multiplier = (u, k) => vip.multiplier(u, k);
   rooms.perk = (u, k) => vip.hasPerk(u, k);
+  rooms.carUrl = (u) => vip.carUrlOf(u);
+  rooms.entryMode = (u) => vip.entryMode(u);
   photos.canGif = (u) => vip.hasPerk(u, 'dynamic_avatar');
   economy.vipInfo = (u) => vip.info(u);
   const extras = new ExtrasService(deps.pool, economy, photos, (p) => deps.photoStore?.publicUrl(p) ?? null);
@@ -210,9 +213,12 @@ export function buildApp(deps?: AppDeps) {
       return { styles: await vip.styles(uids) };
     });
     api.put('/me/vip-style', async (req, reply) => {
-      const c = ((req.body ?? {}) as { nameColor?: unknown }).nameColor;
-      if (c !== null && typeof c !== 'string') throw badRequest('invalid_color');
-      await vip.setNameColor(req.uid, (c as string | null) ?? null);
+      const b = (req.body ?? {}) as { nameColor?: unknown; entryMode?: unknown };
+      if (b.entryMode !== undefined) await vip.setEntryMode(req.uid, b.entryMode);
+      if (b.nameColor !== undefined) {
+        if (b.nameColor !== null && typeof b.nameColor !== 'string') throw badRequest('invalid_color');
+        await vip.setNameColor(req.uid, (b.nameColor as string | null) ?? null);
+      }
       return reply.status(204).send();
     });
     api.post<{ Params: { level: string } }>('/vip/:level/buy', async (req) => {
@@ -221,6 +227,15 @@ export function buildApp(deps?: AppDeps) {
       const b = (req.body ?? {}) as { toUid?: unknown };
       const to = typeof b.toUid === 'string' && b.toUid ? uidParam(b.toUid) : undefined;
       return vip.buy(req.uid, Number(req.params.level), key, to);
+    });
+    api.get('/admin/settings', async (req) => {
+      if (!admins.has(req.uid)) throw new HttpError(403, 'admin_only');
+      return { settings: await vip.settings() };
+    });
+    api.put<{ Params: { key: string } }>('/admin/settings/:key', async (req, reply) => {
+      if (!admins.has(req.uid)) throw new HttpError(403, 'admin_only');
+      await vip.setSetting(req.params.key, ((req.body ?? {}) as { value?: unknown }).value);
+      return reply.status(204).send();
     });
     api.put<{ Params: { level: string } }>('/admin/vip/:level', async (req, reply) => {
       if (!admins.has(req.uid)) throw new HttpError(403, 'admin_only');
