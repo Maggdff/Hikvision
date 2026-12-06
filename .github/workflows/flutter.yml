@@ -46,6 +46,25 @@ jobs:
           open(p,'w',encoding='utf-8').write(s)
           PY
 
+      # record_android يتطلب minSdk 23 بينما يولّد flutter create القيمة 21؛ نرفعها هنا
+      - name: Set minSdk 23
+        run: |
+          python3 - <<'PY'
+          import re,os
+          for f in ('android/app/build.gradle.kts','android/app/build.gradle'):
+              if os.path.exists(f):
+                  s=open(f,encoding='utf-8').read()
+                  n=re.sub(r'minSdk(Version)?(\s*=\s*|\s+)flutter\.minSdkVersion', lambda m:'minSdk'+(m.group(1) or '')+m.group(2)+'23', s)
+                  if n==s:
+                      n=re.sub(r'minSdk(Version)?(\s*=\s*|\s+)\d+', lambda m:'minSdk'+(m.group(1) or '')+m.group(2)+'23', s)
+                  if n==s: raise SystemExit('minSdk line not found in '+f)
+                  open(f,'w',encoding='utf-8').write(n)
+                  print('patched',f)
+                  break
+          else:
+              raise SystemExit('no app build.gradle found')
+          PY
+
       # livekit_client وغيرها تُترجم بـ compileSdk 30 فيفشل AAPT (android:attr/lStar يحتاج 31+)؛ نرفع كل المكتبات إلى 35
       - name: Force compileSdk 35 for plugins
         run: |
