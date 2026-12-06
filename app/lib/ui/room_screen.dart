@@ -25,6 +25,8 @@ import 'games_hub_screen.dart';
 import 'messages_screen.dart';
 import 'pk_bar.dart';
 import 'room_info_sheet.dart';
+import '../core/sfx.dart';
+import 'events_badge.dart';
 import 'gift_sheet.dart';
 import 'game_screen.dart';
 import 'room_backgrounds.dart';
@@ -54,6 +56,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   final input = TextEditingController();
   final scroll = ScrollController();
   Gift? effect;
+  final List<String> carQueue = [];
+  String? carNow;
   final List<GiftBannerData> bannerQueue = [];
   GiftBannerData? banner;
   final Map<String, String> emojiBy = {};
@@ -63,6 +67,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _loadMyLevel();
+    VipPrefs.load();
+    Sfx.load();
     final held = ActiveRoom.i.take(widget.roomId);
     if (held != null) {
       voice = held.voice;
@@ -212,6 +218,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           emojiBy[u] = m.body.trim();
           Timer(const Duration(milliseconds: 2800), () { if (mounted && emojiBy[u] == m.body.trim()) setState(() => emojiBy.remove(u)); });
         }
+        if (m.kind == 'entry' && m.meta?['mystery'] != true && (!firstLoad || m.uid == me) && (m.uid == me || !VipPrefs.hideEntries.value || m.meta?['noHide'] == true)) {
+          final cu = m.meta?['carUrl'] as String?;
+          if (cu != null && !carQueue.contains(cu)) { carQueue.add(cu); _nextCar(); }
+        }
         if (m.kind == 'gift' && !firstLoad) {
           final gid = m.meta?['giftId'] as String?;
           final price = ((m.meta?['priceCoins'] ?? 0) as num).toInt();
@@ -234,6 +244,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           }
         }
       }
+      if (fresh.any((m) => m.kind == 'entry' && m.uid != me) && !VipPrefs.hideEntries.value) Sfx.play('enter');
       setState(() => messages.addAll(fresh));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
@@ -248,8 +259,20 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   String _tierOf(int price) => price >= 1000 ? 'large' : price >= 200 ? 'medium' : 'small';
 
+  void _nextCar() {
+    if (carNow != null || carQueue.isEmpty || !mounted) return;
+    setState(() => carNow = carQueue.removeAt(0));
+  }
+
+  void _carDone() {
+    if (!mounted) return;
+    setState(() => carNow = null);
+    _nextCar();
+  }
+
   void _playEffect(Gift g, String by) {
     if (effect != null) return;
+    Sfx.play('gift');
     setState(() { effect = g; effectBy = by; });
   }
 
@@ -702,6 +725,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                     : Stack(children: [
                         _content(s),
                         if (effect != null) Positioned.fill(child: GiftEffect(gift: effect!, onDone: () => setState(() => effect = null))),
+                        if (carNow != null) Positioned.fill(child: CarEntryEffect(key: ValueKey(carNow), url: carNow!, onDone: _carDone)),
                         if (banner != null)
                           Positioned(
                             top: 0, left: 0, right: 0,
@@ -876,6 +900,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               child: Text('LV$myWealthLevel', style: plex(12, w: FontWeight.w800, color: Colors.white)),
             ),
             const SizedBox(height: 10),
+            const EventsFloatingIcon(),
             GestureDetector(
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GamesHubScreen())),
               child: Container(
@@ -1044,7 +1069,7 @@ Column(children: [
       final mystery = m.meta?['mystery'] == true;
       final st = VipStyles.peek(m.uid);
       if (VipPrefs.hideEntries.value && m.meta?['noHide'] != true) return const SizedBox.shrink();
-      return EntryBanner(mystery: mystery, name: name, style: st, carUrl: mystery ? null : m.meta?['carUrl'] as String?);
+      return EntryBanner(mystery: mystery, name: name, style: st);
     }
     if (kRoomEmojis.contains(m.body.trim()) || kVipEmojis.contains(m.body.trim())) {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -105,6 +105,16 @@ export class PhotoService {
     return { path, url: this.store.publicUrl(path) };
   }
 
+  /** رسالة صوتية (AAC داخل MP4/M4A): يُتحقق من توقيع ftyp والحجم. */
+  async putAudio(prefix: string, bytes: unknown): Promise<{ path: string }> {
+    if (!this.store) throw new HttpError(503, 'storage_not_configured');
+    if (!Buffer.isBuffer(bytes) || bytes.length < 600 || bytes.length > 900_000) throw badRequest('invalid_audio');
+    if (bytes.subarray(4, 8).toString('latin1') !== 'ftyp') throw badRequest('invalid_audio');
+    const path = `${prefix}/${Date.now().toString(36)}.m4a`;
+    await this.store.put(path, bytes, 'audio/mp4');
+    return { path };
+  }
+
   async removeObject(path: string): Promise<void> {
     if (this.store) await this.store.remove(path);
   }

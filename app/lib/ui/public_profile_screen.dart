@@ -10,6 +10,8 @@ import '../core/profiles.dart';
 import 'chat_screen.dart';
 import '../core/vip_styles.dart';
 import 'moments_screen.dart';
+import 'family_screen.dart';
+import 'growth_screens.dart';
 import 'widgets.dart';
 
 /// ملف مستخدم آخر: بيانات حقيقية فقط (Firestore للاسم والنبذة والدولة، والخادم للمستويات والمتابعة).
@@ -25,6 +27,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   String name = '', username = '', bio = '';
   String? country, frame;
   List<String> interests = [];
+  Map? family;
   int tab = 0;
   int followers = 0, following = 0, visitors = 0, friends = 0;
   bool iFollow = false, loading = true, busy = false;
@@ -59,6 +62,10 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       await Profiles.get(widget.uid);
       VipStyles.invalidate(widget.uid);
       await VipStyles.prefetch([widget.uid]);
+      Map? fam;
+      try {
+        fam = (await Api.i.get('/users/${widget.uid}/family') as Map)['family'] as Map?;
+      } catch (_) {}
       var vis = 0, fr = 0;
       try {
         final st = await Api.i.get('/users/${widget.uid}/stats') as Map;
@@ -67,6 +74,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       } catch (_) {}
       if (!mounted) return;
       setState(() {
+        family = fam;
         visitors = vis;
         friends = fr;
         wealth = LevelInfo.fromJson(lv['wealth'] as Map);
@@ -258,6 +266,23 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                             child: Text(bio, style: plex(14, color: Y.ink, height: 1.6)),
                           ),
                         ],
+                        if (family != null) ...[
+                          const SizedBox(height: 14),
+                          GestureDetector(
+                            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FamilyDetailScreen(id: family!['id'] as String))),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(16)),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                Text(family!['emblem'] as String, style: const TextStyle(fontSize: 20)),
+                                const SizedBox(width: 8),
+                                Text('عائلة ${family!['name']}', style: plex(13.5, w: FontWeight.w600, color: Y.ink)),
+                              ]),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 14),
+                        BadgesStrip(uid: widget.uid),
                         if (interests.isNotEmpty) ...[
                           const SizedBox(height: 14),
                           Wrap(spacing: 8, runSpacing: 8, children: [

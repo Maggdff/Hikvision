@@ -9,6 +9,8 @@ import { DmService } from './dm/service.js';
 import { GameService } from './games/service.js';
 import { CatTableService } from './games/cat-table.js';
 import { TrackService } from './tracks/service.js';
+import { CommunityService } from './community/service.js';
+import { GrowthService } from './growth/service.js';
 import { VipService } from './vip/service.js';
 import { ExtrasService } from './extras/service.js';
 import { PhotoService, type ObjectStore } from './photos/service.js';
@@ -94,6 +96,8 @@ export function buildApp(deps?: AppDeps) {
     return { ...st, music: { ...pub, url } };
   };
   const photos = new PhotoService(deps.pool, deps.photoStore);
+  const community = new CommunityService(deps.pool, economy);
+  const growth = new GrowthService(deps.pool);
   const vip = new VipService(deps.pool, economy, (p) => catalog.url(p, new Date(0)));
   social.multiplier = (u, k) => vip.multiplier(u, k);
   rooms.perk = (u, k) => vip.hasPerk(u, k);
@@ -381,6 +385,61 @@ export function buildApp(deps?: AppDeps) {
       const b = (req.body ?? {}) as { body?: unknown };
       if (typeof b.body !== 'string') throw badRequest('invalid_body');
       return reply.status(201).send(await dm.send(req.uid, uidParam(req.params.uid), b.body));
+    });
+    api.post<{ Params: { uid: string } }>('/dm/:uid/voice', async (req, reply) => {
+      const ms = Number(req.headers['x-duration-ms']);
+      const up = await photos.putAudio(`dm-voice/${req.uid}`, req.body);
+      return reply.status(201).send(await dm.sendVoice(req.uid, uidParam(req.params.uid), up.path, ms));
+    });
+    api.get('/me/friend-requests', async (req) => ({ uids: await community.friendRequests(req.uid) }));
+    api.get<{ Params: { uid: string } }>('/users/:uid/badges', async (req) => ({ badges: await growth.badges(uidParam(req.params.uid)) }));
+    api.put('/me/push-token', async (req, reply) => {
+      const t = ((req.body ?? {}) as { token?: unknown }).token;
+      if (typeof t !== 'string' || t.length < 20 || t.length > 4096) throw badRequest('invalid_token');
+      await deps.pool.query(
+        `INSERT INTO push_tokens(token, uid) VALUES ($1,$2)
+         ON CONFLICT (token) DO UPDATE SET uid = EXCLUDED.uid, updated_at = now()`, [t, req.uid]);
+      await deps.pool.query('DELETE FROM push_tokens WHERE uid = $1 AND token IN (SELECT token FROM push_tokens WHERE uid = $1 ORDER BY updated_at DESC OFFSET 5)', [req.uid]);
+      return reply.status(204).send();
+    });
+    api.get('/me/host-center', async (req) => growth.hostCenter(req.uid));
+    api.get('/events', async () => ({ events: await growth.events() }));
+    api.post('/admin/events', async (req, reply) => {
+      adminOnly(req.uid);
+      return reply.status(201).send(await growth.createEvent(req.uid, (req.body ?? {}) as Record<string, unknown>));
+    });
+    api.delete<{ Params: { id: string } }>('/admin/events/:id', async (req, reply) => {
+      adminOnly(req.uid);
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id)) throw new HttpError(400, 'invalid_id');
+      await growth.deleteEvent(id);
+      return reply.status(204).send();
+    });
+    api.get('/me/invite', async (req) => community.inviteInfo(req.uid));
+    api.post('/me/invite/redeem', async (req) => community.redeem(req.uid, ((req.body ?? {}) as { code?: unknown }).code));
+    api.post('/families', async (req, reply) => {
+      const b = (req.body ?? {}) as { name?: unknown; emblem?: unknown; description?: unknown };
+      return reply.status(201).send(await community.create(req.uid, b.name, b.emblem, b.description));
+    });
+    api.get<{ Querystring: { q?: string } }>('/families', async (req) => ({ families: await community.list(req.query.q ?? '') }));
+    api.get('/me/family', async (req) => ({ family: await community.mine(req.uid) }));
+    api.get<{ Params: { uid: string } }>('/users/:uid/family', async (req) => ({ family: await community.ofUser(uidParam(req.params.uid)) }));
+    api.get<{ Params: { id: string } }>('/families/:id', async (req) => community.get(uuidParam(req.params.id)));
+    api.post<{ Params: { id: string } }>('/families/:id/join', async (req, reply) => {
+      await community.join(req.uid, uuidParam(req.params.id));
+      return reply.status(204).send();
+    });
+    api.post('/me/family/leave', async (req, reply) => {
+      await community.leave(req.uid);
+      return reply.status(204).send();
+    });
+    api.delete<{ Params: { uid: string } }>('/me/family/members/:uid', async (req, reply) => {
+      await community.kick(req.uid, uidParam(req.params.uid));
+      return reply.status(204).send();
+    });
+    api.put<{ Params: { uid: string } }>('/me/family/members/:uid/role', async (req, reply) => {
+      await community.setRole(req.uid, uidParam(req.params.uid), ((req.body ?? {}) as { role?: unknown }).role);
+      return reply.status(204).send();
     });
     api.post<{ Params: { uid: string } }>('/dm/:uid/image', async (req, reply) => {
       const up = await photos.putObject(`dm/${req.uid}`, req.body);

@@ -14,6 +14,10 @@ import 'games_hub_screen.dart';
 import 'moments_screen.dart';
 import 'store_screen.dart';
 import 'tasks_screen.dart';
+import 'family_screen.dart';
+import 'growth_screens.dart';
+import 'my_look_screen.dart';
+import 'invite_screen.dart';
 import 'vip_screen.dart';
 import 'widgets.dart';
 
@@ -259,7 +263,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             _load();
                           }),
                           _tile(Icons.checkroom_rounded, const Color(0xFFE0F2FF), const Color(0xFF2B8CE6), 'مظهري', () async {
-                            await Navigator.push(context, MaterialPageRoute(builder: (_) => const StoreScreen()));
+                            await Navigator.push(context, MaterialPageRoute(builder: (_) => const MyLookScreen()));
                             _load();
                           }),
                           _tile(Icons.sports_esports_rounded, const Color(0xFFFFE0F7), const Color(0xFFB04DE0), 'ألعاب', () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: Scaffold(backgroundColor: Y.bg, appBar: AppBar(backgroundColor: Y.bg, elevation: 0, iconTheme: const IconThemeData(color: Y.ink)), body: const GamesHubScreen()))))),
@@ -280,6 +284,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             await Navigator.push(context, MaterialPageRoute(builder: (_) => const VipScreen()));
                             _load();
                           }),
+                          _tile(Icons.groups_rounded, const Color(0xFFE0F7F4), const Color(0xFF14A38B), 'العائلة', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FamilyScreen()))),
+                        ]),
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(8, 18, 8, 14),
+                        decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(18)),
+                        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          _tile(Icons.card_giftcard_rounded, const Color(0xFFFFE9D6), const Color(0xFFF97316), 'مركز الدعوات', () async {
+                            await Navigator.push(context, MaterialPageRoute(builder: (_) => const InviteScreen()));
+                            _load();
+                          }),
+                          _tile(Icons.insights_rounded, const Color(0xFFE6F0FF), const Color(0xFF3B82F6), 'مركز المضيف', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HostCenterScreen()))),
+                          _tile(Icons.celebration_rounded, const Color(0xFFFFE6EE), const Color(0xFFEC4899), 'الفعاليات', () => Navigator.push(context, MaterialPageRoute(builder: (_) => EventsScreen(isAdmin: isAdmin)))),
                           const Expanded(child: SizedBox()),
                         ]),
                       ),

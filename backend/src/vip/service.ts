@@ -48,7 +48,7 @@ export class VipService {
   }
 
   async setSetting(key: string, value: unknown): Promise<void> {
-    if (!['follow_limit', 'friend_limit'].includes(key)) throw notFound('setting_not_found');
+    if (!['follow_limit', 'friend_limit', 'invite_reward_inviter', 'invite_reward_invitee', 'family_max_members'].includes(key)) throw notFound('setting_not_found');
     if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 100000) throw badRequest('invalid_value');
     await this.pool.query('UPDATE app_settings SET value = $2 WHERE key = $1', [key, value]);
   }

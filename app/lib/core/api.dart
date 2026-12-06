@@ -113,11 +113,12 @@ class Api {
   }
 
   /// رفع بايتات خام (صورة JPEG). المهلة أطول لأن الرفع يمر عبر الخادم إلى التخزين.
-  Future<dynamic> postBytes(String path, List<int> bytes, {String contentType = 'image/jpeg', Duration timeout = const Duration(seconds: 60)}) async {
+  Future<dynamic> postBytes(String path, List<int> bytes, {String contentType = 'image/jpeg', Map<String, String> extraHeaders = const {}, Duration timeout = const Duration(seconds: 60)}) async {
     try {
       final req = await _client.openUrl('POST', _uri(path)).timeout(const Duration(seconds: 20));
       (await _headers()).forEach(req.headers.set);
       req.headers.set('Content-Type', contentType);
+      extraHeaders.forEach(req.headers.set);
       req.add(bytes);
       final res = await req.close().timeout(timeout);
       final text = await res.transform(utf8.decoder).join();

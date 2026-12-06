@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/vip_styles.dart';
 import 'svga.dart';
@@ -7,6 +8,22 @@ import 'vip_badge.dart';
 /// تفضيل المشاهد: إخفاء مؤثرات دخول الآخرين (لا يُخفي دخول من لديه «لا يمكن إخفاء مؤثرات الدخول»).
 class VipPrefs {
   static final ValueNotifier<bool> hideEntries = ValueNotifier(false);
+  static bool _loaded = false;
+
+  /// يحمّل التفضيل المحفوظ مرة واحدة ويحفظ كل تغيير بعدها.
+  static Future<void> load() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      hideEntries.value = sp.getBool('hide_entries') ?? false;
+    } catch (_) {}
+    hideEntries.addListener(() async {
+      try {
+        (await SharedPreferences.getInstance()).setBool('hide_entries', hideEntries.value);
+      } catch (_) {}
+    });
+  }
 }
 
 /// وابل: موجات لونية تتمدد حول الصورة أثناء تحدّث صاحب الامتياز.
@@ -157,6 +174,62 @@ class EntryBanner extends StatelessWidget {
             ),
           ),
       ]),
+    );
+  }
+}
+
+
+/// سيارة الدخول بملء الشاشة مثل تأثير الهدية: SVGA يُنهي نفسه، أو صورة تعبر الشاشة ثم تتلاشى.
+class CarEntryEffect extends StatefulWidget {
+  final String url;
+  final VoidCallback onDone;
+  const CarEntryEffect({super.key, required this.url, required this.onDone});
+  @override
+  State<CarEntryEffect> createState() => _CarEntryEffectState();
+}
+
+class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProviderStateMixin {
+  AnimationController? c;
+
+  @override
+  void initState() {
+    super.initState();
+    if (isSvgaUrl(widget.url)) return;
+    c = AnimationController(vsync: this, duration: const Duration(milliseconds: 3200))
+      ..addStatusListener((st) {
+        if (st == AnimationStatus.completed) widget.onDone();
+      })
+      ..forward();
+  }
+
+  @override
+  void dispose() {
+    c?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (isSvgaUrl(widget.url)) {
+      return IgnorePointer(child: SvgaView(url: widget.url, loop: false, fit: BoxFit.contain, onFinished: widget.onDone));
+    }
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: c!,
+        builder: (_, __) {
+          final t = c!.value;
+          final w = MediaQuery.of(context).size.width;
+          final x = -w * .6 + (w * 1.2) * Curves.easeInOut.transform(t);
+          final fade = t < .8 ? 1.0 : 1 - (t - .8) / .2;
+          return Opacity(
+            opacity: fade.clamp(0.0, 1.0),
+            child: Transform.translate(
+              offset: Offset(x, 0),
+              child: Center(child: Image.network(widget.url, width: w * .6, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink())),
+            ),
+          );
+        },
+      ),
     );
   }
 }

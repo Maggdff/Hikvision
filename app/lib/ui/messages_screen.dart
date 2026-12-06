@@ -6,15 +6,19 @@ import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/profiles.dart';
 import 'chat_screen.dart';
+import 'friend_requests_screen.dart';
+import 'notify_banner.dart';
 import 'widgets.dart';
 
 class _Thread {
   final String peer, lastBody;
+  final bool friend;
   final int unread;
   final DateTime? at;
   _Thread(Map j)
       : peer = j['peerUid'] as String,
         lastBody = j['lastBody'] as String,
+        friend = j['friend'] == true,
         unread = (j['unread'] as num).toInt(),
         at = DateTime.tryParse((j['lastAt'] ?? '') as String)?.toLocal();
 }
@@ -29,6 +33,7 @@ class MessagesScreen extends StatefulWidget {
 class _MessagesScreenState extends State<MessagesScreen> {
   List<_Thread>? threads;
   String? error;
+  int tab = 0, requests = 0;
   Timer? timer;
 
   @override
@@ -53,11 +58,17 @@ class _MessagesScreenState extends State<MessagesScreen> {
           Profiles.get(t.peer).then((_) { if (mounted) setState(() {}); });
         }
       }
+      try {
+        final fr = await Api.i.get('/me/friend-requests') as Map;
+        requests = (fr['uids'] as List).length;
+      } catch (_) {}
       if (mounted) setState(() { threads = list; error = null; });
     } on ApiException catch (e) {
       if (mounted && !silent) setState(() => error = e.message);
     }
   }
+
+  List<_Thread> get _shown => tab == 0 ? threads! : threads!.where((t) => t.friend == (tab == 1)).toList();
 
   String _time(DateTime? t) {
     if (t == null) return '';
@@ -76,21 +87,60 @@ class _MessagesScreenState extends State<MessagesScreen> {
       bottom: false,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 8), child: Text('الرسائل', style: kufi(24, color: Y.ink))),
+        const NotifyBanner(),
+        GestureDetector(
+          onTap: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => const FriendRequestsScreen()));
+            _load(silent: true);
+          },
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(18, 0, 18, 6),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(16)),
+            child: Row(children: [
+              const Icon(Icons.person_add_alt_1_rounded, color: Y.mintDark),
+              const SizedBox(width: 10),
+              Expanded(child: Text('طلبات الصداقة', style: plex(14, w: FontWeight.w600, color: Y.ink))),
+              if (requests > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                  decoration: BoxDecoration(color: Y.pink, borderRadius: BorderRadius.circular(10)),
+                  child: Text('$requests', style: plex(11.5, w: FontWeight.w600, color: Colors.white)),
+                ),
+              const Icon(Icons.chevron_left_rounded, color: Y.muted),
+            ]),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
+          child: Row(children: [
+            for (final (i, l) in ['الكل', 'الأصدقاء', 'الغرباء'].indexed)
+              GestureDetector(
+                onTap: () => setState(() => tab = i),
+                child: Container(
+                  margin: const EdgeInsetsDirectional.only(end: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  decoration: BoxDecoration(color: tab == i ? Y.mint : Y.card, borderRadius: BorderRadius.circular(16)),
+                  child: Text(l, style: plex(12.5, w: FontWeight.w600, color: tab == i ? Colors.white : Y.sub)),
+                ),
+              ),
+          ]),
+        ),
         Expanded(
           child: error != null && threads == null
               ? ErrorBox(message: error!, onRetry: () { setState(() => error = null); _load(); })
               : threads == null
                   ? const Loading()
-                  : threads!.isEmpty
+                  : _shown.isEmpty
                       ? Center(child: Text('لا توجد محادثات بعد', style: plex(13, color: Y.muted)))
                       : RefreshIndicator(
                           color: Y.mint,
                           onRefresh: _load,
                           child: ListView.builder(
                             padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
-                            itemCount: threads!.length,
+                            itemCount: _shown.length,
                             itemBuilder: (_, i) {
-                              final t = threads![i];
+                              final t = _shown[i];
                               final name = Profiles.peek(t.peer)?.name ?? '';
                               return GestureDetector(
                                 behavior: HitTestBehavior.opaque,

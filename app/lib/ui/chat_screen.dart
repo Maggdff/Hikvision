@@ -1,22 +1,95 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:record/record.dart';
 
 import '../core/api.dart';
 import '../core/colors.dart';
+import '../core/sfx.dart';
 import 'widgets.dart';
 
 class _Msg {
   final int id;
   final String sender, body;
-  final String? mediaUrl;
+  final String? mediaUrl, kind;
+  final int durationMs;
   _Msg(Map j)
       : id = (j['id'] as num).toInt(),
         sender = j['senderUid'] as String,
         body = j['body'] as String,
-        mediaUrl = j['mediaUrl'] as String?;
+        mediaUrl = j['mediaUrl'] as String?,
+        kind = j['kind'] as String?,
+        durationMs = ((j['durationMs'] ?? 0) as num).toInt();
+}
+
+/// فقاعة رسالة صوتية مع تشغيل/إيقاف.
+class _VoiceBubble extends StatefulWidget {
+  final String url;
+  final int durationMs;
+  final bool mine;
+  const _VoiceBubble({required this.url, required this.durationMs, required this.mine});
+  @override
+  State<_VoiceBubble> createState() => _VoiceBubbleState();
+}
+
+class _VoiceBubbleState extends State<_VoiceBubble> {
+  AudioPlayer? _p;
+  bool playing = false;
+  StreamSubscription<PlayerState>? _sub;
+
+  Future<void> _toggle() async {
+    try {
+      if (_p == null) {
+        final p = AudioPlayer();
+        _p = p;
+        _sub = p.playerStateStream.listen((st) {
+          if (!mounted) return;
+          if (st.processingState == ProcessingState.completed) {
+            p.pause();
+            p.seek(Duration.zero);
+            setState(() => playing = false);
+          } else {
+            setState(() => playing = st.playing);
+          }
+        });
+        await p.setUrl(widget.url);
+      }
+      if (playing) {
+        await _p!.pause();
+      } else {
+        await _p!.play();
+      }
+    } catch (_) {
+      if (mounted) toast(context, 'تعذّر تشغيل الرسالة الصوتية');
+    }
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _p?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = widget.mine ? Colors.white : Y.ink;
+    final sec = (widget.durationMs / 1000).round().clamp(1, 600);
+    return GestureDetector(
+      onTap: _toggle,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded, size: 34, color: fg),
+        const SizedBox(width: 8),
+        ...List.generate(14, (i) => Container(width: 3, height: 6.0 + (i * 7 % 13), margin: const EdgeInsets.symmetric(horizontal: 1), decoration: BoxDecoration(color: fg.withOpacity(.75), borderRadius: BorderRadius.circular(2)))),
+        const SizedBox(width: 8),
+        Text("$sec''", style: plex(12.5, color: fg)),
+      ]),
+    );
+  }
 }
 
 /// محادثة خاصة (استطلاع كل 3 ثوانٍ؛ لا WebSocket بعد).
@@ -33,12 +106,16 @@ class _ChatScreenState extends State<ChatScreen> {
   final scroll = ScrollController();
   final List<_Msg> msgs = [];
   Timer? timer;
-  bool loading = true, sending = false;
+  bool loading = true, sending = false, recording = false;
+  final _rec = AudioRecorder();
+  final _sw = Stopwatch();
+  String? _recPath;
   String? error;
 
   @override
   void initState() {
     super.initState();
+    Sfx.load();
     _poll(first: true);
     timer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
   }
@@ -48,6 +125,7 @@ class _ChatScreenState extends State<ChatScreen> {
     timer?.cancel();
     input.dispose();
     scroll.dispose();
+    _rec.dispose();
     super.dispose();
   }
 
@@ -64,6 +142,7 @@ class _ChatScreenState extends State<ChatScreen> {
           error = null;
         });
         if (list.isNotEmpty) _toEnd();
+        if (!first && list.any((m) => m.sender != me)) Sfx.play('notify');
       }
     } on ApiException catch (e) {
       if (mounted && first) setState(() { error = e.message; loading = false; });
@@ -106,6 +185,55 @@ class _ChatScreenState extends State<ChatScreen> {
     if (mounted) setState(() => sending = false);
   }
 
+  Future<void> _micTap() async {
+    if (sending) return;
+    if (!recording) {
+      try {
+        if (!await _rec.hasPermission()) {
+          if (mounted) toast(context, 'اسمح باستخدام الميكروفون');
+          return;
+        }
+        _recPath = '${Directory.systemTemp.path}/dm_${DateTime.now().millisecondsSinceEpoch}.m4a';
+        await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 48000, sampleRate: 24000, numChannels: 1), path: _recPath!);
+        _sw..reset()..start();
+        if (mounted) setState(() => recording = true);
+      } catch (_) {
+        if (mounted) toast(context, 'تعذّر بدء التسجيل');
+      }
+      return;
+    }
+    await _finishVoice(send: true);
+  }
+
+  Future<void> _finishVoice({required bool send}) async {
+    _sw.stop();
+    final ms = _sw.elapsedMilliseconds;
+    String? path;
+    try {
+      path = await _rec.stop();
+    } catch (_) {}
+    if (mounted) setState(() => recording = false);
+    if (path == null) return;
+    final f = File(path);
+    try {
+      if (!send || ms < 700) {
+        if (send && mounted) toast(context, 'الرسالة قصيرة جدًا');
+        return;
+      }
+      if (mounted) setState(() => sending = true);
+      final bytes = await f.readAsBytes();
+      await Api.i.postBytes('/dm/${widget.peerUid}/voice', bytes, contentType: 'audio/mp4', extraHeaders: {'x-duration-ms': '$ms'});
+      await _poll();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.code == 'dm_blocked' ? 'لا يمكنك مراسلة هذا المستخدم' : e.message);
+    } catch (_) {
+      if (mounted) toast(context, 'تعذّر إرسال الرسالة الصوتية');
+    } finally {
+      try { await f.delete(); } catch (_) {}
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
   Widget _bubble(_Msg m) {
     final mine = m.sender == me;
     return Align(
@@ -115,7 +243,9 @@ class _ChatScreenState extends State<ChatScreen> {
         margin: const EdgeInsets.symmetric(vertical: 3),
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
         decoration: BoxDecoration(color: mine ? Y.mint : Y.card, borderRadius: BorderRadius.only(topLeft: const Radius.circular(18), topRight: const Radius.circular(18), bottomLeft: Radius.circular(mine ? 4 : 18), bottomRight: Radius.circular(mine ? 18 : 4))),
-        child: m.mediaUrl != null
+        child: m.kind == 'voice' && m.mediaUrl != null
+            ? _VoiceBubble(url: m.mediaUrl!, durationMs: m.durationMs, mine: mine)
+            : m.mediaUrl != null
             ? ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: Image.network(m.mediaUrl!, width: 200, fit: BoxFit.cover, cacheWidth: 600, errorBuilder: (_, __, ___) => Text(m.body, style: plex(14, color: mine ? Colors.white : Y.ink))),
@@ -160,6 +290,14 @@ class _ChatScreenState extends State<ChatScreen> {
                 onTap: _sendImage,
                 child: const Padding(padding: EdgeInsetsDirectional.only(end: 8), child: Icon(Icons.image_outlined, size: 28, color: Y.sub)),
               ),
+              GestureDetector(
+                onTap: _micTap,
+                child: Padding(padding: const EdgeInsetsDirectional.only(end: 8), child: Icon(recording ? Icons.stop_circle_rounded : Icons.mic_none_rounded, size: 28, color: recording ? Colors.redAccent : Y.sub)),
+              ),
+              if (recording) ...[
+                Expanded(child: Text('جارٍ التسجيل… اضغط ■ للإرسال', style: plex(13, color: Colors.redAccent))),
+                GestureDetector(onTap: () => _finishVoice(send: false), child: Text('إلغاء', style: plex(13, color: Y.muted))),
+              ] else
               Expanded(
                 child: Container(
                   height: 44,
