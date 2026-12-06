@@ -133,7 +133,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   static const _shadow = [BoxShadow(color: Color(0x120F2A1F), blurRadius: 16, offset: Offset(0, 5))];
 
-  BoxDecoration get _cardDeco => BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(20), boxShadow: _shadow);
+  BoxDecoration get _cardDeco => BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(16), boxShadow: _shadow);
 
   TextStyle _k(double s, {Color? c}) => kufi(s, color: c ?? _ink);
   TextStyle _p(double s, {FontWeight w = FontWeight.w400, Color? c}) => plex(s, w: w, color: c ?? _ink);
@@ -142,9 +142,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: Column(children: [
           SizedBox(
             width: double.infinity,
-            child: FittedBox(fit: BoxFit.scaleDown, child: Text(v, maxLines: 1, style: _k(24, c: Y.ink))),
+            child: FittedBox(fit: BoxFit.scaleDown, child: Text(v, maxLines: 1, style: kufi(21, w: FontWeight.w700, color: Y.ink))),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
           SizedBox(
             width: double.infinity,
             child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: _p(12.5, c: Y.muted))),
@@ -152,12 +152,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ]),
       );
 
+  Widget get _statDivider => const Padding(padding: EdgeInsets.only(top: 6), child: SizedBox(width: 1, height: 32, child: ColoredBox(color: Y.line)));
+
   Widget _walletCard(String value, String label, Widget icon, {VoidCallback? onTap}) => Expanded(
         child: GestureDetector(
           onTap: onTap,
           behavior: HitTestBehavior.opaque,
           child: Container(
-            height: 78,
+            height: 64,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: _cardDeco,
             child: Row(children: [
@@ -170,7 +172,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: AlignmentDirectional.centerStart,
-                      child: Text(value, maxLines: 1, softWrap: false, style: _k(24)),
+                      child: Text(value, maxLines: 1, softWrap: false, style: _k(22)),
                     ),
                   ),
                   Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: _p(12.5, c: Y.muted)),
@@ -188,14 +190,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           behavior: HitTestBehavior.opaque,
           child: Column(children: [
             Container(
-              width: 58, height: 58,
-              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(18)),
-              child: Icon(icon, size: 30, color: fg),
+              width: 48, height: 48,
+              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(15)),
+              child: Icon(icon, size: 26, color: fg),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             SizedBox(
               width: double.infinity,
-              child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, textAlign: TextAlign.center, style: _p(13, w: FontWeight.w600))),
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, textAlign: TextAlign.center, style: _p(13.5, w: FontWeight.w600))),
             ),
           ]),
         ),
@@ -203,11 +205,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   /// بطاقة اختصارات موحّدة بشبكة 4 × 2 (الصف الأول يمين الشاشة أولاً بسبب RTL).
   Widget _shortcutsCard(List<Widget> r1, List<Widget> r2) => Container(
-        padding: const EdgeInsets.fromLTRB(6, 16, 6, 14),
+        padding: const EdgeInsets.fromLTRB(6, 14, 6, 12),
         decoration: _cardDeco,
         child: Column(children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: r1),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: r2),
         ]),
       );
@@ -252,7 +254,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   /// رأس الصفحة: الإطار (1.7× الصورة) يحجز مساحته داخل الصف، فلا يتداخل مع الاسم أو المعرّف ولا يخرج من الشاشة.
   Widget _header() {
-    const av = 80.0;
+    const av = 72.0;
     final box = frame != null ? av * 1.7 : av;
     return GestureDetector(
       onTap: _edit,
@@ -289,9 +291,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               },
               behavior: HitTestBehavior.opaque,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.copy_rounded, size: 16, color: Y.muted),
-                const SizedBox(width: 6),
                 Flexible(child: Text('ID:$username', textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis, style: _p(14, c: Y.muted))),
+                const SizedBox(width: 6),
+                const Icon(Icons.copy_rounded, size: 16, color: Y.muted),
               ]),
             ),
           ]),
@@ -324,20 +326,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               _header(),
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 _stat('${visitors ?? 0}', 'الزوار'),
+                _statDivider,
                 _stat('${friends ?? 0}', 'الأصدقاء'),
+                _statDivider,
                 _stat('${following ?? 0}', 'تمت المتابعة'),
+                _statDivider,
                 _stat('${followers ?? 0}', 'المعجبون'),
               ]),
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
               Row(children: [
                 _walletCard(groupedNumber(balance ?? 0), 'العملات', const CoinIcon(36), onTap: () => toast(context, 'الشحن غير متاح بعد')),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 _walletCard(groupedNumber(charm?.points ?? 0), 'الجاذبية', const DiamondIcon(34, color: Color(0xFF29B6F6))),
               ]),
-              const SizedBox(height: 14),
+              const SizedBox(height: 8),
               _shortcutsCard([
                 _tile(Icons.storefront_rounded, const Color(0xFFFFE3EF), const Color(0xFFFF4D8D), 'المتجر', () => _open(const StoreScreen())),
                 _tile(Icons.checkroom_rounded, const Color(0xFFE0F2FF), const Color(0xFF2B8CE6), 'مظهري', () => _open(const MyLookScreen())),
@@ -350,7 +355,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 _tile(Icons.task_alt_rounded, const Color(0xFFFFF0D6), const Color(0xFFF59E0B), 'المهام اليومية', () => _open(const TasksScreen())),
                 _tile(Icons.card_giftcard_rounded, const Color(0xFFFFE9D6), const Color(0xFFF97316), 'مركز الدعوات', () => _open(const InviteScreen())),
               ]),
-              const SizedBox(height: 14),
+              const SizedBox(height: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 decoration: _cardDeco,
