@@ -26,6 +26,11 @@ dependencies:
   firebase_messaging: ^14.7.19
   livekit_client: ^2.1.0
 
+# record_linux 0.7.x لا يطابق record_platform_interface 1.6 (ينقصه startStream و hasPermission(request)) فيفشل بناء Android.
+# المكوّن لا يُستخدم على أندرويد، لكن Flutter يترجمه ضمن مسجّل الإضافات؛ الإصدار 1.x يطابق الواجهة الجديدة.
+dependency_overrides:
+  record_linux: ^1.0.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
