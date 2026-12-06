@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api.dart';
 import '../core/colors.dart';
+import 'widgets.dart';
 
 /// شريط يطلب إذن الإشعارات ويحفظ رمز الجهاز في الخادم. يختفي عند الموافقة أو الإغلاق.
 class NotifyBanner extends StatefulWidget {
