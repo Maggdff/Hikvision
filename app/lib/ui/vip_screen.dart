@@ -1,8 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
 import '../core/models.dart';
+import '../core/profiles.dart';
 import '../core/vip_styles.dart';
 import 'svga.dart';
 import 'vip_badge.dart';
@@ -311,6 +313,37 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
         ]),
       );
 
+  /// معاينة إطار VIP والسيارة للمستوى المحدد (SVGA أو صورة).
+  Widget _preview() {
+    final l = cur;
+    final frame = l['frameUrl'] as String?;
+    final car = l['carUrl'] as String?;
+    final missing = (l['framePath'] != null && frame == null) || (l['carPath'] != null && car == null);
+    if (frame == null && car == null && !missing) return const SizedBox.shrink();
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    Widget cap(String t) => Padding(padding: const EdgeInsets.only(top: 8), child: Text(t, style: plex(12.5, color: _beige)));
+    return Padding(
+      key: ValueKey('prev$sel'),
+      padding: const EdgeInsets.only(bottom: 14),
+      child: missing
+          ? Text('تعذّر بناء رابط الملفات: اضبط ASSETS_BASE_URL على الخادم', style: plex(12.5, color: Colors.redAccent))
+          : Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (frame != null)
+                Column(children: [
+                  const SizedBox(height: 26),
+                  SizedBox(width: 120, height: 100, child: Center(child: Avatar(name: Profiles.peek(uid)?.name ?? '', key2: uid, size: 56, frameUrl: frame))),
+                  cap('إطار VIP$sel'),
+                ]),
+              if (frame != null && car != null) const SizedBox(width: 36),
+              if (car != null)
+                Column(children: [
+                  SizedBox(width: 150, height: 100, child: isSvgaUrl(car) ? SvgaView(url: car) : Image.network(car, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink())),
+                  cap('سيارة VIP$sel'),
+                ]),
+            ]),
+    );
+  }
+
   Widget _panelBody() {
     final l = cur;
     final perks = ((l['perks'] ?? const []) as List).cast<Map>();
@@ -461,6 +494,7 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
                                   ),
                                 ),
                               ),
+                              AnimatedSwitcher(duration: const Duration(milliseconds: 250), child: _preview()),
                               AnimatedSwitcher(duration: const Duration(milliseconds: 300), child: _panelBody()),
                             ]),
                           ),

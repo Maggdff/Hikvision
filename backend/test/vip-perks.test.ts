@@ -152,4 +152,20 @@ d('VIP perks take effect (Postgres)', () => {
     expect(l1.carPath).toBe('cars/vip1.svga');
     expect(l1.framePath).toBe('frames/vip1.svga');
   });
+
+  it('with ASSETS_BASE_URL: frame+car urls reach /vip, /vip/styles and the entry message', async () => {
+    await app.close();
+    app = buildApp({ pool, verifier: new FakeVerifier(), voice: new FakeVoice(), adminUids: ['admin'], assetsBaseUrl: 'https://cdn.example/assets' });
+    await call('admin', 'PUT', '/admin/vip/1', { priceCoins: 40000, active: true, carPath: 'cars/vip1.svga', framePath: 'frames/vip1.svga' });
+    await makeVip('vv');
+    const lv = (await call('vv', 'GET', '/vip')).json().levels[0];
+    expect(lv.carUrl).toContain('https://cdn.example/assets/cars/vip1.svga');
+    expect(lv.frameUrl).toContain('https://cdn.example/assets/frames/vip1.svga');
+    const st = (await call('x', 'GET', '/vip/styles?uids=vv')).json().styles.vv;
+    expect(st.frameUrl).toContain('frames/vip1.svga');
+    const room = await mk('own9');
+    await call('vv', 'POST', `/rooms/${room}/join`);
+    const msgs = (await call('own9', 'GET', `/rooms/${room}/messages`)).json().messages as { kind: string; meta: { carUrl: string } }[];
+    expect(msgs.find((m) => m.kind === 'entry')!.meta.carUrl).toContain('cars/vip1.svga');
+  });
 });
