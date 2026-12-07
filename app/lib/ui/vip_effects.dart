@@ -61,11 +61,12 @@ class _MicWaveState extends State<MicWave> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.active) return widget.child;
+    // بنية ثابتة سواء تحدّث صاحب الصوت أم لا: لو أرجعنا `widget.child` وحده عند السكوت لتغيّر موضعه في الشجرة
+    // عند بدء الكلام فيُعاد إنشاء الأفاتار وإطار SVGA (يختفي الإطار لحظة ثم يعود). لذلك نبدّل الرسّام فقط.
     return AnimatedBuilder(
       animation: c,
       builder: (_, child) => CustomPaint(
-        painter: _WavePainter(c.value, widget.color, widget.size),
+        painter: widget.active ? _WavePainter(c.value, widget.color, widget.size) : null,
         child: child,
       ),
       child: widget.child,
