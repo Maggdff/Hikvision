@@ -6,6 +6,8 @@ import { CHIPS, ITEMS, MAX_ROUND_BET } from './cat.js';
 export const CYCLE_MS = 30_000;
 export const BET_MS = 22_000;
 const TOTAL_W = ITEMS.reduce((a, b) => a + b.w, 0);
+/** رهان المجموعة: السلطة = الخضار (طماطم، فلفل، جزر، ذرة)، البيتزا = اللحوم (دجاجة، بقرة، سمكة، جمبري)؛ المبلغ يوضع على كل طبق. */
+export const GROUPS: Record<string, number[]> = { veg: [1, 3, 5, 7], meat: [0, 2, 4, 6] };
 
 /**
  * طاولة القط الجشع العالمية: جولة كل 30 ثانية (22 للرهان ثم 8 لإظهار النتيجة) يشترك فيها كل المستخدمين.
@@ -128,6 +130,19 @@ export class CatTableService {
     const lastId = lastRow ? Number(lastRow.round_id) : null;
     const lastMine = lastId !== null ? perRound.get(lastId) : undefined;
     const players = await c.query('SELECT count(DISTINCT uid)::int AS n FROM cat_bets WHERE round_id = $1', [cur]);
+    // الطبق الأكثر رهاناً في الجولة الحالية (علامة Hot) أثناء الرهان فقط
+    let hot: number | null = null;
+    if (betting) {
+      const h = await c.query('SELECT item FROM cat_bets WHERE round_id = $1 GROUP BY item HAVING SUM(amount) > 0 ORDER BY SUM(amount) DESC, item LIMIT 1', [cur]);
+      if (h.rows[0]) hot = Number(h.rows[0].item);
+    }
+    // أكبر 3 فائزين في آخر جولة مسوّاة
+    let winners: { uid: string; payout: number }[] = [];
+    if (lastRow) {
+      const w = await c.query(
+        'SELECT uid, amount FROM cat_bets WHERE round_id = $1 AND item = $2 ORDER BY amount DESC, uid LIMIT 3', [Number(lastRow.round_id), Number(lastRow.item)]);
+      winners = w.rows.map((x) => ({ uid: x.uid as string, payout: Number(x.amount) * ITEMS[Number(lastRow.item)]!.m }));
+    }
     const wid = await this.wallet(c, uid);
     return {
       roundId: cur,
@@ -143,6 +158,8 @@ export class CatTableService {
       log,
       balance: await this.balance(c, wid),
       bettors: players.rows[0].n,
+      hot,
+      winners,
     };
   }
 
@@ -161,6 +178,30 @@ export class CatTableService {
       await c.query(
         `INSERT INTO cat_bets(round_id, uid, item, amount) VALUES ($1,$2,$3,$4)
          ON CONFLICT (round_id, uid, item) DO UPDATE SET amount = cat_bets.amount + EXCLUDED.amount`, [cur, uid, i, amt]);
+      return this.view(c, uid, nowMs);
+    });
+  }
+
+  /** رهان مجموعة (السلطة/البيتزا): نفس المبلغ على كل أطباق المجموعة بعملية واحدة ذرّية. */
+  async betGroup(uid: string, group: unknown, amount: unknown) {
+    const items = typeof group === 'string' ? GROUPS[group] : undefined;
+    const amt = Number(amount);
+    if (!items || !CHIPS.includes(amt)) throw badRequest('invalid_action');
+    return this.tx(async (c, nowMs) => {
+      await this.closeAndSettle(c, nowMs);
+      if (nowMs % CYCLE_MS >= BET_MS) throw conflict('betting_closed');
+      const cur = Math.floor(nowMs / CYCLE_MS);
+      const wid = await this.wallet(c, uid);
+      const total = amt * items.length;
+      const sum = Number((await c.query('SELECT COALESCE(SUM(amount),0) AS s FROM cat_bets WHERE round_id = $1 AND uid = $2', [cur, uid])).rows[0].s);
+      if (sum + total > MAX_ROUND_BET) throw conflict('bet_limit');
+      if ((await this.balance(c, wid)) < total) throw conflict('insufficient_funds');
+      await this.move(c, `cat:${cur}:${uid}:bet:${randomUUID()}`, wid, await this.houseId(c), total, { kind: 'cat', round: cur, uid, group, stake: total });
+      for (const i of items) {
+        await c.query(
+          `INSERT INTO cat_bets(round_id, uid, item, amount) VALUES ($1,$2,$3,$4)
+           ON CONFLICT (round_id, uid, item) DO UPDATE SET amount = cat_bets.amount + EXCLUDED.amount`, [cur, uid, i, amt]);
+      }
       return this.view(c, uid, nowMs);
     });
   }

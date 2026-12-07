@@ -343,8 +343,8 @@ export function buildApp(deps?: AppDeps) {
     });
     api.get('/cat', async (req) => catTable.state(req.uid));
     api.post('/cat/bet', async (req) => {
-      const b = (req.body ?? {}) as { item?: unknown; amount?: unknown };
-      return catTable.bet(req.uid, b.item, b.amount);
+      const b = (req.body ?? {}) as { item?: unknown; amount?: unknown; group?: unknown };
+      return b.group !== undefined ? catTable.betGroup(req.uid, b.group, b.amount) : catTable.bet(req.uid, b.item, b.amount);
     });
     api.post('/cat/clear', async (req) => catTable.clear(req.uid));
     api.get<{ Params: { id: string }; Querystring: { seq?: string } }>('/games/:id', async (req) => {

@@ -26,8 +26,9 @@ class CatWheel extends StatelessWidget {
   final double pulse; // 0..1 نبض الإضاءة
   final double bulbPhase; // 0..1
   final bool excited, blink;
-  final int seconds;
-  final bool spinning;
+  final int seconds; // يُخفى إن كان صفرًا
+  final String label; // النص فوق العدّاد في المركز
+  final int hot; // الطبق الأكثر رهانًا (-1 لا شيء)
   final void Function(int) onTap;
   const CatWheel({
     super.key,
@@ -41,7 +42,8 @@ class CatWheel extends StatelessWidget {
     required this.excited,
     required this.blink,
     required this.seconds,
-    required this.spinning,
+    required this.label,
+    this.hot = -1,
     required this.onTap,
   });
 
@@ -59,7 +61,7 @@ class CatWheel extends StatelessWidget {
         for (var i = 0; i < n; i++) _plate(i, n, R, plate, c),
         Positioned(
           left: c.dx - hub / 2, top: c.dy - hub / 2, width: hub, height: hub,
-          child: _Hub(size: hub, bulbPhase: bulbPhase, excited: excited, blink: blink, seconds: seconds, spinning: spinning),
+          child: _Hub(size: hub, bulbPhase: bulbPhase, excited: excited, blink: blink, seconds: seconds, label: label),
         ),
       ]),
     );
@@ -94,6 +96,18 @@ class CatWheel extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                     decoration: BoxDecoration(color: CC.red, borderRadius: BorderRadius.circular(4), border: Border.all(color: Colors.white, width: 1.2)),
                     child: Text('الأعلى', style: TextStyle(fontSize: plate * .15, fontWeight: FontWeight.w800, color: Colors.white)),
+                  ),
+                ),
+              ),
+            if (hot == i)
+              Positioned(
+                top: -plate * .1, left: -plate * .08,
+                child: Transform.rotate(
+                  angle: -.14,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(color: const Color(0xFFE8321E), borderRadius: BorderRadius.circular(4), border: Border.all(color: Colors.white, width: 1.2)),
+                    child: Text('Hot', style: TextStyle(fontSize: plate * .15, fontWeight: FontWeight.w800, color: Colors.white)),
                   ),
                 ),
               ),
@@ -193,9 +207,10 @@ class _FramePainter extends CustomPainter {
 
 class _Hub extends StatelessWidget {
   final double size, bulbPhase;
-  final bool excited, blink, spinning;
+  final bool excited, blink;
   final int seconds;
-  const _Hub({required this.size, required this.bulbPhase, required this.excited, required this.blink, required this.seconds, required this.spinning});
+  final String label;
+  const _Hub({required this.size, required this.bulbPhase, required this.excited, required this.blink, required this.seconds, required this.label});
   @override
   Widget build(BuildContext context) {
     return Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
@@ -210,8 +225,8 @@ class _Hub extends StatelessWidget {
           painter: _PlankPainter(),
           child: Center(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(spinning ? 'القط يختار…' : 'حدد الرهان', style: TextStyle(fontSize: size * .075, fontWeight: FontWeight.w800, color: CC.goldLight, height: 1.1)),
-              if (!spinning) Text('${seconds}s', style: TextStyle(fontSize: size * .115, fontWeight: FontWeight.w900, color: Colors.white, height: 1.05, shadows: const [Shadow(color: CC.woodDark, blurRadius: 3, offset: Offset(0, 1.5))])),
+              Text(label, style: TextStyle(fontSize: size * .075, fontWeight: FontWeight.w800, color: CC.goldLight, height: 1.1)),
+              if (seconds > 0) Text('${seconds}s', style: TextStyle(fontSize: size * .115, fontWeight: FontWeight.w900, color: Colors.white, height: 1.05, shadows: const [Shadow(color: CC.woodDark, blurRadius: 3, offset: Offset(0, 1.5))])),
             ]),
           ),
         ),

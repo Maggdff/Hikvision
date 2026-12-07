@@ -21,6 +21,11 @@ class CatBoard extends StatefulWidget {
   final void Function(int) onChip, onBet;
   final VoidCallback onReady, onClear, onBack, onEnd, onNewGame;
   final Widget? extra;
+  final String phase; // betting | result (الطاولة العالمية)
+  final int resultLeft; // ثواني مرحلة النتيجة المتبقية
+  final int hot; // الطبق الأكثر رهانًا (-1 لا شيء)
+  final List<Map> winners; // أكبر الفائزين [{name, payout}]
+  final void Function(String)? onGroup; // veg | meat — يُخفي السلطة/البيتزا إن كان null
   const CatBoard({
     super.key,
     required this.mults,
@@ -50,6 +55,11 @@ class CatBoard extends StatefulWidget {
     required this.onEnd,
     required this.onNewGame,
     this.extra,
+    this.phase = 'betting',
+    this.resultLeft = 0,
+    this.hot = -1,
+    this.winners = const [],
+    this.onGroup,
   });
   @override
   State<CatBoard> createState() => _CatBoardState();
@@ -59,7 +69,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
   late final AnimationController spin = AnimationController(vsync: this, duration: const Duration(milliseconds: 4600));
   late final AnimationController idle = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat(reverse: true);
   late final AnimationController bulbs = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat();
-  late final AnimationController pop = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600));
+  late final AnimationController pop = AnimationController(vsync: this, duration: const Duration(milliseconds: 3400));
   late final AnimationController shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 480));
   int? seenSeq;
   int landed = -1;
@@ -111,15 +121,31 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
         Positioned.fill(child: CustomPaint(painter: FarmBackdropPainter())),
         SafeArea(
           child: LayoutBuilder(builder: (context, c) {
-            final w = c.maxWidth;
+            final w = c.maxWidth, h = c.maxHeight;
+            // الرأس + لوحة الرهان + الرصيد + النتائج بالارتفاع التقريبي؛ والباقي للعجلة
+            const fixed = 56.0 + 172 + 58 + 96;
+            final ws = ((h - fixed) / 1.02).clamp(w * .62, w * .92).toDouble();
             return SingleChildScrollView(
               child: Column(children: [
-                _header(w),
-                _wheelArea(w),
-                _betPanel(w),
-                _infoRow(w),
-                _results(w),
-                if (widget.over) _overBar(w),
+                // اللوحة الأساسية كلها تظهر في شاشة واحدة بلا تمرير (تُصغَّر تلقائيًا إن لزم)
+                SizedBox(
+                  width: w, height: h,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: w,
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        _header(w),
+                        _wheelArea(ws),
+                        _betPanel(w),
+                        _infoRow(w),
+                        _results(w),
+                        if (widget.over) _overBar(w),
+                      ]),
+                    ),
+                  ),
+                ),
                 if (widget.extra != null) Padding(padding: const EdgeInsets.fromLTRB(14, 10, 14, 0), child: Directionality(textDirection: TextDirection.rtl, child: widget.extra!)),
                 const SizedBox(height: 24),
               ]),
@@ -133,7 +159,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
   // ───────── الرأس ─────────
   Widget _header(double w) {
     return SizedBox(
-      height: 62,
+      height: 56,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(children: [
@@ -141,7 +167,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
           const SizedBox(width: 8),
           Expanded(
             child: SizedBox(
-              height: 46,
+              height: 40,
               child: CustomPaint(
                 painter: _BannerPainter(),
                 child: Center(child: OutText('القط الجشع', 22, sw: 5)),
@@ -154,7 +180,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
             transitionBuilder: (ch, a) => SlideTransition(position: Tween(begin: const Offset(0, -.8), end: Offset.zero).animate(a), child: FadeTransition(opacity: a, child: ch)),
             child: Container(
               key: ValueKey(widget.round),
-              width: 52, height: 46,
+              width: 52, height: 42,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [CC.cream, CC.creamDark]),
@@ -175,7 +201,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
   Widget _roundBtn(IconData i, Color a, Color b, VoidCallback onTap) => GestureDetector(
         onTap: onTap,
         child: Container(
-          width: 46, height: 46,
+          width: 42, height: 42,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [a, b]),
@@ -194,12 +220,24 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
       builder: (_, __) {
         final running = spin.isAnimating;
         final e = Curves.easeOutCubic.transform(spin.value);
-        final rot = landed < 0 ? 0.0 : -4 * math.pi * (1 - e);
         final total = 3 * n + (landed < 0 ? 0 : landed);
         final hop = landed < 0 ? -1 : (e * total).floor() % n;
         final lit = running ? hop : (landed >= 0 && pop.value > 0 && pop.value < 1 ? landed : -1);
         final shakeX = math.sin(shake.value * math.pi * 7) * (1 - shake.value) * 6;
         final side = w;
+        // العجلة ثابتة؛ الإضاءة تجري بين الأطباق وتتباطأ حتى تقف على الفائز
+        final String label;
+        final int secs;
+        if (running) {
+          label = 'النتيجة قادمة';
+          secs = widget.resultLeft;
+        } else if (widget.phase == 'result') {
+          label = 'Show Time';
+          secs = 0;
+        } else {
+          label = 'حدد الرهان';
+          secs = widget.secondsLeft;
+        }
         return SizedBox(
           width: w, height: side * 1.02,
           child: Stack(clipBehavior: Clip.none, children: [
@@ -209,28 +247,45 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
                 side: side,
                 mults: widget.mults,
                 lit: lit,
-                rot: running ? rot : 0,
+                rot: 0,
+                hot: widget.phase == 'betting' ? widget.hot : -1,
                 bets: widget.myBets,
                 pulse: idle.value,
                 bulbPhase: bulbs.value,
                 excited: running,
                 blink: idle.value > .95,
-                seconds: widget.secondsLeft,
-                spinning: running,
+                seconds: secs,
+                label: label,
                 onTap: (i) {
                   if (widget.canBet && !running) widget.onBet(i);
                 },
               ),
             ),
-            // السلة: إجمالي رهاني
-            Positioned(left: w * .02, bottom: w * .03, width: w * .24, child: _prop(CustomPaint(size: Size(w * .2, w * .17), painter: BasketPainter()), 'رهاني', fmt(widget.spent), w)),
-            // القدر: ربح الجولة
-            Positioned(right: w * .02, bottom: w * .03, width: w * .24, child: _prop(CustomPaint(size: Size(w * .2, w * .18), painter: PotPainter()), 'آخر جولة', widget.last == null ? '—' : (widget.myDelta > 0 ? '+${fmt(widget.myDelta)}' : fmt(widget.myDelta)), w)),
+            if (widget.onGroup != null) ...[
+              // السلطة: رهان على كل الخضار دفعة واحدة
+              Positioned(left: w * .02, bottom: w * .03, width: w * .24, child: _groupBtn('veg', CustomPaint(size: Size(w * .2, w * .17), painter: BasketPainter()), 'السلطة', running, w)),
+              // البيتزا: رهان على كل اللحوم دفعة واحدة
+              Positioned(right: w * .02, bottom: w * .03, width: w * .24, child: _groupBtn('meat', CustomPaint(size: Size(w * .2, w * .17), painter: _PizzaPainter()), 'البيتزا', running, w)),
+            ] else ...[
+              // السلة: إجمالي رهاني
+              Positioned(left: w * .02, bottom: w * .03, width: w * .24, child: _prop(CustomPaint(size: Size(w * .2, w * .17), painter: BasketPainter()), 'رهاني', fmt(widget.spent), w)),
+              // القدر: ربح الجولة
+              Positioned(right: w * .02, bottom: w * .03, width: w * .24, child: _prop(CustomPaint(size: Size(w * .2, w * .18), painter: PotPainter()), 'آخر جولة', widget.last == null ? '—' : (widget.myDelta > 0 ? '+${fmt(widget.myDelta)}' : fmt(widget.myDelta)), w)),
+            ],
             // نتيجة الجولة
             if (pop.value > 0 && pop.value < 1) _popup(w),
           ]),
         );
       },
+    );
+  }
+
+  Widget _groupBtn(String group, Widget art, String label, bool running, double w) {
+    final on = widget.canBet && !running;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: on ? () => widget.onGroup!(group) : null,
+      child: Opacity(opacity: on ? 1 : .6, child: _prop(art, label, '×4  ${fmt(widget.chip * 4)}', w)),
     );
   }
 
@@ -277,10 +332,27 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Text('وقف القط عند $item', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: CC.ink)),
                   const SizedBox(height: 4),
-                  if (d == 0)
+                  if (d == 0 && widget.spent == 0)
+                    const SizedBox.shrink() // لم تراهن في هذه الجولة
+                  else if (d == 0)
                     const Text('لا ربح ولا خسارة', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: CC.wood))
                   else
                     OutText(d > 0 ? 'ربحت +${fmt(d)}' : 'خسرت ${fmt(-d)}', 26, fill: d > 0 ? Colors.white : const Color(0xFFFFB3B3), sw: 6),
+                  if (widget.winners.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    const Text('أكبر الفائزين', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: CC.wood)),
+                    for (var k = 0; k < widget.winners.length && k < 3; k++)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text(const ['🥇', '🥈', '🥉'][k], style: const TextStyle(fontSize: 15)),
+                          const SizedBox(width: 6),
+                          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 110), child: Text('${widget.winners[k]['name'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: CC.ink))),
+                          const SizedBox(width: 8),
+                          Text('+${fmt((widget.winners[k]['payout'] as num).toInt())}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: CC.greenDark)),
+                        ]),
+                      ),
+                  ],
                 ]),
               ),
             ),
@@ -303,7 +375,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
           child: CustomPaint(
             painter: _PanelPainter(),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 26, 10, 12),
+              padding: const EdgeInsets.fromLTRB(10, 22, 10, 8),
               child: Column(children: [
                 Row(children: [
                   _arrow(Icons.chevron_left_rounded, () => step(-1)),
@@ -316,9 +388,9 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
                             duration: const Duration(milliseconds: 150),
                             transform: Matrix4.translationValues(0, chips[i] == widget.chip ? -5 : 0, 0),
                             child: Column(mainAxisSize: MainAxisSize.min, children: [
-                              SizedBox(width: 56, height: 58, child: CustomPaint(painter: ChipPainter(chipColors[i % chipColors.length], chips[i] == widget.chip))),
+                              SizedBox(width: 46, height: 48, child: CustomPaint(painter: ChipPainter(chipColors[i % chipColors.length], chips[i] == widget.chip))),
                               const SizedBox(height: 2),
-                              OutText(fmt(chips[i]), 14, fill: Colors.white, sw: 4),
+                              OutText(fmt(chips[i]), 13, fill: Colors.white, sw: 4),
                             ]),
                           ),
                         ),
@@ -326,14 +398,14 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
                   ),
                   _arrow(Icons.chevron_right_rounded, () => step(1)),
                 ]),
-                const SizedBox(height: 10),
+                const SizedBox(height: 6),
                 Row(children: [
                   SizedBox(width: 92, child: _btn('مسح', Icons.refresh_rounded, CC.gold, CC.goldDark, widget.canBet && widget.spent > 0 ? widget.onClear : null)),
                   const SizedBox(width: 10),
                   Expanded(
                     child: widget.instant
                         ? Container(
-                            height: 50,
+                            height: 42,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(color: CC.woodDark.withValues(alpha: .4), borderRadius: BorderRadius.circular(16), border: Border.all(color: CC.goldLight.withValues(alpha: .7), width: 1.6)),
                             child: Text('اضغط على الطبق لتراهن — رهانك ${fmt(widget.spent)}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: CC.goldLight)),
@@ -359,7 +431,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
   Widget _arrow(IconData i, VoidCallback onTap) => GestureDetector(
         onTap: onTap,
         child: Container(
-          width: 32, height: 44,
+          width: 30, height: 40,
           decoration: BoxDecoration(color: CC.woodDark.withValues(alpha: .35), borderRadius: BorderRadius.circular(10), border: Border.all(color: CC.goldLight.withValues(alpha: .8), width: 1.6)),
           child: Icon(i, color: CC.goldLight, size: 28),
         ),
@@ -370,7 +442,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
         child: Opacity(
           opacity: onTap == null ? .55 : 1,
           child: Container(
-            height: 50,
+            height: 42,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [a, b]),
@@ -390,7 +462,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
   Widget _infoRow(double w) {
     Widget pill(Widget lead, String label, String value) => Expanded(
           child: Container(
-            height: 54,
+            height: 46,
             decoration: BoxDecoration(
               gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [CC.cream, CC.creamDark]),
               borderRadius: BorderRadius.circular(20),
@@ -406,14 +478,14 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
         );
     final d = widget.myDelta;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
       child: Row(children: [
         pill(const Icon(Icons.emoji_events_rounded, color: CC.goldDark, size: 22), 'آخر جولة', widget.last == null ? '—' : (d > 0 ? '+${fmt(d)}' : fmt(d))),
         const SizedBox(width: 8),
         GestureDetector(
           onTap: _openLog,
           child: Container(
-            width: 104, height: 54,
+            width: 104, height: 46,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF55B2FF), CC.blueDark]),
@@ -470,19 +542,19 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
   Widget _results(double w) {
     final recent = widget.history.length > 8 ? widget.history.sublist(widget.history.length - 8) : widget.history;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 14, 10, 0),
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
       child: Stack(clipBehavior: Clip.none, children: [
         Padding(
-          padding: const EdgeInsets.only(top: 14),
+          padding: const EdgeInsets.only(top: 12),
           child: CustomPaint(
             painter: _PanelPainter(),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 24, 10, 10),
+              padding: const EdgeInsets.fromLTRB(10, 20, 10, 8),
               child: Row(children: [
                 GestureDetector(
                   onTap: _openLog,
                   child: Container(
-                    width: 44, height: 44,
+                    width: 38, height: 38,
                     decoration: BoxDecoration(shape: BoxShape.circle, color: CC.woodDark.withValues(alpha: .35), border: Border.all(color: CC.goldLight, width: 2)),
                     child: const Icon(Icons.history_rounded, color: CC.goldLight, size: 26),
                   ),
@@ -490,7 +562,7 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
                 const SizedBox(width: 8),
                 Expanded(
                   child: SizedBox(
-                    height: 48,
+                    height: 42,
                     child: recent.isEmpty
                         ? const Center(child: Text('ستظهر النتائج هنا', style: TextStyle(color: CC.cream, fontWeight: FontWeight.w700)))
                         : Row(mainAxisAlignment: MainAxisAlignment.end, children: [
@@ -499,14 +571,14 @@ class _CatBoardState extends State<CatBoard> with TickerProviderStateMixin {
                                 padding: const EdgeInsets.only(left: 5),
                                 child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
                                   Container(
-                                    width: 40, height: 40,
+                                    width: 36, height: 36,
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
                                       gradient: const RadialGradient(colors: [Color(0xFFFFF8DD), CC.creamDark]),
                                       border: Border.all(color: i == recent.length - 1 ? CC.goldLight : CC.woodDark, width: i == recent.length - 1 ? 3 : 2),
                                     ),
-                                    padding: const EdgeInsets.all(4),
-                                    child: FoodIcon(recent[i], 32),
+                                    padding: const EdgeInsets.all(3),
+                                    child: FoodIcon(recent[i], 30),
                                   ),
                                   if (i == recent.length - 1)
                                     Positioned(
@@ -597,4 +669,26 @@ class _PanelPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PanelPainter o) => false;
+}
+
+
+/// أيقونة البيتزا لزر رهان اللحوم.
+class _PizzaPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size s) {
+    final c = s.center(Offset.zero);
+    final r = s.shortestSide / 2;
+    canvas.drawCircle(c + const Offset(0, 3), r, fillP(Colors.black.withValues(alpha: .25)));
+    canvas.drawCircle(c, r, fillP(const Color(0xFFD98E3A)));
+    canvas.drawCircle(c, r, strokeP(CC.woodDark, 2));
+    canvas.drawCircle(c, r * .84, fillP(const Color(0xFFFFC94D)));
+    for (var i = 0; i < 6; i++) {
+      final a = i * math.pi / 3 + .3;
+      canvas.drawCircle(c + Offset(math.cos(a), math.sin(a)) * r * .5, r * .16, fillP(const Color(0xFFD7392B)));
+    }
+    canvas.drawCircle(c, r * .14, fillP(const Color(0xFFD7392B)));
+  }
+
+  @override
+  bool shouldRepaint(_PizzaPainter o) => false;
 }

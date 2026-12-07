@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api.dart';
 import '../core/colors.dart';
+import '../core/profiles.dart';
 import 'cat/screen.dart';
 import 'widgets.dart';
 
@@ -18,8 +19,12 @@ class _CatTableScreenState extends State<CatTableScreen> {
   Map? st;
   DateTime? at;
   int chip = 10;
-  bool busy = false;
+  bool busy = false; // طلب جارٍ (يمنع الاستعلام الدوري فقط)
   String? error;
+  // رهانات محلية لم يؤكدها الخادم بعد: تتراكم الضغطات فورًا وتُرسل بالترتيب
+  final List<int> _extra = List.filled(8, 0);
+  final List<_Pending> _queue = [];
+  bool _draining = false;
   Timer? poll, tick;
 
   @override
@@ -48,7 +53,7 @@ class _CatTableScreenState extends State<CatTableScreen> {
     if (busy) return;
     try {
       final m = await Api.i.get('/cat') as Map;
-      if (mounted) setState(() { _set(m); error = null; });
+      if (mounted && !busy && !_draining) setState(() { _set(m); error = null; });
     } on ApiException catch (e) {
       if (mounted && st == null) setState(() => error = e.message);
     }
@@ -63,21 +68,66 @@ class _CatTableScreenState extends State<CatTableScreen> {
     }
   }
 
-  Future<void> _act(String path, [Map<String, dynamic>? body]) async {
-    if (busy) return;
-    setState(() => busy = true);
+  void _enqueue(_Pending p) {
+    for (final it in p.items) {
+      _extra[it] += p.amount;
+    }
+    _queue.add(p);
+    setState(() {});
+    _drain();
+  }
+
+  void _undo(_Pending p) {
+    for (final it in p.items) {
+      _extra[it] = (_extra[it] - p.amount).clamp(0, 1 << 30);
+    }
+  }
+
+  Future<void> _drain() async {
+    if (_draining) return;
+    _draining = true;
+    while (_queue.isNotEmpty && mounted) {
+      final p = _queue.removeAt(0);
+      busy = true;
+      try {
+        final m = await Api.i.post(p.path, body: p.body) as Map;
+        if (mounted) setState(() { _undo(p); _set(m); });
+      } on ApiException catch (e) {
+        if (mounted) {
+          setState(() => _undo(p));
+          toast(context, _msg(e));
+        }
+      }
+    }
+    busy = false;
+    _draining = false;
+    if (mounted) setState(() {});
+  }
+
+  void _bet(int i) => _enqueue(_Pending('/cat/bet', {'item': i, 'amount': chip}, [i], chip));
+  void _group(String g) => _enqueue(_Pending('/cat/bet', {'group': g, 'amount': chip}, g == 'veg' ? const [1, 3, 5, 7] : const [0, 2, 4, 6], chip));
+
+  Future<void> _clear() async {
+    // الرهانات التي لم تُرسل بعد تُلغى محليًا، ثم يُرسل المسح بعد الطلب الجاري
+    for (final p in _queue) {
+      _undo(p);
+    }
+    _queue.clear();
+    setState(() {});
+    while (_draining && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 40)); // ننتظر الطلب الجاري كي لا يصل بعد المسح
+    }
     try {
-      final m = await Api.i.post(path, body: body) as Map;
+      final m = await Api.i.post('/cat/clear') as Map;
       if (mounted) setState(() => _set(m));
     } on ApiException catch (e) {
       if (mounted) toast(context, _msg(e));
     }
-    if (mounted) setState(() => busy = false);
   }
 
-  int _secs() {
+  int _left() {
     final s = st, a = at;
-    if (s == null || a == null || s['phase'] != 'betting') return 0;
+    if (s == null || a == null) return 0;
     final left = (s['msLeft'] as num).toInt() - DateTime.now().difference(a).inMilliseconds;
     return left <= 0 ? 0 : (left / 1000).ceil();
   }
@@ -97,7 +147,14 @@ class _CatTableScreenState extends State<CatTableScreen> {
   }
 
   Widget _board(Map s) {
-    final myBets = (s['myBets'] as List).map((e) => (e as num).toInt()).toList();
+    final srv = (s['myBets'] as List).map((e) => (e as num).toInt()).toList();
+    final myBets = [for (var i = 0; i < srv.length; i++) srv[i] + _extra[i]];
+    final pendingCost = _extra.fold<int>(0, (a, x) => a + x);
+    final winners = ((s['winners'] as List?) ?? const []).cast<Map>().map((w) {
+      final uid = w['uid'] as String;
+      if (Profiles.peek(uid) == null) Profiles.get(uid).then((_) { if (mounted) setState(() {}); });
+      return {'name': Profiles.peek(uid)?.name ?? '…', 'payout': w['payout']};
+    }).toList();
     final spent = myBets.fold<int>(0, (a, x) => a + x);
     final last = s['last'] as Map?;
     final betting = s['phase'] == 'betting';
@@ -109,22 +166,27 @@ class _CatTableScreenState extends State<CatTableScreen> {
       history: ((s['history'] as List?) ?? const []).map((e) => (e as num).toInt()).toList(),
       myBets: myBets,
       chip: chip,
-      score: (s['balance'] as num).toInt(),
+      score: (s['balance'] as num).toInt() - pendingCost,
       spent: spent,
       round: ((s['roundId'] as num).toInt()) % 10000,
       rounds: 0,
-      secondsLeft: _secs(),
+      secondsLeft: betting ? _left() : 0,
+      phase: s['phase'] as String,
+      resultLeft: betting ? 0 : _left(),
+      hot: (s['hot'] as num?)?.toInt() ?? -1,
+      winners: winners,
+      onGroup: _group,
       myDelta: last == null ? 0 : (last['delta'] as num).toInt(),
-      canBet: betting && !busy,
+      canBet: betting,
       ready: false,
       over: false,
       isHost: false,
       winnerText: null,
       instant: true,
       onChip: (v) => setState(() => chip = v),
-      onBet: (i) => _act('/cat/bet', {'item': i, 'amount': chip}),
+      onBet: _bet,
       onReady: () {},
-      onClear: () => _act('/cat/clear'),
+      onClear: _clear,
       onBack: () => Navigator.maybePop(context),
       onEnd: () {},
       onNewGame: () {},
@@ -139,4 +201,12 @@ class _CatTableScreenState extends State<CatTableScreen> {
       ),
     );
   }
+}
+
+class _Pending {
+  final String path;
+  final Map<String, dynamic> body;
+  final List<int> items;
+  final int amount;
+  _Pending(this.path, this.body, this.items, this.amount);
 }

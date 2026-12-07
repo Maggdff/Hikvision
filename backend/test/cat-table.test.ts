@@ -64,4 +64,25 @@ d('Greedy Cat global table (Postgres)', () => {
     expect(await eco.getBalance('uid-c')).toBe(3000 + 2000 * 5);       // طماطم فازت: 2000 × 5
     expect(v.myBets.every((x: number) => x === 0)).toBe(true);
   });
+
+  it('group bets (salad/pizza), hot plate and top-3 winners', async () => {
+    await eco.grant('admin', 'uid-g', 5000, 'test grant', 'cat-grant-g-1');
+    await eco.grant('admin', 'uid-h', 5000, 'test grant', 'cat-grant-h-1');
+    await expect(svc.betGroup('uid-g', 'nope', 10)).rejects.toThrow();
+    await expect(svc.betGroup('uid-g', 'veg', 7)).rejects.toThrow();
+    await svc.betGroup('uid-g', 'veg', 100);                            // طماطم/فلفل/جزر/ذرة × 100
+    expect(await eco.getBalance('uid-g')).toBe(4600);
+    const v = await svc.state('uid-g');
+    expect([1, 3, 5, 7].map((i) => v.myBets[i])).toEqual([100, 100, 100, 100]);
+    expect([0, 2, 4, 6].every((i) => v.myBets[i] === 0)).toBe(true);
+    await svc.bet('uid-h', 6, 500);
+    expect((await svc.state('uid-g')).hot).toBe(6);                     // الجمبري الأكثر رهاناً
+    await expect(svc.betGroup('uid-g', 'meat', 500)).rejects.toThrow(); // 400 + 2000 > سقف 2000
+    expect(await eco.getBalance('uid-g')).toBe(4600);
+    now += 23_000;                                                      // الفائز: طماطم ×5
+    const res = await svc.state('uid-g');
+    expect(res.hot).toBeNull();
+    expect(res.winners).toEqual([{ uid: 'uid-g', payout: 500 }]);
+    expect(await eco.getBalance('uid-g')).toBe(5100);
+  });
 });
