@@ -11,7 +11,6 @@ import 'geo.dart';
 
 const _tokenAsset = <String>['assets/ludo/token_red.png', 'assets/ludo/token_green.png', 'assets/ludo/token_yellow.png', 'assets/ludo/token_blue.png'];
 const _ludoColors = <Color>[Color(0xFFE53935), Color(0xFF2EBF4F), Color(0xFFFFC107), Color(0xFF1E88FF)];
-const _colorNames = <String>['الأحمر', 'الأخضر', 'الأصفر', 'الأزرق'];
 
 class _Cap {
   final int by, piece;
