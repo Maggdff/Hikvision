@@ -686,11 +686,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final s = state;
+    final mq = MediaQuery.of(context);
+    final kbLift = (mq.viewInsets.bottom - mq.padding.bottom).clamp(0.0, double.infinity);
     return PopScope(
       canPop: false,
       onPopInvoked: (didPop) { if (!didPop) _minimize(); },
       child: Scaffold(
       backgroundColor: C.ink,
+      // لا نُصغّر الجسم عند ظهور لوحة المفاتيح، وإلا أُعيد قياس طبقات الحركات (SVGA والسيارات والخلفية) فتتشوّه؛
+      // نرفع محتوى الغرفة فقط بمقدار اللوحة (انظر kbLift) وتبقى الحركات بحجمها الكامل.
+      resizeToAvoidBottomInset: false,
       body: Stack(children: [
         if (s?.themeId != null) Positioned.fill(child: _ThemeBackdrop(themeId: s!.themeId!)),
         SafeArea(
@@ -704,7 +709,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                 : s == null
                     ? const Loading()
                     : Stack(children: [
-                        _content(s),
+                        Padding(padding: EdgeInsets.only(bottom: kbLift), child: _content(s)),
                         if (effect != null) Positioned.fill(child: GiftEffect(gift: effect!, onDone: () => setState(() => effect = null))),
                         if (carNow != null) Positioned.fill(child: CarEntryEffect(key: ValueKey(carNow), url: carNow!, onDone: _carDone)),
                         if (banner != null)
