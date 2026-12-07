@@ -443,7 +443,7 @@ class _RoomCard extends StatelessWidget {
   const _RoomCard({required this.room, required this.side, required this.onClose});
 
   static String _gameName(String k) => const {
-        'uno': 'UNO', 'chess': 'شطرنج', 'carrom': 'كاروم', 'wheel': 'العجلة', 'cat': 'القط',
+        'uno': 'UNO', 'chess': 'شطرنج', 'carrom': 'كاروم', 'ludo': 'لودو', 'wheel': 'العجلة', 'cat': 'القط',
       }[k] ?? 'لعبة';
 
   static const _tagColors = <Color>[Color(0xFF19D3A2), Color(0xFF1DB9C3), Color(0xFFFF7A59), Color(0xFF8E7CF0)];

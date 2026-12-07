@@ -8,6 +8,7 @@ import '../core/colors.dart';
 import '../core/profiles.dart';
 import 'cat/screen.dart';
 import 'carrom/board.dart';
+import 'ludo/board.dart';
 import 'chess/board_art.dart';
 import 'chess/chrome.dart';
 import 'chess_board.dart';
@@ -128,6 +129,9 @@ class _GameScreenState extends State<GameScreen> {
       case 'host_only': return 'البدء للمضيف فقط';
       case 'host_or_staff_only': return 'الإلغاء لمنشئ اللعبة أو مشرف الغرفة';
       case 'game_not_playing': return 'انتهت اللعبة';
+      case 'already_rolled': return 'رميت النرد بالفعل — حرّك قطعة';
+      case 'roll_first': return 'ارمِ النرد أولاً';
+      case 'game_finished': return 'انتهت اللعبة';
       default: return e.message;
     }
   }
@@ -493,7 +497,26 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  Widget _ludo(Map g) {
+    return LudoBoard(
+      key: ValueKey('ludo-${g['id']}'),
+      board: g['board'] as Map,
+      me: me,
+      secondsLeft: _secondsLeft(g),
+      busy: busy,
+      onRoll: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'roll'})),
+      onMove: (piece) => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'move', 'piece': piece})),
+      onResign: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'resign'})),
+      onExit: () => Navigator.pop(context),
+      onNewGame: () => _do(() async {
+        final r = await Api.i.post(_createPath, body: {'kind': 'ludo'}) as Map;
+        gameId = r['id'] as String;
+      }),
+    );
+  }
+
   Widget _board(Map g) {
+    if (g['kind'] == 'ludo') return _ludo(g);
     if (g['kind'] == 'carrom') return _carrom(g);
     if (g['kind'] == 'cat') return _cat(g);
     if (g['kind'] == 'chess') return _chess(g);
@@ -608,7 +631,7 @@ class _GameScreenState extends State<GameScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text('لا توجد لعبة نشطة في الغرفة', style: plex(14, color: C.muted)),
           const SizedBox(height: 16),
-          for (final k in const [['uno', 'ابدأ UNO'], ['chess', 'ابدأ الشطرنج'], ['wheel', 'ابدأ عجلة الحظ'], ['carrom', 'ابدأ الكاروم']])
+          for (final k in const [['uno', 'ابدأ UNO'], ['chess', 'ابدأ الشطرنج'], ['wheel', 'ابدأ عجلة الحظ'], ['carrom', 'ابدأ الكاروم'], ['ludo', 'ابدأ لودو']])
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: _btn(k[1], () => _do(() async {
@@ -632,7 +655,7 @@ class _GameScreenState extends State<GameScreen> {
           backgroundColor: C.ink,
           elevation: 0,
           iconTheme: const IconThemeData(color: C.cream),
-          title: Text(g?['kind'] == 'carrom' ? 'الكاروم' : g?['kind'] == 'chess' ? 'الشطرنج' : g?['kind'] == 'wheel' ? 'عجلة الحظ' : g?['kind'] == 'cat' ? 'القط الجشع' : (g?['kind'] == 'uno' ? 'UNO' : 'الألعاب'), style: kufi(18)),
+          title: Text(g?['kind'] == 'ludo' ? 'لودو' : g?['kind'] == 'carrom' ? 'الكاروم' : g?['kind'] == 'chess' ? 'الشطرنج' : g?['kind'] == 'wheel' ? 'عجلة الحظ' : g?['kind'] == 'cat' ? 'القط الجشع' : (g?['kind'] == 'uno' ? 'UNO' : 'الألعاب'), style: kufi(18)),
           actions: [
             if (g != null && g['status'] == 'playing' && host)
               TextButton(onPressed: () => _do(() => Api.i.post('/games/$gameId/cancel')), child: Text('إنهاء اللعبة', style: plex(13, color: C.red))),

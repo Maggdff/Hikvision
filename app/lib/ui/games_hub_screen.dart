@@ -11,7 +11,7 @@ import 'cat_table_screen.dart';
 import 'game_screen.dart';
 import 'widgets.dart';
 
-const _kindNames = <String, String>{'uno': 'UNO', 'chess': 'الشطرنج', 'wheel': 'عجلة الحظ', 'carrom': 'الكاروم'};
+const _kindNames = <String, String>{'uno': 'UNO', 'chess': 'الشطرنج', 'wheel': 'عجلة الحظ', 'carrom': 'الكاروم', 'ludo': 'لودو'};
 
 /// ركن الألعاب العام: القط الجشع (طاولة عالمية) وطاولات مفتوحة لأي مستخدم، بلا حاجة لدخول غرفة.
 class GamesHubScreen extends StatefulWidget {
@@ -100,12 +100,12 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
           const SizedBox(height: 4),
           Text('يراها ويدخلها أي مستخدم من قائمة الطاولات المفتوحة', style: plex(12, color: Y.muted)),
           const SizedBox(height: 12),
-          Row(children: [
-            for (final k in _kindNames.entries) ...[
-              Expanded(child: _kindTile(k.key, k.value)),
-              if (k.key != _kindNames.keys.last) const SizedBox(width: 10),
-            ],
-          ]),
+          LayoutBuilder(builder: (context, c) {
+            final tw = (c.maxWidth - 20) / 3; // ثلاثة في الصف (الألعاب أكثر من أربع)
+            return Wrap(spacing: 10, runSpacing: 10, children: [
+              for (final k in _kindNames.entries) SizedBox(width: tw, child: _kindTile(k.key, k.value)),
+            ]);
+          }),
           const SizedBox(height: 24),
           Text('طاولات مفتوحة', style: kufi(16, color: Y.ink)),
           const SizedBox(height: 10),
