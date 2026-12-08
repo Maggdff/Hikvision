@@ -35,6 +35,17 @@ export class ExtrasService {
     }));
   }
 
+  /** المساهمات الماسية: أعلى المرسلين للغرفة، خلال 24 ساعة أو الإجمالي. */
+  async contributors(roomId: string, day: boolean): Promise<{ total: number; rows: { uid: string; coins: number }[] }> {
+    const since = day ? `AND created_at > now() - interval '24 hours'` : '';
+    const r = await this.pool.query(
+      `SELECT sender_uid, sum(price_coins)::bigint AS coins FROM room_gifts WHERE room_id = $1 ${since} GROUP BY sender_uid ORDER BY coins DESC LIMIT 50`,
+      [roomId],
+    );
+    const t = await this.pool.query(`SELECT COALESCE(sum(price_coins), 0)::bigint AS coins FROM room_gifts WHERE room_id = $1 ${since}`, [roomId]);
+    return { total: Number(t.rows[0].coins), rows: r.rows.map((x) => ({ uid: x.sender_uid as string, coins: Number(x.coins) })) };
+  }
+
   // ---- لحظات ----
   async addMoment(uid: string, body: unknown, image: unknown): Promise<Moment> {
     const text = typeof body === 'string' ? body.trim() : '';
