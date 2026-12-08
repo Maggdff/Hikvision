@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/api.dart';
 import '../core/colors.dart';
@@ -8,6 +9,7 @@ import '../core/countries.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
 import 'chat_screen.dart';
+import 'edit_profile_screen.dart';
 import '../core/vip_styles.dart';
 import 'moments_screen.dart';
 import 'family_screen.dart';
@@ -160,61 +162,127 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         ),
       );
 
-  Widget _cover() {
+  Future<void> _edit() async {
+    final ok = await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditProfileScreen()));
+    if (ok == true) _load();
+  }
+
+  Widget _chip(Widget child, Color bg) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(11)),
+        child: child,
+      );
+
+  /// الغلاف: صورة كبيرة بعرض الشاشة (كما في YoHo) مع الصورة الشخصية والاسم والمستويات والمعرّف فوقها،
+  /// وتنتهي بحافة بيضاء مستديرة تبدأ منها اللوحة السفلية.
+  Widget _cover(double h) {
     final vs = VipStyles.peek(widget.uid);
-    final decor = vs != null && (vs.has('profile_decor') || vs.has('profile_effect'));
     final hideCountry = vs != null && vs.has('hide_country');
+    final cname = !hideCountry && country != null ? kCountries[country] : null;
     return SizedBox(
-      height: 250,
+      height: h,
       child: Stack(fit: StackFit.expand, children: [
         if (photos.isNotEmpty)
-          Image.network(photos.first, fit: BoxFit.cover, cacheWidth: 900, errorBuilder: (_, __, ___) => const DecoratedBox(decoration: BoxDecoration(gradient: Y.pageGradient)))
+          Image.network(photos.first, fit: BoxFit.cover, cacheWidth: 1000, errorBuilder: (_, __, ___) => const DecoratedBox(decoration: BoxDecoration(gradient: Y.pageGradient)))
         else
-          const DecoratedBox(decoration: BoxDecoration(gradient: Y.pageGradient)),
+          const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF19D3A2), Color(0xFF1DB9C3)]))),
         const DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x33000000), Color(0x00000000), Color(0x99000000)]),
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55000000), Color(0x00000000), Color(0x00000000), Color(0xAA000000)], stops: [0, .25, .6, 1]),
           ),
         ),
         PositionedDirectional(
-          start: 18, end: 18, bottom: 16,
-          child: Row(children: [
+          start: 18, end: 18, bottom: 40,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Container(
-              padding: decor ? const EdgeInsets.all(3) : EdgeInsets.zero,
-              decoration: decor ? const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFFF6E3B4), Color(0xFFC79A3E), Color(0xFFF6E3B4)])) : null,
-              child: Avatar(name: name, key2: widget.uid, size: 64, frame: frame, frameUrl: vs?.frameUrl),
+              padding: const EdgeInsets.all(2.5),
+              decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+              child: Avatar(name: name, key2: widget.uid, size: 84, frame: frame, frameUrl: vs?.frameUrl),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Row(children: [
-                  Flexible(child: Text(name, style: kufi(22, color: vs?.nameColor ?? Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  if (vs != null && vs.has('vip_icon')) ...[const SizedBox(width: 8), VipTag(vs.level)],
+            const SizedBox(height: 10),
+            Row(children: [
+              Flexible(child: Text(name, style: kufi(27, color: vs?.nameColor ?? Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            ]),
+            const SizedBox(height: 6),
+            Row(children: [
+              _chip(Row(mainAxisSize: MainAxisSize.min, children: [
+                Text('${wealth?.level ?? 1}', style: plex(12, w: FontWeight.w800, color: Colors.white)),
+                const SizedBox(width: 3),
+                const Icon(Icons.star_rounded, size: 13, color: Colors.white),
+              ]), Y.mint),
+              const SizedBox(width: 6),
+              _chip(Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.favorite_rounded, size: 12, color: Colors.white),
+                const SizedBox(width: 3),
+                Text('${charm?.level ?? 1}', style: plex(12, w: FontWeight.w800, color: Colors.white)),
+              ]), Y.pink),
+              if (vs != null && vs.has('vip_icon')) ...[const SizedBox(width: 6), VipTag(vs.level)],
+            ]),
+            const SizedBox(height: 8),
+            Row(children: [
+              GestureDetector(
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: username));
+                  toast(context, 'تم نسخ المعرّف');
+                },
+                behavior: HitTestBehavior.opaque,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('ID:$username', textDirection: TextDirection.ltr, style: plex(13, color: Colors.white)),
+                  const SizedBox(width: 5),
+                  const Icon(Icons.copy_rounded, size: 15, color: Colors.white),
                 ]),
-                const SizedBox(height: 4),
-                Text('ID:$username${!hideCountry && country != null && kCountries[country] != null ? '  ·  ${kCountries[country]}' : ''}',
-                    style: plex(12.5, color: Colors.white70)),
-              ]),
-            ),
+              ),
+              if (cname != null) Text('   |   $cname', style: plex(12.5, color: Colors.white)),
+              Text('   |   المشجعون: $followers', style: plex(12.5, color: Colors.white)),
+            ]),
           ]),
+        ),
+        Positioned(
+          left: 0, right: 0, bottom: -1,
+          child: Container(
+            height: 28,
+            decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+          ),
         ),
       ]),
     );
   }
 
+  Widget _section(String title, String? action, Widget child, {VoidCallback? onAction}) => Padding(
+        padding: const EdgeInsets.only(bottom: 18),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Text(title, style: kufi(16, color: Y.ink)),
+            const Spacer(),
+            if (action != null)
+              GestureDetector(
+                onTap: onAction,
+                behavior: HitTestBehavior.opaque,
+                child: Row(children: [Text(action, style: plex(12.5, color: Y.muted)), const Icon(Icons.chevron_left_rounded, size: 18, color: Y.muted)]),
+              ),
+          ]),
+          const SizedBox(height: 10),
+          child,
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
     final self = widget.uid == me;
+    final coverH = (MediaQuery.of(context).size.height * .48).clamp(320.0, 460.0);
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: Y.bg,
+        backgroundColor: Colors.white,
         extendBodyBehindAppBar: true,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
           iconTheme: const IconThemeData(color: Colors.white),
+          title: Text(name, style: kufi(17, color: Colors.white)),
           actions: [
+            if (self && !loading && error == null)
+              IconButton(onPressed: _edit, icon: const Icon(Icons.edit_outlined, color: Colors.white)),
             if (!self && !loading && error == null)
               PopupMenuButton<String>(
                 color: Colors.white,
@@ -228,90 +296,78 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
             : error != null
                 ? ErrorBox(message: error!, onRetry: _load)
                 : ListView(padding: EdgeInsets.zero, children: [
-                    _cover(),
+                    _cover(coverH),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [_stat('$visitors', 'الزوار'), _stat('$friends', 'أصدقاء'), _stat('$following', 'تمت المتابعة'), _stat('$followers', 'المعجبون')]),
-                        const SizedBox(height: 16),
+                        Text(bio.isNotEmpty ? bio : 'لا توقيع الآن', style: plex(13.5, color: Y.muted, height: 1.5)),
+                        const SizedBox(height: 14),
                         Row(children: [
                           for (final e in const ['ملف التعريف', 'تألق', 'لحظات'].asMap().entries)
-                            Expanded(
-                              child: GestureDetector(
-                                onTap: () => setState(() => tab = e.key),
-                                behavior: HitTestBehavior.opaque,
+                            GestureDetector(
+                              onTap: () => setState(() => tab = e.key),
+                              behavior: HitTestBehavior.opaque,
+                              child: Padding(
+                                padding: const EdgeInsetsDirectional.only(end: 26),
                                 child: Column(children: [
-                                  Text(e.value, style: plex(15, w: tab == e.key ? FontWeight.w800 : FontWeight.w500, color: tab == e.key ? Y.ink : Y.muted)),
+                                  Text(e.value, style: plex(16, w: tab == e.key ? FontWeight.w800 : FontWeight.w500, color: tab == e.key ? Y.ink : Y.muted)),
                                   const SizedBox(height: 6),
-                                  Container(width: 26, height: 3, decoration: BoxDecoration(color: tab == e.key ? Y.mint : Colors.transparent, borderRadius: BorderRadius.circular(2))),
+                                  Container(width: 22, height: 3.5, decoration: BoxDecoration(color: tab == e.key ? Y.mint : Colors.transparent, borderRadius: BorderRadius.circular(2))),
                                 ]),
                               ),
                             ),
                         ]),
-                        const SizedBox(height: 14),
-                        if (tab == 1)
-                          Row(children: [
+                        const SizedBox(height: 18),
+                        if (tab == 0) ...[
+                          Row(children: [_stat('$visitors', 'الزوار'), _stat('$friends', 'أصدقاء'), _stat('$following', 'تمت المتابعة'), _stat('$followers', 'المعجبون')]),
+                          const SizedBox(height: 18),
+                          if (family != null)
+                            _section('العائلة', null, GestureDetector(
+                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FamilyDetailScreen(id: family!['id'] as String))),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                decoration: BoxDecoration(color: Y.bg, borderRadius: BorderRadius.circular(16)),
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  Text(family!['emblem'] as String, style: const TextStyle(fontSize: 20)),
+                                  const SizedBox(width: 8),
+                                  Text('عائلة ${family!['name']}', style: plex(13.5, w: FontWeight.w600, color: Y.ink)),
+                                ]),
+                              ),
+                            )),
+                          if (interests.isNotEmpty)
+                            _section('الاهتمامات', null, Wrap(spacing: 8, runSpacing: 8, children: [
+                              for (final t in interests)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  decoration: BoxDecoration(color: Y.bg, borderRadius: BorderRadius.circular(16)),
+                                  child: Text(t, style: plex(13, color: Y.ink)),
+                                ),
+                            ])),
+                          if (photos.length > 1)
+                            _section('الصور', null, SizedBox(
+                              height: 92,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: photos.length - 1,
+                                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                                itemBuilder: (_, i) => ClipRRect(
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: Image.network(photos[i + 1], width: 92, height: 92, fit: BoxFit.cover, cacheWidth: 300, errorBuilder: (_, __, ___) => const SizedBox(width: 92, height: 92)),
+                                ),
+                              ),
+                            )),
+                        ],
+                        if (tab == 1) ...[
+                          _section('المستويات', null, Row(children: [
                             _lvl('مستوى الثروة', wealth?.level ?? 1, Y.mint),
                             const SizedBox(width: 10),
                             _lvl('مستوى الجاذبية', charm?.level ?? 1, Y.pink),
-                          ]),
+                          ])),
+                          _section('الشارات', 'رؤية الكل', BadgesStrip(uid: widget.uid)),
+                        ],
                         if (tab == 2) MomentsList(uid: widget.uid),
-                        if (tab == 0) ...[
-                        if (bio.isNotEmpty) ...[
-                          const SizedBox(height: 14),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(16)),
-                            child: Text(bio, style: plex(14, color: Y.ink, height: 1.6)),
-                          ),
-                        ],
-                        if (family != null) ...[
-                          const SizedBox(height: 14),
-                          GestureDetector(
-                            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FamilyDetailScreen(id: family!['id'] as String))),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                              decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(16)),
-                              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                Text(family!['emblem'] as String, style: const TextStyle(fontSize: 20)),
-                                const SizedBox(width: 8),
-                                Text('عائلة ${family!['name']}', style: plex(13.5, w: FontWeight.w600, color: Y.ink)),
-                              ]),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 14),
-                        BadgesStrip(uid: widget.uid),
-                        if (interests.isNotEmpty) ...[
-                          const SizedBox(height: 14),
-                          Wrap(spacing: 8, runSpacing: 8, children: [
-                            for (final t in interests)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(16)),
-                                child: Text(t, style: plex(13, color: Y.ink)),
-                              ),
-                          ]),
-                        ],
-                        if (photos.length > 1) ...[
-                          const SizedBox(height: 14),
-                          SizedBox(
-                            height: 92,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: photos.length - 1,
-                              separatorBuilder: (_, __) => const SizedBox(width: 8),
-                              itemBuilder: (_, i) => ClipRRect(
-                                borderRadius: BorderRadius.circular(14),
-                                child: Image.network(photos[i + 1], width: 92, height: 92, fit: BoxFit.cover, cacheWidth: 300, errorBuilder: (_, __, ___) => const SizedBox(width: 92, height: 92)),
-                              ),
-                            ),
-                          ),
-                        ],
-                        ],
                         if (!self) ...[
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 10),
                           Row(children: [
                             _btn(iFollow ? 'تمت المتابعة' : 'متابعة', iFollow ? Icons.check_rounded : Icons.add_rounded, _toggleFollow, filled: !iFollow),
                             const SizedBox(width: 10),
