@@ -16,6 +16,17 @@ import '../room/active_room.dart';
 import '../room/music.dart';
 import '../room/voice.dart';
 import '../core/assets.dart';
+import '../core/vip_styles.dart';
+import 'animated_emoji.dart';
+import 'vip_badge.dart';
+import 'vip_effects.dart';
+import 'gift_banner.dart';
+import 'games_hub_screen.dart';
+import 'messages_screen.dart';
+import 'pk_bar.dart';
+import 'room_info_sheet.dart';
+import '../core/sfx.dart';
+import 'events_badge.dart';
 import 'gift_sheet.dart';
 import 'game_screen.dart';
 import 'room_backgrounds.dart';
@@ -31,7 +42,7 @@ class RoomScreen extends StatefulWidget {
   State<RoomScreen> createState() => _RoomScreenState();
 }
 
-class _RoomScreenState extends State<RoomScreen> {
+class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   late VoiceSession voice;
   late RoomMusicPlayer music;
   bool resumed = false, keep = false;
@@ -41,15 +52,23 @@ class _RoomScreenState extends State<RoomScreen> {
   bool joining = true, following = false;
   final List<ChatMessage> messages = [];
   int lastMsgId = 0;
-  Timer? stateTimer, msgTimer, clock;
+  Timer? stateTimer, msgTimer, clock, beatTimer;
   final input = TextEditingController();
   final scroll = ScrollController();
   Gift? effect;
+  final List<String> carQueue = [];
+  String? carNow;
+  final List<GiftBannerData> bannerQueue = [];
+  GiftBannerData? banner;
+  final Map<String, String> emojiBy = {};
   String? effectBy;
 
   @override
   void initState() {
     super.initState();
+    _loadMyLevel();
+    VipPrefs.load();
+    Sfx.load();
     final held = ActiveRoom.i.take(widget.roomId);
     if (held != null) {
       voice = held.voice;
@@ -61,7 +80,34 @@ class _RoomScreenState extends State<RoomScreen> {
       music = RoomMusicPlayer();
     }
     voice.addListener(_onVoice);
+    WidgetsBinding.instance.addObserver(this);
     _join();
+  }
+
+  /// عند العودة من الخلفية: نبضة فورية ومزامنة (قد يكون الخادم نظّف مقعدي أثناء الانقطاع).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !joining) {
+      _beat();
+      _refreshState();
+    }
+  }
+
+  /// نبضة حضور: تُبقي مقعدي/غرفتي حيّة على الخادم، وتكتشف الإزالة بعد انقطاع الإنترنت.
+  Future<void> _beat() async {
+    try {
+      final r = await Api.i.post('/rooms/${widget.roomId}/presence') as Map;
+      final seat = r['seat'] as int?;
+      if (mounted && state != null && seat != state!.mySeat) {
+        if (state!.mySeat != null && seat == null && state!.myRole != 'owner') {
+          toast(context, 'أُخليَ مقعدك بسبب انقطاع الاتصال');
+          if (voice.micOn) voice.setMic(false);
+        }
+        await _refreshState();
+      }
+    } on ApiException catch (e) {
+      if (e.status == 404 || e.status == 403) await _refreshState();
+    }
   }
 
   void _onVoice() {
@@ -70,6 +116,8 @@ class _RoomScreenState extends State<RoomScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    beatTimer?.cancel();
     stateTimer?.cancel();
     msgTimer?.cancel();
     clock?.cancel();
@@ -78,6 +126,8 @@ class _RoomScreenState extends State<RoomScreen> {
       // «احتفظ»: تنتقل الجلسة إلى الغرفة المصغّرة ولا يُقطع الصوت ولا الموسيقى
       ActiveRoom.i.adopt(id: widget.roomId, roomTitle: widget.title, pass: widget.password, v: voice, m: music);
     } else {
+      // مغادرة كاملة: حرّر المقعد/الحضور على الخادم بأفضل جهد (إن فشل ينظّفه الخادم بعد مهلة الحضور)
+      unawaited(Api.i.post('/rooms/${widget.roomId}/leave').then<void>((_) {}, onError: (_) {}));
       music.dispose();
       voice.disconnect();
       voice.dispose();
@@ -97,6 +147,7 @@ class _RoomScreenState extends State<RoomScreen> {
       if (!mounted) return;
       setState(() => joining = false);
       if (!resumed) voice.connect(j.url, j.token, canPublish: j.role != 'listener');
+      beatTimer = Timer.periodic(const Duration(seconds: 15), (_) => _beat());
       stateTimer = Timer.periodic(const Duration(seconds: 4), (_) => _refreshState());
       msgTimer = Timer.periodic(const Duration(seconds: 2), (_) => _pollMessages());
       clock = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
@@ -115,6 +166,7 @@ class _RoomScreenState extends State<RoomScreen> {
         if (seat.frame != null) Catalog.refreshIfMissing(frameId: seat.frame);
       }
       Profiles.get(s.ownerUid).then((_) => mounted ? setState(() {}) : null);
+      VipStyles.prefetch([me, s.ownerUid, ...s.seats.map((e) => e.uid)]).then((_) => mounted ? setState(() {}) : null);
       if (mounted) setState(() => state = s);
       music.apply(s.music, s.receivedAt);
     } on ApiException catch (e) {
@@ -157,17 +209,42 @@ class _RoomScreenState extends State<RoomScreen> {
       final fresh = (r['messages'] as List).map((e) => ChatMessage.fromJson(e as Map)).toList();
       if (fresh.isEmpty || !mounted) return;
       final firstLoad = lastMsgId == 0;
+      VipStyles.prefetch(fresh.map((m) => m.uid)).then((_) { if (mounted) setState(() {}); });
       for (final m in fresh) {
-        Profiles.get(m.uid);
+        if (m.uid != 'mystery') Profiles.get(m.uid);
         if (m.id > lastMsgId) lastMsgId = m.id;
+        if (m.kind == 'text' && !firstLoad && (kRoomEmojis.contains(m.body.trim()) || kVipEmojis.contains(m.body.trim()))) {
+          final u = m.uid;
+          emojiBy[u] = m.body.trim();
+          Timer(const Duration(milliseconds: 2800), () { if (mounted && emojiBy[u] == m.body.trim()) setState(() => emojiBy.remove(u)); });
+        }
+        if (m.kind == 'entry' && m.meta?['mystery'] != true && (!firstLoad || m.uid == me) && (m.uid == me || !VipPrefs.hideEntries.value || m.meta?['noHide'] == true)) {
+          final cu = m.meta?['carUrl'] as String?;
+          if (cu != null && !carQueue.contains(cu)) { carQueue.add(cu); _nextCar(); }
+        }
         if (m.kind == 'gift' && !firstLoad) {
           final gid = m.meta?['giftId'] as String?;
+          final price = ((m.meta?['priceCoins'] ?? 0) as num).toInt();
+          final to = m.meta?['recipientUid'] as String?;
+          if (gid != null && price >= 200) {
+            Profiles.get(m.uid);
+            if (to != null) Profiles.get(to);
+            bannerQueue.add(GiftBannerData(
+              giftId: gid,
+              giftName: (m.meta?['nameAr'] ?? '') as String,
+              sender: m.uid == me ? 'أنت' : (Profiles.peek(m.uid)?.name ?? ''),
+              recipient: to == me ? 'أنت' : (to == null ? '' : (Profiles.peek(to)?.name ?? '')),
+              price: price,
+            ));
+            _nextBanner();
+          }
           if (gid != null && m.uid != me) {
             await Catalog.refreshIfMissing(giftId: gid);
             _playEffect(Gift.fromJson({'id': gid, 'nameAr': m.meta?['nameAr'] ?? '', 'tier': _tierOf((m.meta?['priceCoins'] ?? 0) as int), 'priceCoins': m.meta?['priceCoins'] ?? 0}), m.uid);
           }
         }
       }
+      if (fresh.any((m) => m.kind == 'entry' && m.uid != me) && !VipPrefs.hideEntries.value) Sfx.play('enter');
       setState(() => messages.addAll(fresh));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
@@ -175,10 +252,27 @@ class _RoomScreenState extends State<RoomScreen> {
     } catch (_) {}
   }
 
+  void _nextBanner() {
+    if (banner != null || bannerQueue.isEmpty || !mounted) return;
+    setState(() => banner = bannerQueue.removeAt(0));
+  }
+
   String _tierOf(int price) => price >= 1000 ? 'large' : price >= 200 ? 'medium' : 'small';
+
+  void _nextCar() {
+    if (carNow != null || carQueue.isEmpty || !mounted) return;
+    setState(() => carNow = carQueue.removeAt(0));
+  }
+
+  void _carDone() {
+    if (!mounted) return;
+    setState(() => carNow = null);
+    _nextCar();
+  }
 
   void _playEffect(Gift g, String by) {
     if (effect != null) return;
+    Sfx.play('gift');
     setState(() { effect = g; effectBy = by; });
   }
 
@@ -194,6 +288,20 @@ class _RoomScreenState extends State<RoomScreen> {
     }
   }
 
+  /// كتم/إلغاء كتم ميكروفوني (لأي جالس بمن فيهم المضيف). عند الكتم نُبلغ الخادم أيضاً.
+  Future<void> _toggleMic() async {
+    final turnOff = voice.micOn;
+    await voice.setMic(!turnOff);
+    if (turnOff) {
+      try {
+        await Api.i.post('/rooms/${widget.roomId}/seat/mute');
+      } catch (_) {}
+    }
+    if (mounted) setState(() {});
+  }
+
+  bool pendingSeat = false;
+
   Future<void> _seatTap(int i) async {
     final s = state;
     if (s == null) return;
@@ -204,7 +312,7 @@ class _RoomScreenState extends State<RoomScreen> {
         return;
       }
       if (s.mySeat != null) {
-        if (s.myRole == 'owner') return;
+        if (s.myRole == 'owner' && s.maxSeats == 9) return;
         try {
           await Api.i.post('/rooms/${widget.roomId}/seat/move', body: {'seat': i});
           await _refreshState();
@@ -214,13 +322,18 @@ class _RoomScreenState extends State<RoomScreen> {
         return;
       }
       try {
-        await Api.i.post('/rooms/${widget.roomId}/seat-requests');
-        if (mounted) toast(context, 'أُرسل طلب الصعود، بانتظار موافقة المضيف');
+        final r = await Api.i.post('/rooms/${widget.roomId}/seat-requests') as Map;
+        if (r['status'] == 'approved') {
+          await _refreshState();
+        } else if (mounted) {
+          setState(() => pendingSeat = true);
+          toast(context, 'أُرسل طلب الصعود، بانتظار موافقة المضيف');
+        }
       } on ApiException catch (e) {
         if (mounted) toast(context, e.message);
       }
     } else if (occupant.uid == me) {
-      await voice.setMic(!voice.micOn);
+      await _toggleMic();
     } else {
       await showModalBottomSheet(
         context: context,
@@ -234,6 +347,238 @@ class _RoomScreenState extends State<RoomScreen> {
       );
       _refreshState();
     }
+  }
+
+  Future<void> _openMode() async {
+    final s = state;
+    if (s == null) return;
+    final n = await showDialog<int>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: C.surface,
+          title: Text('وضع الميكروفون', style: kufi(17)),
+          content: SeatModePicker(current: s.maxSeats, onPick: (v) => Navigator.pop(ctx, v)),
+        ),
+      ),
+    );
+    if (n == null || n == s.maxSeats) return;
+    try {
+      await Api.i.put('/rooms/${widget.roomId}/seat-mode', body: {'maxSeats': n});
+      await _refreshState();
+      if (mounted) toast(context, 'تم تغيير الوضع إلى $n مقعد');
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  /// قفل الغرفة بكلمة سر (6 أرقام) أو فتحها؛ للمالك فقط.
+  Future<void> _roomPassword() async {
+    final s = state;
+    if (s == null) return;
+    final c = TextEditingController();
+    final r = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: C.surface,
+          title: Text(s.isPrivate ? 'الغرفة مقفلة' : 'قفل الغرفة', style: kufi(17)),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(s.isPrivate ? 'اكتب رمزاً جديداً لتغييره، أو افتح القفل.' : 'لن يدخل الغرفة إلا من يعرف الرمز.', style: plex(12.5, color: C.muted)),
+            const SizedBox(height: 8),
+            TextField(
+              controller: c,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              obscureText: true,
+              style: plex(14),
+              decoration: InputDecoration(hintText: '6 أرقام', hintStyle: plex(14, color: C.muted), counterText: ''),
+            ),
+          ]),
+          actions: [
+            if (s.isPrivate) TextButton(onPressed: () => Navigator.pop(ctx, 'remove'), child: Text('فتح القفل', style: plex(14, color: C.muted))),
+            TextButton(onPressed: () => Navigator.pop(ctx, 'set'), child: Text(s.isPrivate ? 'تغيير الرمز' : 'قفل', style: plex(14, w: FontWeight.w600, color: C.amber))),
+          ],
+        ),
+      ),
+    );
+    if (r == null) return;
+    final pass = c.text.trim();
+    if (r == 'set' && !RegExp(r'^[0-9]{6}$').hasMatch(pass)) {
+      if (mounted) toast(context, 'كلمة السر 6 أرقام بالضبط');
+      return;
+    }
+    try {
+      await Api.i.put('/rooms/${widget.roomId}/password', body: {'password': r == 'set' ? pass : null});
+      await _refreshState();
+      if (mounted) toast(context, r == 'set' ? 'تم قفل الغرفة' : 'تم فتح الغرفة للجميع');
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  Future<void> _toggleApproval() async {
+    final s = state;
+    if (s == null) return;
+    try {
+      await Api.i.put('/rooms/${widget.roomId}/lock', body: {'approval': !s.seatApproval});
+      await _refreshState();
+      if (mounted) toast(context, !s.seatApproval ? 'الصعود الآن بطلب وموافقة' : 'الصعود حر للجميع');
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  void _openEmoji() {
+    final s = state;
+    if (s == null || (s.chatLocked && s.myRole == 'member')) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: C.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
+            for (final e in [...kRoomEmojis, ...kVipEmojis])
+              GestureDetector(
+                onTap: () async {
+                  if (kVipEmojis.contains(e) && !(VipStyles.peek(me)?.has('exclusive_emoji') ?? false)) {
+                    toast(context, 'إيموجي حصرية لأعضاء VIP');
+                    return;
+                  }
+                  Navigator.pop(ctx);
+                  try {
+                    await Api.i.post('/rooms/${widget.roomId}/messages', body: {'body': e});
+                    _pollMessages();
+                  } on ApiException catch (x) {
+                    if (mounted) toast(context, x.message);
+                  }
+                },
+                child: Container(width: 54, height: 54, alignment: Alignment.center, decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(16)), child: Opacity(opacity: kVipEmojis.contains(e) && !(VipStyles.peek(me)?.has('exclusive_emoji') ?? false) ? .4 : 1, child: AnimatedEmoji(emoji: e, size: 28))),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openGiftLog() async {
+    List<Map> rows = [];
+    try {
+      final r = await Api.i.get('/rooms/${widget.roomId}/gift-log') as Map;
+      rows = (r['gifts'] as List).cast<Map>();
+      for (final g in rows) {
+        Profiles.get(g['senderUid'] as String);
+        Profiles.get(g['recipientUid'] as String);
+      }
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+      return;
+    }
+    if (!mounted) return;
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: C.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * .6,
+          child: Column(children: [
+            const SizedBox(height: 14),
+            Text('سجل الهدايا', style: kufi(17)),
+            const SizedBox(height: 8),
+            Expanded(
+              child: rows.isEmpty
+                  ? Center(child: Text('لا توجد هدايا بعد', style: plex(13, color: C.muted)))
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                      itemCount: rows.length,
+                      itemBuilder: (_, i) {
+                        final g = rows[i];
+                        final from = Profiles.peek(g['senderUid'] as String)?.name ?? '...';
+                        final to = Profiles.peek(g['recipientUid'] as String)?.name ?? '...';
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: Row(children: [
+                            const Icn(Ic.gift, size: 16, color: C.amber),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text('$from ← $to · ${g['nameAr']}', style: plex(13), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                            Text(groupedNumber((g['priceCoins'] as num).toInt()), style: plex(12.5, w: FontWeight.w600, color: C.amber)),
+                          ]),
+                        );
+                      },
+                    ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  int myWealthLevel = 1;
+
+  Future<void> _loadMyLevel() async {
+    try {
+      final lv = await Api.i.get('/levels') as Map;
+      if (mounted) setState(() => myWealthLevel = LevelInfo.fromJson(lv['wealth'] as Map).level);
+    } catch (_) {}
+  }
+
+  void _openScoreboard() {
+    final s = state;
+    if (s == null) return;
+    final rows = [...s.seats]..sort((a, b) => b.points.compareTo(a.points));
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: C.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('لوحة النتيجة', style: kufi(17)),
+            const SizedBox(height: 4),
+            Text('مجموع الهدايا في الغرفة: ${groupedNumber(s.giftTotal)}', style: plex(12, color: C.muted)),
+            const SizedBox(height: 10),
+            if (rows.every((r) => r.points == 0))
+              Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text('لا هدايا بعد', style: plex(13, color: C.muted)))
+            else
+              for (var i = 0; i < rows.length; i++)
+                if (rows[i].points > 0)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(children: [
+                      SizedBox(width: 26, child: Text('${i + 1}', style: plex(14, w: FontWeight.w800, color: i == 0 ? C.amber : C.muted))),
+                      Avatar(name: Profiles.peek(rows[i].uid)?.name ?? '', key2: rows[i].uid, size: 34),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(Profiles.peek(rows[i].uid)?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(13.5))),
+                      const CoinIcon(12),
+                      const SizedBox(width: 4),
+                      Text(groupedNumber(rows[i].points), style: plex(13, w: FontWeight.w600, color: C.amber)),
+                    ]),
+                  ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  void _openPk() async {
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: C.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => PkPicker(roomId: widget.roomId),
+    );
+    _refreshState();
   }
 
   void _openGifts() {
@@ -265,6 +610,7 @@ class _RoomScreenState extends State<RoomScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: C.surface,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
@@ -274,6 +620,11 @@ class _RoomScreenState extends State<RoomScreen> {
           onClosed: () { Navigator.pop(ctx); Navigator.pop(context); },
           onMusic: () { Navigator.pop(ctx); _openMusic(); },
           onTheme: () { Navigator.pop(ctx); _openThemes(); },
+          onScoreboard: () { Navigator.pop(ctx); _openScoreboard(); },
+          onPk: () { Navigator.pop(ctx); _openPk(); },
+          onMode: () { Navigator.pop(ctx); _openMode(); },
+          onPassword: () { Navigator.pop(ctx); _roomPassword(); },
+          onApproval: () { Navigator.pop(ctx); _toggleApproval(); },
           onMuteMusic: () async { await music.setMuted(!music.muted); if (ctx.mounted) Navigator.pop(ctx); },
         ),
       ),
@@ -335,11 +686,16 @@ class _RoomScreenState extends State<RoomScreen> {
   @override
   Widget build(BuildContext context) {
     final s = state;
+    final mq = MediaQuery.of(context);
+    final kbLift = (mq.viewInsets.bottom - mq.padding.bottom).clamp(0.0, double.infinity);
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, _) { if (!didPop) _exit(); },
+      onPopInvoked: (didPop) { if (!didPop) _minimize(); },
       child: Scaffold(
       backgroundColor: C.ink,
+      // لا نُصغّر الجسم عند ظهور لوحة المفاتيح، وإلا أُعيد قياس طبقات الحركات (SVGA والسيارات والخلفية) فتتشوّه؛
+      // نرفع محتوى الغرفة فقط بمقدار اللوحة (انظر kbLift) وتبقى الحركات بحجمها الكامل.
+      resizeToAvoidBottomInset: false,
       body: Stack(children: [
         if (s?.themeId != null) Positioned.fill(child: _ThemeBackdrop(themeId: s!.themeId!)),
         SafeArea(
@@ -352,7 +708,22 @@ class _RoomScreenState extends State<RoomScreen> {
                   ])
                 : s == null
                     ? const Loading()
-                    : Stack(children: [_content(s), if (effect != null) Positioned.fill(child: GiftEffect(gift: effect!, onDone: () => setState(() => effect = null)))]),
+                    : Stack(children: [
+                        Padding(padding: EdgeInsets.only(bottom: kbLift), child: _content(s)),
+                        if (effect != null) Positioned.fill(child: GiftEffect(gift: effect!, onDone: () => setState(() => effect = null))),
+                        if (carNow != null) Positioned.fill(child: CarEntryEffect(key: ValueKey(carNow), url: carNow!, onDone: _carDone)),
+                        if (banner != null)
+                          Positioned(
+                            top: 0, left: 0, right: 0,
+                            child: IgnorePointer(
+                              child: GiftBanner(
+                                key: ValueKey(banner),
+                                data: banner!,
+                                onDone: () { setState(() => banner = null); _nextBanner(); },
+                              ),
+                            ),
+                          ),
+                      ]),
         ),
       ]),
     ),
@@ -360,6 +731,16 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   /// «احتفظ» = غرفة مصغّرة تبقى تعمل، «خروج» = مغادرة كاملة.
+  /// زر الرجوع في الهاتف: تبقى الغرفة مصغّرة (صوت وموسيقى وحضور) ولا تُغادَر؛ المغادرة من زر الخروج فقط.
+  void _minimize() {
+    if (state == null || !voice.connected) {
+      Navigator.pop(context);
+      return;
+    }
+    keep = true;
+    Navigator.pop(context);
+  }
+
   Future<void> _exit() async {
     if (state == null || !voice.connected) {
       Navigator.pop(context);
@@ -372,7 +753,10 @@ class _RoomScreenState extends State<RoomScreen> {
         child: AlertDialog(
           backgroundColor: C.surface,
           title: Text('مغادرة الغرفة', style: kufi(17)),
-          content: Text('هل تريد إبقاء الغرفة مصغّرة لتسمعها أثناء تصفح التطبيق؟', style: plex(14)),
+          content: Text(
+            state?.ownerUid == me ? 'خروج المضيف يُغلق الغرفة للجميع. اختر «احتفظ» لإبقائها مفتوحة مصغّرة.' : 'هل تريد إبقاء الغرفة مصغّرة لتسمعها أثناء تصفح التطبيق؟',
+            style: plex(14),
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, 'leave'), child: Text('خروج', style: plex(14, color: C.muted))),
             TextButton(onPressed: () => Navigator.pop(ctx, 'keep'), child: Text('احتفظ', style: plex(14, w: FontWeight.w600, color: C.amber))),
@@ -384,6 +768,28 @@ class _RoomScreenState extends State<RoomScreen> {
     keep = r == 'keep';
     Navigator.pop(context);
   }
+
+  Future<void> _openInfo() async {
+    final s = state;
+    if (s == null) return;
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => RoomInfoSheet(state: s, isOwner: s.myRole == 'owner', onChanged: _refreshState),
+    );
+    _refreshState();
+  }
+
+  Widget _menuBtn() => GestureDetector(
+        onTap: _openMenu,
+        child: Container(
+          width: 40, height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.line)),
+          child: const Icon(Icons.more_horiz_rounded, size: 22, color: C.cream),
+        ),
+      );
 
   Widget _exitBtn() => GestureDetector(
         onTap: _exit,
@@ -400,25 +806,41 @@ class _RoomScreenState extends State<RoomScreen> {
     final muted = voice.muted;
     final host = s.seatAt(0);
     final hostName = Profiles.peek(s.ownerUid)?.name ?? '';
-    return Column(children: [
+    final body = Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
         child: Row(children: [
-          _exitBtn(),
-          const SizedBox(width: 10),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: kufi(15)),
-              const SizedBox(height: 1),
-              Row(children: [
-                Text('ID ${s.id.replaceAll('-', '').substring(0, 6).toUpperCase()}', style: plex(11, color: C.muted)),
-                const SizedBox(width: 10),
-                const Icn(Ic.user, size: 12, color: C.muted),
-                const SizedBox(width: 4),
-                Text('${s.seats.length}', style: plex(11, color: C.muted)),
-              ]),
-            ]),
+            child: GestureDetector(
+              onTap: _openInfo,
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line)),
+                child: Row(children: [
+                  RoomImage(url: s.imageUrl, title: s.title, id: s.id, size: 42, radius: 12),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: kufi(14)),
+                      const SizedBox(height: 2),
+                      Row(children: [
+                        Text('ID ${s.id.replaceAll('-', '').substring(0, 6).toUpperCase()}', style: plex(10.5, color: C.muted)),
+                        const SizedBox(width: 10),
+                        const Icn(Ic.user, size: 12, color: C.muted),
+                        const SizedBox(width: 4),
+                        Text('${s.seats.length}', style: plex(10.5, color: C.muted)),
+                        if (s.seatApproval && s.mySeat == null && pendingSeat) ...[
+                          const SizedBox(width: 10),
+                          Text('قيد الانتظار', style: plex(10.5, w: FontWeight.w700, color: C.amber)),
+                        ],
+                      ]),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
           ),
+          const SizedBox(width: 8),
           if (s.ownerUid != me)
             GestureDetector(
               onTap: _toggleFollow,
@@ -430,6 +852,10 @@ class _RoomScreenState extends State<RoomScreen> {
                 child: Text(following ? 'تمت المتابعة' : 'متابعة', style: plex(12.5, w: FontWeight.w600, color: following ? C.muted : C.onAmber)),
               ),
             ),
+          const SizedBox(width: 8),
+          _menuBtn(),
+          const SizedBox(width: 8),
+          _exitBtn(),
         ]),
       ),
       Padding(
@@ -438,41 +864,130 @@ class _RoomScreenState extends State<RoomScreen> {
           _chipBox(Row(children: [const Icn(Ic.clock, size: 13, color: C.muted), const SizedBox(width: 5), Text(_elapsed(), style: plex(11.5, color: C.muted))])),
           const SizedBox(width: 8),
           _chipBox(Row(children: [Text(compactNumber(s.giftTotal), style: plex(11.5, color: C.muted)), const SizedBox(width: 5), const DiamondIcon(12, color: C.cream, opacity: .9)])),
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: () => setState(() => VipPrefs.hideEntries.value = !VipPrefs.hideEntries.value),
+            child: _chipBox(Icon(VipPrefs.hideEntries.value ? Icons.visibility_off_outlined : Icons.auto_awesome, size: 14, color: C.muted)),
+          ),
+          const SizedBox(width: 8),
+          GestureDetector(onTap: _openGiftLog, child: _chipBox(Row(children: [const Icn(Ic.gift, size: 13, color: C.muted), const SizedBox(width: 5), Text('سجل', style: plex(11.5, color: C.muted))]))),
         ]),
       ),
-      const SizedBox(height: 24),
-      Column(children: [
-        Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
-          Avatar(name: hostName, key2: s.ownerUid, size: 80, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame),
-          const Positioned(top: -10, child: Icn(Ic.crown, size: 18, color: C.amber, sw: 1.8)),
-        ]),
-        const SizedBox(height: 12),
-        Text(hostName.isEmpty ? 'المضيف' : hostName, style: kufi(14)),
-        const SizedBox(height: 5),
-        _points(host?.points ?? 0, 10.5, 10, 17),
-      ]),
-      const SizedBox(height: 34),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 7),
-        child: GridView.count(
-          crossAxisCount: 4,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 14,
-          childAspectRatio: 82 / 108,
-          children: [for (var i = 1; i < s.maxSeats; i++) _seat(s, i, speaking, muted)],
-        ),
-      ),
+      if (s.pk != null) PkBar(roomId: widget.roomId, pk: s.pk!, isOwner: s.ownerUid == me, onChanged: _refreshState),
+      // كل المقاعد تظهر معاً بلا تمرير (مثل YoHo)؛ التمرير احتياطي فقط للشاشات القصيرة جداً.
+      if (s.maxSeats > 9)
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .55),
+          child: SingleChildScrollView(child: Column(children: _seatsArea(s, speaking, muted, hostName, host, 5, 79 / 102))),
+        )
+      else
+        ..._seatsArea(s, speaking, muted, hostName, host, 4, 82 / 108),
       Expanded(
-        child: ListView.separated(
+        child: Stack(children: [
+        ListView.separated(
           controller: scroll,
-          padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 62, 10),
           itemCount: messages.length,
           separatorBuilder: (_, __) => const SizedBox(height: 10),
           itemBuilder: (_, i) => _msg(messages[i]),
         ),
+        ]),
       ),
       _bottomBar(s),
+    ]);
+    // أزرار عائمة (مستوى الثروة، الفعاليات، الألعاب) فوق الشريط السفلي دون أن تُقصّ بمساحة الدردشة
+    return Stack(fit: StackFit.expand, children: [
+      body,
+      PositionedDirectional(
+        end: 8, bottom: 84,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(color: const Color(0xFF2E9E6B), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white54)),
+            child: Text('LV$myWealthLevel', style: plex(12, w: FontWeight.w800, color: Colors.white)),
+          ),
+          const SizedBox(height: 10),
+          const EventsFloatingIcon(),
+          const SizedBox(height: 8),
+          GestureDetector(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GamesHubScreen())),
+            child: Container(
+              width: 46, height: 46,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .16)),
+              child: const Icon(Icons.sports_esports_rounded, color: Colors.white, size: 26),
+            ),
+          ),
+        ]),
+      ),
+    ]);
+  }
+
+  /// منطقة المقاعد: في وضع 9 مقاعد المضيف في الأعلى ثابتاً؛ في بقية الأوضاع كل المقاعد (0..n-1) في الشبكة وللمضيف أن يتنقل.
+  List<Widget> _seatsArea(RoomState s, Set<String> speaking, Set<String> muted, String hostName, Seat? host, int cols, double ratio) {
+    final fixedHost = s.maxSeats == 9;
+    final hostFramed = s.ownerFrame != null || VipStyles.peek(s.ownerUid)?.frameUrl != null;
+    return [
+      if (fixedHost) ...[
+        SizedBox(height: hostFramed ? 4 : 24),
+        _hostColumn(s, speaking, muted, hostName, host),
+        SizedBox(height: hostFramed ? 14 : 34),
+      ] else
+        const SizedBox(height: 22),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        child: LayoutBuilder(builder: (_, c) {
+          final count = s.maxSeats - (fixedHost ? 1 : 0);
+          final n = count < cols ? count : cols; // 2 مقاعد: صف واحد بعمودين
+          final cw = c.maxWidth / n;
+          final ch = (c.maxWidth / cols) / ratio;
+          // Wrap بمحاذاة الوسط: الصف الأخير الناقص يتوسّط بدل أن يلتصق بجهة واحدة (كما في YoHo).
+          return Wrap(
+            alignment: WrapAlignment.center,
+            runSpacing: s.maxSeats > 9 ? 4 : 14,
+            children: [for (var i = fixedHost ? 1 : 0; i < s.maxSeats; i++) SizedBox(width: cw, height: ch, child: _seat(s, i, speaking, muted))],
+          );
+        }),
+      ),
+    ];
+  }
+
+  /// المضيف: الإطار (1.7× الصورة) يحجز مساحته، فتصغر الصورة قليلاً عند وجود إطار بدل أن يغطي الاسم والشريط.
+  Widget _hostColumn(RoomState s, Set<String> speaking, Set<String> muted, String hostName, Seat? host) {
+    final framed = s.ownerFrame != null || VipStyles.peek(s.ownerUid)?.frameUrl != null;
+    final av = framed ? 64.0 : 80.0;
+    final box = framed ? av * 1.7 : av;
+    return Column(children: [
+      GestureDetector(
+        onTap: s.ownerUid == me ? _toggleMic : null,
+        child: SizedBox(
+          width: box, height: box,
+          child: Center(
+            child: SizedBox(
+              width: av, height: av,
+              child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+                _wave(s.ownerUid, speaking.contains(s.ownerUid), av, Avatar(name: hostName, key2: s.ownerUid, size: av, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame, frameUrl: VipStyles.peek(s.ownerUid)?.frameUrl)),
+                const Positioned(top: -10, child: Icn(Ic.crown, size: 18, color: C.amber, sw: 1.8)),
+                if (emojiBy[s.ownerUid] != null)
+                  Positioned(top: 8, child: IgnorePointer(child: AnimatedEmoji(key: ValueKey('h${emojiBy[s.ownerUid]}'), emoji: emojiBy[s.ownerUid]!, size: 40, burst: true))),
+                if (muted.contains(s.ownerUid) || (s.ownerUid == me && !voice.micOn))
+                  Positioned(
+                    bottom: -2, right: 0,
+                    child: Container(
+                      width: 24, height: 24,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: C.red, shape: BoxShape.circle, border: Border.all(color: C.ink, width: 2)),
+                      child: const Icn(Ic.micOff, size: 13, color: Colors.white, sw: 2.2),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+      SizedBox(height: framed ? 4 : 12),
+      Text(hostName.isEmpty ? 'المضيف' : hostName, maxLines: 1, overflow: TextOverflow.ellipsis, style: kufi(14)),
+      const SizedBox(height: 5),
+      _points(host?.points ?? 0, 10.5, 10, 17),
     ]);
   }
 
@@ -502,22 +1017,31 @@ class _RoomScreenState extends State<RoomScreen> {
   Widget _seat(RoomState s, int i, Set<String> speaking, Set<String> muted) {
     final seat = s.seatAt(i);
     final locked = seat == null && s.lockedSeats.contains(i);
+    final many = s.maxSeats > 9;
+    final framed = seat != null && (seat.frame != null || VipStyles.peek(seat.uid)?.frameUrl != null);
+    final av = framed ? (many ? 36.0 : 38.0) : (many ? 46.0 : 56.0);
+    final base = many ? 46.0 : 56.0;
+    final box = framed ? av * 1.7 : base;
     return GestureDetector(
       onTap: () => _seatTap(i),
       onLongPress: () => _toggleLock(s, i),
       child: Column(children: [
         SizedBox(
-          width: 56, height: 56,
+          width: box, height: box,
           child: seat == null
               ? Container(
-                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: C.cream.withValues(alpha: .28), width: 1.5)),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .14), border: Border.all(color: Colors.white.withValues(alpha: .28), width: 1.2)),
                   alignment: Alignment.center,
+                  // مقعد فارغ بعلامة + كما في YoHo (القفل يبقى للمقعد المقفول)
                   child: locked
-                      ? const Icon(Icons.lock_rounded, size: 21, color: C.muted)
-                      : const Icn(Ic.mic, size: 21.28, color: C.muted, sw: 1.5),
+                      ? const Icon(Icons.lock_rounded, size: 22, color: Colors.white70)
+                      : Icon(Icons.add_rounded, size: many ? 26 : 32, color: Colors.white),
                 )
-              : Stack(clipBehavior: Clip.none, children: [
-                  Avatar(name: Profiles.peek(seat.uid)?.name ?? '', key2: seat.uid, size: 56, ring: speaking.contains(seat.uid), frame: seat.frame),
+              : Center(child: SizedBox(width: av, height: av, child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+                  _wave(seat.uid, speaking.contains(seat.uid), av, Avatar(name: Profiles.peek(seat.uid)?.name ?? '', key2: seat.uid, size: av, ring: speaking.contains(seat.uid), frame: seat.frame, frameUrl: VipStyles.peek(seat.uid)?.frameUrl)),
+                  if (seat.uid == s.ownerUid) const Positioned(top: -12, child: Icn(Ic.crown, size: 16, color: C.amber, sw: 1.8)),
+                  if (emojiBy[seat.uid] != null)
+                    Positioned(top: -6, child: IgnorePointer(child: AnimatedEmoji(key: ValueKey('${seat.uid}${emojiBy[seat.uid]}'), emoji: emojiBy[seat.uid]!, size: 34, burst: true))),
                   if (muted.contains(seat.uid) || (seat.uid == me && !voice.micOn))
                     Positioned(
                       bottom: -1, right: -1,
@@ -528,18 +1052,32 @@ class _RoomScreenState extends State<RoomScreen> {
                         child: const Icn(Ic.micOff, size: 10, color: Colors.white, sw: 2.2),
                       ),
                     ),
-                ]),
+                ]))),
         ),
-        const SizedBox(height: 7),
+        SizedBox(height: framed ? 3 : 7),
         SizedBox(
-          width: 80,
+          width: many ? 72 : 80,
           child: Text(seat == null ? '${i + 1}' : (Profiles.peek(seat.uid)?.name ?? ''),
               textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: plex(11.5, w: FontWeight.w500, color: seat == null ? C.muted : C.cream)),
+              style: seat == null ? plex(many ? 14 : 15, w: FontWeight.w600, color: Colors.white) : plex(11.5, w: FontWeight.w500, color: VipStyles.peek(seat.uid)?.nameColor ?? C.cream)),
         ),
         if (seat != null) ...[const SizedBox(height: 4), _points(seat.points, 10, 9, 16)],
       ]),
     );
+  }
+
+  Widget _wave(String uid, bool on, double size, Widget child) {
+    final st = VipStyles.peek(uid);
+    if (st == null || !st.has('mic_wave')) return child;
+    return MicWave(active: on, color: kVipPalettes[(st.level - 1).clamp(0, 11)].glow, size: size, child: child);
+  }
+
+  Widget _nameLine(String uid, String name) {
+    final st = VipStyles.peek(uid);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      if (st != null && st.has('vip_icon')) ...[VipTag(st.level), const SizedBox(width: 5)],
+      Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(11, w: st?.nameColor != null ? FontWeight.w700 : FontWeight.w400, color: st?.nameColor ?? C.muted))),
+    ]);
   }
 
   Widget _msg(ChatMessage m) {
@@ -554,18 +1092,33 @@ class _RoomScreenState extends State<RoomScreen> {
         ]),
       );
     }
+    if (m.kind == 'entry') {
+      final mystery = m.meta?['mystery'] == true;
+      final st = VipStyles.peek(m.uid);
+      if (VipPrefs.hideEntries.value && m.meta?['noHide'] != true) return const SizedBox.shrink();
+      return EntryBanner(mystery: mystery, name: name, style: st);
+    }
+    if (kRoomEmojis.contains(m.body.trim()) || kVipEmojis.contains(m.body.trim())) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _nameLine(m.uid, name),
+        const SizedBox(height: 3),
+        AnimatedEmoji(emoji: m.body.trim(), size: 34),
+      ]);
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(name, style: plex(11, color: C.muted)),
+      _nameLine(m.uid, name),
       const SizedBox(height: 3),
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: C.surface,
-          border: Border.all(color: C.line),
-          borderRadius: const BorderRadiusDirectional.only(
-            topStart: Radius.circular(4), topEnd: Radius.circular(14), bottomStart: Radius.circular(14), bottomEnd: Radius.circular(14)),
+          color: (VipStyles.peek(m.uid)?.has('exclusive_bubble') ?? false) ? null : Colors.black.withValues(alpha: .38),
+          gradient: (VipStyles.peek(m.uid)?.has('exclusive_bubble') ?? false) ? const LinearGradient(colors: [Color(0xAAC79A3E), Color(0x88392A10)]) : null,
+          border: (VipStyles.peek(m.uid)?.has('exclusive_bubble') ?? false) ? Border.all(color: const Color(0x88F6DD9C)) : null,
+          borderRadius: BorderRadius.circular(16),
         ),
-        child: Text(m.body, style: plex(13)),
+        child: (VipStyles.peek(m.uid)?.has('typing_effect') ?? false)
+            ? ColorTypingText(m.body, level: VipStyles.peek(m.uid)!.level, style: plex(14, w: FontWeight.w700, height: 1.5))
+            : Text(m.body, style: plex(14, color: const Color(0xFFFFE082), height: 1.5)),
       ),
     ]);
   }
@@ -573,26 +1126,64 @@ class _RoomScreenState extends State<RoomScreen> {
   Widget _bottomBar(RoomState s) => Container(
         height: 76,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: const BoxDecoration(color: C.surface, border: Border(top: BorderSide(color: C.line))),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: .25)),
         child: Row(children: [
           GestureDetector(
             onTap: _openMenu,
-            child: const SizedBox(width: 44, height: 44, child: Center(child: Icn(Ic.grid, size: 24, color: C.cream))),
+            child: Container(
+              width: 44, height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), shape: BoxShape.circle),
+              child: const Icn(Ic.grid, size: 22, color: C.cream),
+            ),
           ),
           Expanded(
             child: Container(
               height: 42,
               margin: const EdgeInsets.symmetric(horizontal: 8),
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(21)),
-              child: TextField(
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(21)),
+              child: Row(children: [
+                Expanded(child: TextField(
                 controller: input,
+                enabled: !(s.chatLocked && s.myRole == 'member'),
                 onSubmitted: (_) => _sendText(),
                 maxLength: 300,
-                style: plex(13),
-                cursorColor: C.amber,
-                decoration: InputDecoration(border: InputBorder.none, counterText: '', hintText: 'اكتب رسالة…', hintStyle: plex(13, color: C.muted)),
+                style: plex(13, color: Colors.white),
+                cursorColor: Colors.white,
+                decoration: InputDecoration(border: InputBorder.none, counterText: '', hintText: (s.chatLocked && s.myRole == 'member') ? 'الدردشة مقفلة' : 'اكتب رسالة…', hintStyle: plex(13, color: C.muted)),
+              )),
+                GestureDetector(
+                  onTap: _openEmoji,
+                  child: const Icon(Icons.emoji_emotions_outlined, size: 22, color: C.muted),
+                ),
+              ]),
+            ),
+          ),
+          if (s.mySeat != null && voice.connected) ...[
+            GestureDetector(
+              onTap: _toggleMic,
+              child: Container(
+                width: 44, height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: voice.micOn ? C.surface2 : C.red,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: voice.micOn ? C.line : C.red),
+                ),
+                child: Icn(voice.micOn ? Ic.mic : Ic.micOff, size: 22, color: voice.micOn ? C.cream : Colors.white, sw: 1.8),
               ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          GestureDetector(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: Scaffold(backgroundColor: Y.bg, appBar: AppBar(backgroundColor: Y.bgTop, elevation: 0, iconTheme: const IconThemeData(color: Y.ink)), body: const MessagesScreen())))),
+            child: Container(
+              width: 44, height: 44,
+              margin: const EdgeInsetsDirectional.only(end: 8),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), shape: BoxShape.circle),
+              child: const Icon(Icons.mail_outline_rounded, size: 22, color: Colors.white),
             ),
           ),
           GestureDetector(
@@ -600,8 +1191,8 @@ class _RoomScreenState extends State<RoomScreen> {
             child: Container(
               width: 48, height: 48,
               alignment: Alignment.center,
-              decoration: const BoxDecoration(color: C.amber, shape: BoxShape.circle),
-              child: const Icn(Ic.gift, size: 24, color: C.onAmber, sw: 1.8),
+              decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFB06CFF), Color(0xFF5B8CFF)])),
+              child: const Icn(Ic.gift, size: 24, color: Colors.white, sw: 1.8),
             ),
           ),
         ]),
@@ -611,11 +1202,12 @@ class _RoomScreenState extends State<RoomScreen> {
 class _MenuSheet extends StatefulWidget {
   final String roomId;
   final RoomState state;
-  final VoidCallback onChanged, onClosed, onMusic, onTheme, onMuteMusic;
+  final VoidCallback onChanged, onClosed, onMusic, onTheme, onMuteMusic, onScoreboard, onPk, onMode, onPassword, onApproval;
   final bool musicMuted;
   const _MenuSheet({
     required this.roomId, required this.state, required this.onChanged, required this.onClosed,
     required this.onMusic, required this.onTheme, required this.onMuteMusic, required this.musicMuted,
+    required this.onScoreboard, required this.onPk, required this.onMode, required this.onPassword, required this.onApproval,
   });
   @override
   State<_MenuSheet> createState() => _MenuSheetState();
@@ -669,40 +1261,12 @@ class _MenuSheetState extends State<_MenuSheet> {
     }
   }
 
-  Future<void> _lockDialog() async {
-    final c = TextEditingController();
-    final r = await showDialog<String>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          backgroundColor: C.surface,
-          title: Text('كلمة سر الغرفة', style: kufi(17)),
-          content: TextField(
-            controller: c,
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-            obscureText: true,
-            style: plex(14),
-            decoration: InputDecoration(hintText: '6 أرقام', hintStyle: plex(14, color: C.muted), counterText: ''),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, 'remove'), child: Text('إزالة القفل', style: plex(14, color: C.muted))),
-            TextButton(onPressed: () => Navigator.pop(ctx, 'set'), child: Text('حفظ', style: plex(14, w: FontWeight.w600, color: C.amber))),
-          ],
-        ),
-      ),
-    );
-    if (r == null) return;
-    final pass = c.text.trim();
-    if (r == 'set' && !RegExp(r'^[0-9]{6}$').hasMatch(pass)) {
-      if (mounted) toast(context, 'كلمة السر 6 أرقام بالضبط');
-      return;
-    }
+  Future<void> _setLock(String what, bool on) async {
     try {
-      await Api.i.put('/rooms/${widget.roomId}/password', body: {'password': r == 'set' ? pass : null});
+      await Api.i.put('/rooms/${widget.roomId}/lock', body: {what: on});
+      widget.onChanged();
       if (mounted) {
-        toast(context, r == 'set' ? 'تم قفل الغرفة' : 'تم فتح الغرفة');
+        toast(context, what == 'approval' ? (on ? 'الصعود الآن بطلب وموافقة' : 'الصعود حر للجميع') : what == 'chat' ? (on ? 'تم قفل الدردشة' : 'تم فتح الدردشة') : (on ? 'أُغلق الدخول على الجدد' : 'فُتح الدخول'));
         Navigator.pop(context);
       }
     } on ApiException catch (e) {
@@ -710,60 +1274,124 @@ class _MenuSheetState extends State<_MenuSheet> {
     }
   }
 
-  Widget _row(String label, VoidCallback onTap, {Color color = C.cream}) => GestureDetector(
+  /// زر دائري بأيقونة ونص تحته (شبكة 5 أعمدة)؛ `on` يلوّنه كهرمانياً للدلالة على أن الخيار مفعّل.
+  Widget _tile(IconData icon, String label, VoidCallback onTap, {bool on = false}) => GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Align(alignment: AlignmentDirectional.centerStart, child: Text(label, style: plex(14.5, w: FontWeight.w500, color: color)))),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 54, height: 54,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: on ? C.amber.withValues(alpha: .16) : C.surface2,
+              border: on ? Border.all(color: C.amber.withValues(alpha: .6)) : null,
+            ),
+            child: Icon(icon, size: 26, color: on ? C.amber : C.cream),
+          ),
+          const SizedBox(height: 6),
+          Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: plex(11.5, w: FontWeight.w500, color: on ? C.amber : C.cream, height: 1.25)),
+        ]),
+      );
+
+  Widget _section(String title, List<Widget> tiles) {
+    if (tiles.isEmpty) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(padding: const EdgeInsets.only(top: 8, bottom: 12), child: Text(title, style: kufi(14))),
+      LayoutBuilder(builder: (_, c) {
+        final w = c.maxWidth / 5;
+        return Wrap(runSpacing: 16, children: [for (final t in tiles) SizedBox(width: w, child: t)]);
+      }),
+    ]);
+  }
+
+  Widget _wideBtn(String label, IconData icon, VoidCallback onTap, {Color color = C.cream}) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          height: 46,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(width: 8),
+            Text(label, style: plex(13.5, w: FontWeight.w600, color: color)),
+          ]),
+        ),
       );
 
   @override
   Widget build(BuildContext context) {
+    final st = widget.state;
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 8), decoration: BoxDecoration(color: C.cream.withValues(alpha: .18), borderRadius: BorderRadius.circular(2))),
-          if (isHost && (requests?.isNotEmpty ?? false)) ...[
-            Align(alignment: AlignmentDirectional.centerStart, child: Text('طلبات الصعود', style: kufi(14))),
-            for (final q in requests!)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(children: [
-                  Expanded(child: Text(Profiles.peek(q['uid'] as String)?.name ?? '', style: plex(13.5))),
-                  GestureDetector(onTap: () => _decide(q, false), child: Text('رفض', style: plex(13, color: C.muted))),
-                  const SizedBox(width: 18),
-                  GestureDetector(onTap: () => _decide(q, true), child: Text('قبول', style: plex(13, w: FontWeight.w600, color: C.amber))),
-                ]),
-              ),
-            const Divider(color: C.line),
-          ],
-          if (widget.state.mySeat != null && !isHost)
-            _row('النزول من المقعد', () async {
-              try {
-                await Api.i.post('/rooms/${widget.roomId}/seat/leave');
-                widget.onChanged();
-                if (mounted) Navigator.pop(context);
-              } on ApiException catch (e) {
-                if (mounted) toast(context, e.message);
-              }
-            }),
-          _row('الألعاب', () { Navigator.pop(context); Navigator.push(context, MaterialPageRoute(builder: (_) => GameScreen(roomId: widget.roomId))); }),
-          if (isStaff) _row('الموسيقى', widget.onMusic),
-          if (isHost) _row('سمة الغرفة', widget.onTheme),
-          if (widget.state.music != null) _row(widget.musicMuted ? 'تشغيل الموسيقى عندي' : 'كتم الموسيقى عندي', widget.onMuteMusic),
-          if (isStaff) _row('مسح الدردشة', _clearChat),
-          if (isHost) _row('كلمة سر الغرفة', _lockDialog),
-          if (isHost)
-            _row('إغلاق الغرفة', () async {
-              try {
-                await Api.i.post('/rooms/${widget.roomId}/close');
-                widget.onClosed();
-              } on ApiException catch (e) {
-                if (mounted) toast(context, e.message);
-              }
-            }, color: C.red),
-          _row('مغادرة الغرفة', widget.onClosed),
-        ]),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .82),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Center(child: Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 8), decoration: BoxDecoration(color: C.cream.withValues(alpha: .18), borderRadius: BorderRadius.circular(2)))),
+            if (isHost && (requests?.isNotEmpty ?? false)) ...[
+              Text('طلبات الصعود', style: kufi(14)),
+              for (final q in requests!)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(children: [
+                    Expanded(child: Text(Profiles.peek(q['uid'] as String)?.name ?? '', style: plex(13.5))),
+                    GestureDetector(onTap: () => _decide(q, false), child: Text('رفض', style: plex(13, color: C.muted))),
+                    const SizedBox(width: 18),
+                    GestureDetector(onTap: () => _decide(q, true), child: Text('قبول', style: plex(13, w: FontWeight.w600, color: C.amber))),
+                  ]),
+                ),
+              const Divider(color: C.line),
+            ],
+            _section('أدوات أساسية', [
+              if (st.mySeat != null && !isHost)
+                _tile(Icons.south_rounded, 'النزول من المقعد', () async {
+                  try {
+                    await Api.i.post('/rooms/${widget.roomId}/seat/leave');
+                    widget.onChanged();
+                    if (mounted) Navigator.pop(context);
+                  } on ApiException catch (e) {
+                    if (mounted) toast(context, e.message);
+                  }
+                }),
+              if (isStaff) _tile(Icons.music_note_rounded, 'الموسيقى', widget.onMusic),
+              if (st.music != null)
+                _tile(widget.musicMuted ? Icons.volume_up_rounded : Icons.volume_off_rounded, widget.musicMuted ? 'تشغيل الموسيقى' : 'كتم الموسيقى', widget.onMuteMusic, on: widget.musicMuted),
+              if (isHost) _tile(Icons.palette_outlined, 'سمة الغرفة', widget.onTheme),
+              if (isStaff) _tile(Icons.delete_sweep_outlined, 'مسح الدردشة', _clearChat),
+              if (isStaff)
+                _tile(st.chatLocked ? Icons.speaker_notes_off_outlined : Icons.chat_bubble_outline_rounded, st.chatLocked ? 'فتح الدردشة' : 'قفل الدردشة', () => _setLock('chat', !st.chatLocked), on: st.chatLocked),
+              if (isStaff)
+                _tile(st.entryLocked ? Icons.person_add_disabled_outlined : Icons.person_add_alt_1_outlined, st.entryLocked ? 'فتح الدخول' : 'قفل الدخول', () => _setLock('entry', !st.entryLocked), on: st.entryLocked),
+              if (isStaff) _tile(Icons.how_to_reg_outlined, 'الصعود بموافقة', widget.onApproval, on: st.seatApproval),
+              if (isHost) _tile(Icons.weekend_outlined, 'وضع الميكروفون · ${st.maxSeats}', widget.onMode),
+              if (isHost) _tile(st.isPrivate ? Icons.lock_rounded : Icons.lock_open_rounded, st.isPrivate ? 'الغرفة مقفلة' : 'قفل الغرفة', widget.onPassword, on: st.isPrivate),
+            ]),
+            const SizedBox(height: 14),
+            _section('طرق التفاعل', [
+              _tile(Icons.sports_esports_rounded, 'الألعاب', () { Navigator.pop(context); Navigator.push(context, MaterialPageRoute(builder: (_) => GameScreen(roomId: widget.roomId))); }),
+              _tile(Icons.leaderboard_rounded, 'لوحة النتيجة', widget.onScoreboard),
+              if (isHost && st.pk == null) _tile(Icons.bolt_rounded, 'تحدّي PK', widget.onPk),
+            ]),
+            const SizedBox(height: 18),
+            Row(children: [
+              Expanded(child: _wideBtn('مغادرة الغرفة', Icons.exit_to_app_rounded, widget.onClosed)),
+              if (isHost) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _wideBtn('إغلاق الغرفة', Icons.power_settings_new_rounded, () async {
+                    try {
+                      await Api.i.post('/rooms/${widget.roomId}/close');
+                      widget.onClosed();
+                    } on ApiException catch (e) {
+                      if (mounted) toast(context, e.message);
+                    }
+                  }, color: C.red),
+                ),
+              ],
+            ]),
+          ]),
+        ),
       ),
     );
   }
@@ -1046,4 +1674,31 @@ class _ThemeSheet extends StatelessWidget {
       ]),
     );
   }
+}
+
+
+/// أوضاع الميكروفون: عدد المقاعد الكلي (شاملاً المضيف).
+const kSeatModes = <int>[2, 5, 8, 9, 12, 15, 20];
+
+class SeatModePicker extends StatelessWidget {
+  final int current;
+  final ValueChanged<int> onPick;
+  const SeatModePicker({super.key, required this.current, required this.onPick});
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final n in kSeatModes)
+          GestureDetector(
+            onTap: () => onPick(n),
+            child: Container(
+              width: 64,
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: current == n ? C.amber : C.surface2, borderRadius: BorderRadius.circular(14)),
+              child: Column(children: [
+                Text('$n', style: plex(17, w: FontWeight.w800, color: current == n ? C.onAmber : C.cream)),
+                Text('مقعد', style: plex(10.5, color: current == n ? C.onAmber : C.muted)),
+              ]),
+            ),
+          ),
+      ]);
 }
