@@ -445,6 +445,7 @@ export function buildApp(deps?: AppDeps) {
       const up = await photos.putObject(`dm/${req.uid}`, req.body);
       return reply.status(201).send(await dm.sendImage(req.uid, uidParam(req.params.uid), up.path));
     });
+    api.get<{ Params: { id: string }; Querystring: { range?: string } }>('/rooms/:id/contributors', async (req) => extras.contributors(uuidParam(req.params.id), req.query.range !== 'all'));
     api.get<{ Params: { id: string } }>('/rooms/:id/gift-log', async (req) => ({ gifts: await extras.giftLog(uuidParam(req.params.id)) }));
     api.get<{ Params: { uid: string } }>('/users/:uid/moments', async (req) => ({ moments: await extras.moments(uidParam(req.params.uid)) }));
     api.post('/me/moments', async (req, reply) => {
