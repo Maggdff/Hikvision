@@ -8,6 +8,7 @@ import '../core/colors.dart';
 import '../core/icons.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
+import '../core/vip_styles.dart';
 import 'admin_catalog_screen.dart';
 import 'edit_profile_screen.dart';
 import 'games_hub_screen.dart';
@@ -55,6 +56,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       username = (m?['username'] ?? '') as String;
       Profiles.invalidate(uid);
       await Profiles.get(uid);
+      VipStyles.invalidate(uid);
+      await VipStyles.prefetch([uid]);
       final w = await Api.i.get('/wallet') as Map;
       final lv = await Api.i.get('/levels') as Map;
       final so = await Api.i.get('/users/$uid/social') as Map;
@@ -256,7 +259,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// رأس الصفحة: الإطار (1.7× الصورة) يحجز مساحته داخل الصف، فلا يتداخل مع الاسم أو المعرّف ولا يخرج من الشاشة.
   Widget _header() {
     const av = 72.0;
-    final box = frame != null ? av * 1.7 : av;
+    final vipFrame = VipStyles.peek(uid)?.frameUrl;
+    final box = (frame != null || vipFrame != null) ? av * 1.7 : av;
     return GestureDetector(
       onTap: () => _open(PublicProfileScreen(uid: uid)),
       behavior: HitTestBehavior.opaque,
@@ -267,7 +271,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: SizedBox(
               width: av, height: av,
               child: Stack(clipBehavior: Clip.none, children: [
-                Avatar(name: name, key2: uid, size: av, frame: frame),
+                Avatar(name: name, key2: uid, size: av, frame: frame, frameUrl: vipFrame),
                 PositionedDirectional(
                   bottom: -3, end: -3,
                   child: GestureDetector(
