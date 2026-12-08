@@ -24,9 +24,11 @@ jobs:
         working-directory: app
 
     steps:
+      # 1. Download project
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 2. Install Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -34,41 +36,102 @@ jobs:
           channel: stable
           cache: true
 
+      # 3. Check Flutter
       - name: Check Flutter
         run: flutter doctor -v
 
-      - name: Check project
+      # 4. Check project
+      - name: Check Flutter project
         run: |
           if [ ! -f pubspec.yaml ]; then
-            echo "ERROR: Flutter project not found in app/"
+            echo "ERROR: pubspec.yaml not found in app/"
             exit 1
           fi
 
-      - name: Generate iOS platform files if missing
+      # 5. Generate iOS files only if missing
+      - name: Generate iOS platform files
         run: |
-          if [ ! -d ios ]; then
+          if [ ! -f ios/Runner.xcodeproj/project.pbxproj ]; then
             flutter create . \
               --org com.voiceup \
               --project-name voiceup \
               --platforms=ios
           fi
 
+      # 6. Install Flutter packages
       - name: Install Flutter dependencies
         run: flutter pub get
 
-      - name: Validate iOS configuration
+      # 7. Set iOS deployment target to 13.0
+      - name: Configure iOS deployment target
         run: |
-          if [ ! -f ios/Runner.xcodeproj/project.pbxproj ]; then
-            echo "ERROR: iOS Xcode project is missing"
-            exit 1
-          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
 
+          podfile = Path("ios/Podfile")
+
+          if not podfile.exists():
+              raise SystemExit("ERROR: ios/Podfile not found")
+
+          content = podfile.read_text()
+
+          if re.search(r"^\s*platform\s+:ios", content, re.M):
+              content = re.sub(
+                  r"^\s*platform\s+:ios.*$",
+                  "platform :ios, '13.0'",
+                  content,
+                  count=1,
+                  flags=re.M
+              )
+          else:
+              content = "platform :ios, '13.0'\n" + content
+
+          podfile.write_text(content)
+
+          project = Path("ios/Runner.xcodeproj/project.pbxproj")
+
+          if not project.exists():
+              raise SystemExit("ERROR: Xcode project not found")
+
+          content = project.read_text()
+
+          content = re.sub(
+              r"IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;",
+              "IPHONEOS_DEPLOYMENT_TARGET = 13.0;",
+              content
+          )
+
+          project.write_text(content)
+
+          print("iOS minimum deployment target set to 13.0")
+          PY
+
+      # 8. Install CocoaPods
+      - name: Install iOS Pods
+        run: |
+          cd ios
+          pod install --repo-update
+          cd ..
+
+      # 9. Verify iOS configuration
+      - name: Verify iOS configuration
+        run: |
+          echo "Checking Podfile:"
+          grep -n "platform :ios" ios/Podfile
+
+          echo "Checking Xcode deployment target:"
+          grep -n "IPHONEOS_DEPLOYMENT_TARGET" \
+            ios/Runner.xcodeproj/project.pbxproj || true
+
+      # 10. Build unsigned iOS app
       - name: Build unsigned iOS app
         run: |
           flutter build ios \
             --release \
             --no-codesign
 
+      # 11. Verify build
       - name: Verify build output
         run: |
           if [ ! -d build/ios/iphoneos/Runner.app ]; then
@@ -76,16 +139,22 @@ jobs:
             exit 1
           fi
 
-          echo "iOS build completed successfully"
+          echo "VoiceUp iOS build completed successfully"
 
+      # 12. Package app
       - name: Package unsigned iOS app
         run: |
           mkdir -p unsigned-ios
-          cp -R build/ios/iphoneos/Runner.app unsigned-ios/
+
+          cp -R build/ios/iphoneos/Runner.app \
+            unsigned-ios/
+
           cd unsigned-ios
+
           zip -r ../VoiceUp-iOS-Unsigned.zip Runner.app
 
-      - name: Upload unsigned iOS artifact
+      # 13. Upload artifact
+      - name: Upload unsigned iOS app
         uses: actions/upload-artifact@v4
         with:
           name: VoiceUp-iOS-Unsigned
