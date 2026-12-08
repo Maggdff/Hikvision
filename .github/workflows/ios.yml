@@ -1,4 +1,3 @@
-
 name: VoiceUp iOS Unsigned Build
 
 on:
@@ -52,6 +51,13 @@ jobs:
               --project-name voiceup \
               --platforms=ios
           fi
+
+      - name: Clean old iOS dependencies
+        run: |
+          flutter clean
+          rm -rf ios/Pods
+          rm -f ios/Podfile.lock
+          rm -rf build
 
       - name: Get Flutter dependencies
         run: flutter pub get
@@ -141,6 +147,35 @@ jobs:
         run: |
           cd ios
           pod install --repo-update
+
+      - name: Patch gRPC-Core C++ template syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path(
+              "ios/Pods/gRPC-Core/src/core/lib/promise/detail/basic_seq.h"
+          )
+
+          if not path.exists():
+              raise SystemExit(f"ERROR: gRPC header not found: {path}")
+
+          content = path.read_text()
+          old = "Traits::template CallSeqFactory("
+          new = "Traits::template CallSeqFactory<>("
+
+          if old in content:
+              content = content.replace(old, new)
+              path.write_text(content)
+              print("Patched gRPC-Core CallSeqFactory template syntax")
+          elif new in content:
+              print("gRPC-Core template syntax is already patched")
+          else:
+              raise SystemExit(
+                  "ERROR: Expected CallSeqFactory expression was not found. "
+                  "Stopping instead of modifying an unknown source line."
+              )
+          PY
 
       - name: Build iOS without code signing
         run: |
