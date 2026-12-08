@@ -12,6 +12,7 @@ import 'admin_catalog_screen.dart';
 import 'edit_profile_screen.dart';
 import 'games_hub_screen.dart';
 import 'moments_screen.dart';
+import 'public_profile_screen.dart';
 import 'store_screen.dart';
 import 'tasks_screen.dart';
 import 'family_screen.dart';
@@ -257,7 +258,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     const av = 72.0;
     final box = frame != null ? av * 1.7 : av;
     return GestureDetector(
-      onTap: _edit,
+      onTap: () => _open(PublicProfileScreen(uid: uid)),
       behavior: HitTestBehavior.opaque,
       child: Row(children: [
         SizedBox(
@@ -269,11 +270,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Avatar(name: name, key2: uid, size: av, frame: frame),
                 PositionedDirectional(
                   bottom: -3, end: -3,
-                  child: Container(
+                  child: GestureDetector(
+                    onTap: _edit,
+                    behavior: HitTestBehavior.opaque,
+                    child: Container(
                     width: 30, height: 30,
                     decoration: BoxDecoration(color: Y.mint, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2.5)),
                     child: const Icon(Icons.edit_rounded, size: 15, color: Colors.white),
-                  ),
+                  )),
                 ),
               ]),
             ),
