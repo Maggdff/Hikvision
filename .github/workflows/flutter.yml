@@ -32,7 +32,7 @@ jobs:
           channel: stable
           cache: true
 
-      # يولّد هيكل android/ بنفس الباكيج com.voiceup.app (لا يوجد توقيع أو إصدار مخصص هنا)
+      # يولّد هيكل android/ بنفس الباكيج com.voiceup.app (لا يوجد توقيع أو إصدار مخصص هنا
       - name: Create Android scaffold
         run: |
           flutter create . --org com.voiceup --project-name app --platforms android
