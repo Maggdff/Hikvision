@@ -14,16 +14,16 @@ dependencies:
   intl: any
   flutter_svg: ^2.0.9
   google_fonts: ^6.1.0
-  firebase_core: ^2.27.0
-  firebase_auth: ^4.17.8
-  cloud_firestore: ^4.15.8
+  firebase_core: 3.13.0
+  firebase_auth: 5.5.3
+  cloud_firestore: 5.6.7
   path_provider: ^2.1.2
   file_picker: ^8.0.5
   image_picker: ^1.0.7
   just_audio: ^0.9.36
   record: ^5.1.2
   shared_preferences: ^2.2.3
-  firebase_messaging: ^14.7.19
+  firebase_messaging: 15.2.5
   livekit_client: ^2.1.0
 
 # record_linux 0.7.x لا يطابق record_platform_interface 1.6 (ينقصه startStream و hasPermission(request)) فيفشل بناء Android.
