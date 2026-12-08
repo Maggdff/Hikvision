@@ -1,5 +1,5 @@
 
-name: VoiceUp iOS Build
+name: VoiceUp iOS Unsigned Build
 
 on:
   workflow_dispatch:
@@ -7,8 +7,8 @@ on:
     branches:
       - main
     paths:
-      - 'app/**'
-      - '.github/workflows/ios.yml'
+      - "app/**"
+      - ".github/workflows/ios.yml"
 
 permissions:
   contents: read
@@ -24,32 +24,27 @@ jobs:
         working-directory: app
 
     steps:
-      # 1. Download project
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Install Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.27.4'
+          flutter-version: "3.27.4"
           channel: stable
           cache: true
 
-      # 3. Check Flutter
-      - name: Check Flutter
+      - name: Flutter doctor
         run: flutter doctor -v
 
-      # 4. Check project
       - name: Check Flutter project
         run: |
           if [ ! -f pubspec.yaml ]; then
-            echo "ERROR: pubspec.yaml not found in app/"
+            echo "ERROR: app/pubspec.yaml not found"
             exit 1
           fi
 
-      # 5. Generate iOS files only if missing
-      - name: Generate iOS platform files
+      - name: Create iOS platform if missing
         run: |
           if [ ! -f ios/Runner.xcodeproj/project.pbxproj ]; then
             flutter create . \
@@ -58,11 +53,9 @@ jobs:
               --platforms=ios
           fi
 
-      # 6. Install Flutter packages
-      - name: Install Flutter dependencies
+      - name: Get Flutter dependencies
         run: flutter pub get
 
-      # 7. Set iOS deployment target to 13.0
       - name: Configure iOS deployment target
         run: |
           python3 - <<'PY'
@@ -76,13 +69,13 @@ jobs:
 
           content = podfile.read_text()
 
-          if re.search(r"^\s*platform\s+:ios", content, re.M):
+          if re.search(r"^\s*platform\s+:ios\s*,", content, re.MULTILINE):
               content = re.sub(
-                  r"^\s*platform\s+:ios.*$",
+                  r"^\s*platform\s+:ios\s*,.*$",
                   "platform :ios, '13.0'",
                   content,
                   count=1,
-                  flags=re.M
+                  flags=re.MULTILINE
               )
           else:
               content = "platform :ios, '13.0'\n" + content
@@ -91,73 +84,98 @@ jobs:
 
           project = Path("ios/Runner.xcodeproj/project.pbxproj")
 
-          if not project.exists():
-              raise SystemExit("ERROR: Xcode project not found")
+          if project.exists():
+              content = project.read_text()
+              content = re.sub(
+                  r"IPHONEOS_DEPLOYMENT_TARGET = [^;]+;",
+                  "IPHONEOS_DEPLOYMENT_TARGET = 13.0;",
+                  content
+              )
+              project.write_text(content)
 
-          content = project.read_text()
-
-          content = re.sub(
-              r"IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;",
-              "IPHONEOS_DEPLOYMENT_TARGET = 13.0;",
-              content
-          )
-
-          project.write_text(content)
-
-          print("iOS minimum deployment target set to 13.0")
+          print("iOS deployment target configured to 13.0")
           PY
 
-      # 8. Install CocoaPods
+      - name: Fix BoringSSL-GRPC compiler flags
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("ios/Podfile")
+          content = path.read_text()
+
+          marker = "flutter_additional_ios_build_settings(target)"
+
+          patch = """
+              if target.name == 'BoringSSL-GRPC'
+                target.source_build_phase.files.each do |file|
+                  next unless file.settings && file.settings['COMPILER_FLAGS']
+
+                  flags = file.settings['COMPILER_FLAGS'].split
+                  flags.reject! do |flag|
+                    flag == '-GCC_WARN_INHIBIT_ALL_WARNINGS'
+                  end
+
+                  file.settings['COMPILER_FLAGS'] = flags.join(' ')
+                end
+              end
+          """
+
+          if "if target.name == 'BoringSSL-GRPC'" not in content:
+              if marker not in content:
+                  raise SystemExit(
+                      "ERROR: Could not find Flutter post_install marker in ios/Podfile"
+                  )
+
+              content = content.replace(
+                  marker,
+                  marker + "\n" + patch,
+                  1
+              )
+
+          path.write_text(content)
+          print("BoringSSL-GRPC compiler flag patch applied")
+          PY
+
       - name: Install iOS Pods
         run: |
           cd ios
           pod install --repo-update
-          cd ..
 
-      # 9. Verify iOS configuration
-      - name: Verify iOS configuration
-        run: |
-          echo "Checking Podfile:"
-          grep -n "platform :ios" ios/Podfile
-
-          echo "Checking Xcode deployment target:"
-          grep -n "IPHONEOS_DEPLOYMENT_TARGET" \
-            ios/Runner.xcodeproj/project.pbxproj || true
-
-      # 10. Build unsigned iOS app
-      - name: Build unsigned iOS app
+      - name: Build iOS without code signing
         run: |
           flutter build ios \
             --release \
             --no-codesign
 
-      # 11. Verify build
-      - name: Verify build output
+      - name: Verify iOS build
         run: |
-          if [ ! -d build/ios/iphoneos/Runner.app ]; then
+          if [ ! -d "build/ios/iphoneos/Runner.app" ]; then
             echo "ERROR: Runner.app was not generated"
             exit 1
           fi
 
-          echo "VoiceUp iOS build completed successfully"
+          echo "iOS application generated successfully"
+          ls -lah build/ios/iphoneos/Runner.app
 
-      # 12. Package app
-      - name: Package unsigned iOS app
+      - name: Package unsigned iOS application
         run: |
-          mkdir -p unsigned-ios
+          mkdir -p release
 
-          cp -R build/ios/iphoneos/Runner.app \
-            unsigned-ios/
+          cd build/ios/iphoneos
 
-          cd unsigned-ios
+          /usr/bin/zip -r \
+            ../../../release/VoiceUp-iOS-Unsigned.zip \
+            Runner.app
 
-          zip -r ../VoiceUp-iOS-Unsigned.zip Runner.app
+          cd ../../..
 
-      # 13. Upload artifact
-      - name: Upload unsigned iOS app
+          ls -lh release/VoiceUp-iOS-Unsigned.zip
+
+      - name: Upload iOS artifact
         uses: actions/upload-artifact@v4
         with:
           name: VoiceUp-iOS-Unsigned
-          path: app/VoiceUp-iOS-Unsigned.zip
+          path: app/release/VoiceUp-iOS-Unsigned.zip
           if-no-files-found: error
           retention-days: 14
