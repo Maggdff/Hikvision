@@ -874,12 +874,15 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         ]),
       ),
       if (s.pk != null) PkBar(roomId: widget.roomId, pk: s.pk!, isOwner: s.ownerUid == me, onChanged: _refreshState),
+      // كل المقاعد تظهر معاً بلا تمرير (مثل YoHo)؛ التمرير احتياطي فقط للشاشات القصيرة جداً.
       if (s.maxSeats > 9)
-        Flexible(flex: 3, child: SingleChildScrollView(child: Column(children: _seatsArea(s, speaking, muted, hostName, host, 5, 70 / 104))))
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .55),
+          child: SingleChildScrollView(child: Column(children: _seatsArea(s, speaking, muted, hostName, host, 5, 79 / 102))),
+        )
       else
         ..._seatsArea(s, speaking, muted, hostName, host, 4, 82 / 108),
       Expanded(
-        flex: s.maxSeats > 9 ? 2 : 1,
         child: Stack(children: [
         ListView.separated(
           controller: scroll,
@@ -932,14 +935,18 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         const SizedBox(height: 22),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 7),
-        child: GridView.count(
-          crossAxisCount: cols,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 14,
-          childAspectRatio: ratio,
-          children: [for (var i = fixedHost ? 1 : 0; i < s.maxSeats; i++) _seat(s, i, speaking, muted)],
-        ),
+        child: LayoutBuilder(builder: (_, c) {
+          final count = s.maxSeats - (fixedHost ? 1 : 0);
+          final n = count < cols ? count : cols; // 2 مقاعد: صف واحد بعمودين
+          final cw = c.maxWidth / n;
+          final ch = (c.maxWidth / cols) / ratio;
+          // Wrap بمحاذاة الوسط: الصف الأخير الناقص يتوسّط بدل أن يلتصق بجهة واحدة (كما في YoHo).
+          return Wrap(
+            alignment: WrapAlignment.center,
+            runSpacing: s.maxSeats > 9 ? 4 : 14,
+            children: [for (var i = fixedHost ? 1 : 0; i < s.maxSeats; i++) SizedBox(width: cw, height: ch, child: _seat(s, i, speaking, muted))],
+          );
+        }),
       ),
     ];
   }
@@ -1012,8 +1019,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final locked = seat == null && s.lockedSeats.contains(i);
     final many = s.maxSeats > 9;
     final framed = seat != null && (seat.frame != null || VipStyles.peek(seat.uid)?.frameUrl != null);
-    final av = framed ? (many ? 36.0 : 38.0) : 56.0;
-    final box = framed ? av * 1.7 : 56.0;
+    final av = framed ? (many ? 36.0 : 38.0) : (many ? 46.0 : 56.0);
+    final base = many ? 46.0 : 56.0;
+    final box = framed ? av * 1.7 : base;
     return GestureDetector(
       onTap: () => _seatTap(i),
       onLongPress: () => _toggleLock(s, i),
@@ -1022,13 +1030,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           width: box, height: box,
           child: seat == null
               ? Container(
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .14)),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .14), border: Border.all(color: Colors.white.withValues(alpha: .28), width: 1.2)),
                   alignment: Alignment.center,
+                  // مقعد فارغ بعلامة + كما في YoHo (القفل يبقى للمقعد المقفول)
                   child: locked
-                      ? const Icon(Icons.lock_rounded, size: 24, color: Colors.white70)
-                      : (s.seatApproval
-                          ? const Icon(Icons.weekend_outlined, size: 26, color: Colors.white)
-                          : const Icn(Ic.mic, size: 21.28, color: Colors.white70, sw: 1.5)),
+                      ? const Icon(Icons.lock_rounded, size: 22, color: Colors.white70)
+                      : Icon(Icons.add_rounded, size: many ? 26 : 32, color: Colors.white),
                 )
               : Center(child: SizedBox(width: av, height: av, child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
                   _wave(seat.uid, speaking.contains(seat.uid), av, Avatar(name: Profiles.peek(seat.uid)?.name ?? '', key2: seat.uid, size: av, ring: speaking.contains(seat.uid), frame: seat.frame, frameUrl: VipStyles.peek(seat.uid)?.frameUrl)),
@@ -1049,10 +1056,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         ),
         SizedBox(height: framed ? 3 : 7),
         SizedBox(
-          width: 80,
+          width: many ? 72 : 80,
           child: Text(seat == null ? '${i + 1}' : (Profiles.peek(seat.uid)?.name ?? ''),
               textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: seat == null ? plex(15, w: FontWeight.w600, color: Colors.white) : plex(11.5, w: FontWeight.w500, color: VipStyles.peek(seat.uid)?.nameColor ?? C.cream)),
+              style: seat == null ? plex(many ? 14 : 15, w: FontWeight.w600, color: Colors.white) : plex(11.5, w: FontWeight.w500, color: VipStyles.peek(seat.uid)?.nameColor ?? C.cream)),
         ),
         if (seat != null) ...[const SizedBox(height: 4), _points(seat.points, 10, 9, 16)],
       ]),
