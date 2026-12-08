@@ -91,7 +91,19 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: Y.bg,
-        appBar: AppBar(automaticallyImplyLeading: !widget.embedded, backgroundColor: Y.bgTop, elevation: 0, iconTheme: const IconThemeData(color: Y.ink), title: Text('الألعاب', style: kufi(22, color: Y.ink))),
+        appBar: AppBar(
+          automaticallyImplyLeading: !widget.embedded,
+          backgroundColor: const Color(0xFFF1EEFF),
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          iconTheme: const IconThemeData(color: Y.ink),
+          title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text('لعبة', style: kufi(24, color: Y.ink)),
+            const SizedBox(height: 2),
+            Container(width: 18, height: 4, decoration: BoxDecoration(color: Y.ink, borderRadius: BorderRadius.circular(2))),
+          ]),
+          actions: const [Padding(padding: EdgeInsetsDirectional.only(end: 16), child: Icon(Icons.emoji_events_rounded, color: Color(0xFFF6A623), size: 30))],
+        ),
         body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 28), children: [
           _catCard(),
           const SizedBox(height: 12),
@@ -99,11 +111,11 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
           Text('ابدأ طاولة جديدة', style: kufi(16, color: Y.ink)),
           const SizedBox(height: 4),
           Text('يراها ويدخلها أي مستخدم من قائمة الطاولات المفتوحة', style: plex(12, color: Y.muted)),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           LayoutBuilder(builder: (context, c) {
-            final tw = (c.maxWidth - 20) / 3; // ثلاثة في الصف (الألعاب أكثر من أربع)
-            return Wrap(spacing: 10, runSpacing: 10, children: [
-              for (final k in _kindNames.entries) SizedBox(width: tw, child: _kindTile(k.key, k.value)),
+            final tw = (c.maxWidth - 20) / 3; // ثلاثة في الصف مثل YoHo
+            return Wrap(spacing: 10, runSpacing: 14, children: [
+              for (final k in const ['ludo', 'carrom', 'chess', 'uno', 'wheel']) SizedBox(width: tw, child: _kindTile(k, _kindNames[k]!)),
             ]);
           }),
           const SizedBox(height: 24),
@@ -151,19 +163,79 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
         ),
       );
 
-  Widget _kindTile(String kind, String label) => GestureDetector(
-        onTap: () => _create(kind),
-        child: Container(
-          height: 74,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(18)),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(label, style: kufi(15, color: Y.ink)),
-            const SizedBox(height: 4),
-            Text('طاولة جديدة', style: plex(11, color: Y.mintDark)),
-          ]),
-        ),
-      );
+  static const _kindColors = <String, List<Color>>{
+    'ludo': [Color(0xFF3D8BFF), Color(0xFF1B3FA8)],
+    'carrom': [Color(0xFFC03A86), Color(0xFF7A1457)],
+    'chess': [Color(0xFF7A5238), Color(0xFF2D1B12)],
+    'uno': [Color(0xFF9B4DEB), Color(0xFF5222A6)],
+    'wheel': [Color(0xFFFF9A44), Color(0xFFC2410C)],
+  };
+
+  /// رسم اللعبة (يبرز فوق البطاقة كما في YoHo).
+  Widget _art(String kind) {
+    switch (kind) {
+      case 'ludo':
+        return Stack(alignment: Alignment.center, children: [
+          Image.asset('assets/ludo/board.webp', width: 84, height: 84, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.casino_rounded, size: 60, color: Colors.white)),
+          Positioned(left: 0, bottom: 6, child: Image.asset('assets/ludo/dice_5.png', width: 34, height: 34, errorBuilder: (_, __, ___) => const SizedBox())),
+        ]);
+      case 'chess':
+        return const Text('♞', style: TextStyle(fontSize: 72, height: 1, color: Colors.white, shadows: [Shadow(color: Color(0x88000000), blurRadius: 10, offset: Offset(0, 4))]));
+      case 'uno':
+        Widget card(Color c, double r) => Transform.rotate(
+              angle: r,
+              child: Container(width: 40, height: 58, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.white, width: 2.5), boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 6, offset: Offset(0, 3))])),
+            );
+        return SizedBox(width: 84, height: 70, child: Stack(alignment: Alignment.center, children: [
+          Positioned(left: 6, child: card(const Color(0xFF35B34A), -.35)),
+          Positioned(right: 6, child: card(const Color(0xFFE5392F), .35)),
+          card(const Color(0xFFFFC21A), 0),
+        ]));
+      case 'carrom':
+        return Container(
+          width: 74, height: 74,
+          decoration: BoxDecoration(color: const Color(0xFFE8B777), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFB9783A), width: 5), boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 8, offset: Offset(0, 4))]),
+          child: Center(child: Container(width: 30, height: 30, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFFB9783A), width: 2.5)), child: Center(child: Container(width: 10, height: 10, decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white))))),
+        );
+      default: // wheel
+        return Container(
+          width: 74, height: 74,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 4),
+            gradient: const SweepGradient(colors: [Color(0xFFE5392F), Color(0xFFFFC21A), Color(0xFF35B34A), Color(0xFF3D8BFF), Color(0xFF9B4DEB), Color(0xFFE5392F)]),
+            boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 8, offset: Offset(0, 4))],
+          ),
+          child: Center(child: Container(width: 18, height: 18, decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white))),
+        );
+    }
+  }
+
+  Widget _kindTile(String kind, String label) {
+    final cols = _kindColors[kind]!;
+    return GestureDetector(
+      onTap: () => _create(kind),
+      child: SizedBox(
+        height: 140,
+        child: Stack(clipBehavior: Clip.none, children: [
+          Positioned(
+            left: 0, right: 0, bottom: 0, height: 96,
+            child: Container(
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: cols)),
+              alignment: Alignment.bottomCenter,
+              child: Container(
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: Colors.black.withValues(alpha: .22), borderRadius: const BorderRadius.vertical(bottom: Radius.circular(18))),
+                child: Text(label, style: kufi(15, color: Colors.white)),
+              ),
+            ),
+          ),
+          Positioned(top: 0, left: 0, right: 0, height: 100, child: Center(child: _art(kind))),
+        ]),
+      ),
+    );
+  }
 
   Widget _tableRow(Map g) {
     final host = g['hostUid'] as String;
