@@ -14,6 +14,7 @@ import 'edit_profile_screen.dart';
 import 'games_hub_screen.dart';
 import 'moments_screen.dart';
 import 'public_profile_screen.dart';
+import 'settings_screen.dart';
 import 'store_screen.dart';
 import 'tasks_screen.dart';
 import 'family_screen.dart';
@@ -327,7 +328,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   label: 'الإعدادات',
                   button: true,
                   child: GestureDetector(
-                    onTap: _signOut,
+                    onTap: () => _open(const SettingsScreen()),
                     behavior: HitTestBehavior.opaque,
                     child: const Padding(padding: EdgeInsets.all(10), child: Icon(Icons.settings_outlined, size: 27, color: Y.ink)),
                   ),
