@@ -25,6 +25,7 @@ import 'games_hub_screen.dart';
 import 'messages_screen.dart';
 import 'pk_bar.dart';
 import 'room_info_sheet.dart';
+import 'room_contrib_sheet.dart';
 import '../core/sfx.dart';
 import 'events_badge.dart';
 import 'gift_sheet.dart';
@@ -466,6 +467,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     );
   }
 
+  void _openContrib() => showModalBottomSheet(
+        context: context,
+        backgroundColor: Colors.transparent,
+        isScrollControlled: true,
+        builder: (_) => RoomContribSheet(roomId: widget.roomId),
+      );
+
   Future<void> _openGiftLog() async {
     List<Map> rows = [];
     try {
@@ -863,7 +871,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         child: Row(children: [
           _chipBox(Row(children: [const Icn(Ic.clock, size: 13, color: C.muted), const SizedBox(width: 5), Text(_elapsed(), style: plex(11.5, color: C.muted))])),
           const SizedBox(width: 8),
-          _chipBox(Row(children: [Text(compactNumber(s.giftTotal), style: plex(11.5, color: C.muted)), const SizedBox(width: 5), const DiamondIcon(12, color: C.cream, opacity: .9)])),
+          GestureDetector(onTap: _openContrib, child: _chipBox(Row(children: [Text(compactNumber(s.giftTotal), style: plex(11.5, color: C.muted)), const SizedBox(width: 5), const DiamondIcon(12, color: C.cream, opacity: .9)]))),
           const SizedBox(width: 8),
           GestureDetector(
             onTap: () => setState(() => VipPrefs.hideEntries.value = !VipPrefs.hideEntries.value),
