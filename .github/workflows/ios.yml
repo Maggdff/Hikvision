@@ -164,24 +164,33 @@ jobs:
           echo "iOS application generated successfully"
           ls -lah build/ios/iphoneos/Runner.app
 
-      - name: Package unsigned iOS application
+      - name: Package unsigned IPA
         run: |
           mkdir -p release
-
           cd build/ios/iphoneos
 
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R Runner.app Payload/Runner.app
+
           /usr/bin/zip -r \
-            ../../../release/VoiceUp-iOS-Unsigned.zip \
-            Runner.app
+            ../../../release/VoiceUp-Unsigned.ipa \
+            Payload
 
           cd ../../..
 
-          ls -lh release/VoiceUp-iOS-Unsigned.zip
+          if [ ! -s "release/VoiceUp-Unsigned.ipa" ]; then
+            echo "ERROR: Unsigned IPA was not created"
+            exit 1
+          fi
 
-      - name: Upload iOS artifact
+          /usr/bin/unzip -l release/VoiceUp-Unsigned.ipa | grep "Payload/Runner.app/Info.plist"
+          ls -lh release/VoiceUp-Unsigned.ipa
+
+      - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: VoiceUp-iOS-Unsigned
-          path: app/release/VoiceUp-iOS-Unsigned.zip
+          name: VoiceUp-Unsigned-IPA
+          path: app/release/VoiceUp-Unsigned.ipa
           if-no-files-found: error
           retention-days: 14
