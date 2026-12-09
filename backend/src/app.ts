@@ -3,6 +3,7 @@ import type pg from 'pg';
 import type { TokenVerifier } from './auth.js';
 import { HttpError, badRequest } from './errors.js';
 import { EconomyService } from './economy/service.js';
+import { DiamondService, COINS_PER_DIAMOND, DIAMOND_EARN_RATE, type PlayVerifier } from './economy/diamonds.js';
 import { CatalogService } from './catalog/service.js';
 import { SocialService } from './social/service.js';
 import { DmService } from './dm/service.js';
@@ -30,6 +31,8 @@ export interface AppDeps {
   photoStore?: ObjectStore;
   /** فاصل تنظيف الحضور المنتهي بالمللي ثانية (server.ts يضبطه؛ الاختبارات تتركه فارغاً فلا مؤقّت). */
   presenceSweepMs?: number;
+  /** تحقق مشتريات Google Play. غير مضبوط = الشحن معطل (503). */
+  playVerifier?: PlayVerifier;
 }
 
 declare module 'fastify' {
@@ -79,6 +82,7 @@ export function buildApp(deps?: AppDeps) {
   }
 
   const economy = new EconomyService(deps.pool);
+  const diamonds = new DiamondService(deps.pool, deps.playVerifier);
   const social = new SocialService(deps.pool);
   const dm = new DmService(deps.pool, (p) => deps.photoStore?.publicUrl(p) ?? null);
   const games = new GameService(deps.pool, rooms);
@@ -158,6 +162,21 @@ export function buildApp(deps?: AppDeps) {
       return reply.status(201).send(room);
     });
 
+    api.get('/diamonds', async (req) => ({ balance: await diamonds.balance(req.uid), earnRate: DIAMOND_EARN_RATE, coinsPerDiamond: COINS_PER_DIAMOND }));
+    api.post('/diamonds/withdraw', async (req) => {
+      const key = req.headers['idempotency-key'];
+      const b = (req.body ?? {}) as { amount?: unknown };
+      if (typeof key !== 'string' || typeof b.amount !== 'number') throw badRequest('invalid_request');
+      const r = await diamonds.withdraw(req.uid, b.amount, key);
+      return { ...r, balance: await economy.getBalance(req.uid), diamondBalance: await diamonds.balance(req.uid) };
+    });
+    api.get('/recharge/packages', async () => ({ packages: await diamonds.packages() }));
+    api.post('/recharge/google', async (req) => {
+      const b = (req.body ?? {}) as { productId?: unknown; purchaseToken?: unknown };
+      if (typeof b.productId !== 'string' || typeof b.purchaseToken !== 'string') throw badRequest('invalid_request');
+      const r = await diamonds.redeemGoogle(req.uid, b.productId, b.purchaseToken);
+      return { ...r, balance: await economy.getBalance(req.uid) };
+    });
     api.get('/wallet', async (req) => ({ balance: await economy.getBalance(req.uid) }));
 
     // مستويات الثروة والجاذبية: لي، أو لأي مستخدم (معلومة عامة بين المسجّلين)

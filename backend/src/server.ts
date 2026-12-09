@@ -1,3 +1,4 @@
+import { GooglePlayVerifier } from './economy/diamonds.js';
 import pg from 'pg';
 import { buildApp } from './app.js';
 import { FirebaseTokenVerifier } from './auth.js';
@@ -30,6 +31,7 @@ const app = buildApp({
     ? new SupabaseStore(process.env.SUPABASE_URL.replace(/\/+$/, ''), process.env.SUPABASE_SERVICE_KEY, process.env.SUPABASE_BUCKET ?? 'avatars')
     : undefined,
   presenceSweepMs: Number(process.env.PRESENCE_SWEEP_MS ?? 20000),
+  playVerifier: GooglePlayVerifier.fromEnv(),
   adminUids: (process.env.ADMIN_UIDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
 });
 
