@@ -15,6 +15,8 @@ import 'games_hub_screen.dart';
 import 'moments_screen.dart';
 import 'public_profile_screen.dart';
 import 'settings_screen.dart';
+import 'recharge_screen.dart';
+import 'diamond_screen.dart';
 import 'store_screen.dart';
 import 'tasks_screen.dart';
 import 'family_screen.dart';
@@ -35,6 +37,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final uid = FirebaseAuth.instance.currentUser!.uid;
   String name = '', username = '';
   int? balance, followers, following, visitors, friends;
+  int diamonds = 0;
   LevelInfo? wealth, charm;
   String? frame;
   bool isAdmin = false;
@@ -64,6 +67,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final so = await Api.i.get('/users/$uid/social') as Map;
       final me = await Api.i.get('/me') as Map;
       final st = await Api.i.get('/users/$uid/stats') as Map;
+      try {
+        diamonds = ((await Api.i.get('/diamonds') as Map)['balance'] as num).toInt();
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         balance = (w['balance'] as num).toInt();
@@ -347,9 +353,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ]),
               const SizedBox(height: 12),
               Row(children: [
-                _walletCard(groupedNumber(balance ?? 0), 'العملات', const CoinIcon(36), onTap: () => toast(context, 'الشحن غير متاح بعد')),
+                _walletCard(groupedNumber(balance ?? 0), 'شحن', const CoinIcon(36), onTap: () => _open(const RechargeScreen())),
                 const SizedBox(width: 8),
-                _walletCard(groupedNumber(charm?.points ?? 0), 'الجاذبية', const DiamondIcon(34, color: Color(0xFF29B6F6))),
+                _walletCard(groupedNumber(diamonds), 'الماس', const DiamondIcon(34, color: Color(0xFF29B6F6)), onTap: () => _open(const DiamondScreen())),
               ]),
               const SizedBox(height: 8),
               _shortcutsCard([
