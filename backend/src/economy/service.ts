@@ -1,3 +1,4 @@
+import { creditDiamondsForGift } from './diamonds.js';
 import pg from 'pg';
 import { badRequest, conflict, forbidden, notFound, paymentRequired } from '../errors.js';
 
@@ -212,6 +213,7 @@ export class EconomyService {
       await c.query(`INSERT INTO ledger_entries(transaction_id, account_id, direction, amount) VALUES ($1,$2,'debit',$3)`, [txId, wallet, price]);
       await c.query(`INSERT INTO ledger_entries(transaction_id, account_id, direction, amount) VALUES ($1,$2,'credit',$3)`, [txId, sink, price]);
 
+      await creditDiamondsForGift(c, recipientUid, price, idem);
       const rg = await c.query(
         `INSERT INTO room_gifts(room_id, sender_uid, recipient_uid, gift_id, price_coins, ledger_tx_id)
          VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
