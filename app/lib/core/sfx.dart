@@ -23,17 +23,18 @@ class Sfx {
     } catch (_) {}
   }
 
-  /// الأسماء: gift، enter، notify، tap.
-  static void play(String name) {
+  /// الأسماء القصيرة (wav): gift، enter، notify، tap، coin، win.
+  /// أصوات الهدايا الكبيرة (mp3): dragon، supercar — تُشغَّل مع أنيميشن الهدية: `Sfx.play('dragon', ext: 'mp3')`.
+  static void play(String name, {String ext = 'wav', double volume = .8}) {
     if (!enabled) return;
-    unawaited(_run(name));
+    unawaited(_run(name, ext, volume));
   }
 
-  static Future<void> _run(String name) async {
+  static Future<void> _run(String name, String ext, double volume) async {
     final p = AudioPlayer();
     try {
-      await p.setAsset('assets/sfx/$name.wav');
-      await p.setVolume(.8);
+      await p.setAsset('assets/sfx/$name.$ext');
+      await p.setVolume(volume);
       await p.play();
     } catch (_) {
     } finally {
