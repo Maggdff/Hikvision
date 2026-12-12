@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -57,12 +58,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   final input = TextEditingController();
   final scroll = ScrollController();
   Gift? effect;
+  final pendingEffects = Queue<Gift>();
+  int effectSequence = 0;
   final List<String> carQueue = [];
   String? carNow;
   final List<GiftBannerData> bannerQueue = [];
   GiftBannerData? banner;
   final Map<String, String> emojiBy = {};
-  String? effectBy;
 
   @override
   void initState() {
@@ -230,18 +232,27 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           if (gid != null && price >= 200) {
             Profiles.get(m.uid);
             if (to != null) Profiles.get(to);
-            bannerQueue.add(GiftBannerData(
+            final incoming = GiftBannerData(
               giftId: gid,
               giftName: (m.meta?['nameAr'] ?? '') as String,
               sender: m.uid == me ? 'أنت' : (Profiles.peek(m.uid)?.name ?? ''),
               recipient: to == me ? 'أنت' : (to == null ? '' : (Profiles.peek(to)?.name ?? '')),
               price: price,
-            ));
+              senderId: m.uid,
+              recipientId: to ?? '',
+            );
+            if (bannerQueue.isNotEmpty && bannerQueue.last.canCombine(incoming)) {
+              bannerQueue.last = bannerQueue.last.repeated();
+            } else if (bannerQueue.isEmpty && banner?.canCombine(incoming) == true) {
+              setState(() => banner = banner!.repeated());
+            } else {
+              bannerQueue.add(incoming);
+            }
             _nextBanner();
           }
           if (gid != null && m.uid != me) {
             await Catalog.refreshIfMissing(giftId: gid);
-            _playEffect(Gift.fromJson({'id': gid, 'nameAr': m.meta?['nameAr'] ?? '', 'tier': _tierOf((m.meta?['priceCoins'] ?? 0) as int), 'priceCoins': m.meta?['priceCoins'] ?? 0}), m.uid);
+            _playEffect(Gift.fromJson({'id': gid, 'nameAr': m.meta?['nameAr'] ?? '', 'tier': _tierOf((m.meta?['priceCoins'] ?? 0) as int), 'priceCoins': m.meta?['priceCoins'] ?? 0}));
           }
         }
       }
@@ -271,10 +282,20 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     _nextCar();
   }
 
-  void _playEffect(Gift g, String by) {
-    if (effect != null) return;
+  void _playEffect(Gift g) {
+    if (!mounted) return;
+    if (effect != null) {
+      if (pendingEffects.length < 12) pendingEffects.addLast(g);
+      return;
+    }
     Sfx.play('gift');
-    setState(() { effect = g; effectBy = by; });
+    setState(() { effect = g; effectSequence++; });
+  }
+
+  void _finishEffect() {
+    if (!mounted) return;
+    setState(() => effect = null);
+    if (pendingEffects.isNotEmpty) _playEffect(pendingEffects.removeFirst());
   }
 
   Future<void> _sendText() async {
@@ -604,7 +625,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           myUid: me,
           seats: s.seats,
           onSent: (g) {
-            _playEffect(g, me);
+            _playEffect(g);
             _pollMessages();
           },
         ),
@@ -718,7 +739,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                     ? const Loading()
                     : Stack(children: [
                         Padding(padding: EdgeInsets.only(bottom: kbLift), child: _content(s)),
-                        if (effect != null) Positioned.fill(child: GiftEffect(gift: effect!, onDone: () => setState(() => effect = null))),
+                        if (effect != null) Positioned.fill(child: GiftEffect(key: ValueKey(effectSequence), gift: effect!, onDone: _finishEffect)),
                         if (carNow != null) Positioned.fill(child: CarEntryEffect(key: ValueKey(carNow), url: carNow!, onDone: _carDone)),
                         if (banner != null)
                           Positioned(

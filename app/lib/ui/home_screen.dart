@@ -357,7 +357,11 @@ class _HomeScreenState extends State<HomeScreen> {
       if (shown.isEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 80),
-          child: Center(child: Text(tab == 1 ? 'لا توجد غرف لمن تتابعهم الآن' : 'لا توجد غرف مفتوحة الآن', style: plex(14, color: Y.muted))),
+          child: Column(children: [
+            Text(searching ? 'لا توجد غرف مطابقة للبحث' : tab == 1 ? 'لا توجد غرف لمن تتابعهم الآن' : 'لا توجد غرف مفتوحة الآن', style: plex(14, color: Y.muted)),
+            if (!searching)
+              TextButton.icon(onPressed: _myRoom, icon: const Icon(Icons.home_rounded), label: const Text('غرفتي')),
+          ]),
         )
       else
         GridView.builder(

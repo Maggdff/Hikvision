@@ -7,8 +7,16 @@ import 'widgets.dart';
 /// بيانات لافتة هدية كبيرة.
 class GiftBannerData {
   final String giftId, giftName, sender, recipient;
-  final int price;
-  const GiftBannerData({required this.giftId, required this.giftName, required this.sender, required this.recipient, required this.price});
+  final String senderId, recipientId;
+  final int price, count;
+  const GiftBannerData({required this.giftId, required this.giftName, required this.sender, required this.recipient, required this.senderId, required this.recipientId, required this.price, this.count = 1});
+  bool canCombine(GiftBannerData next) =>
+      recipientId.isNotEmpty && giftId == next.giftId && price == next.price &&
+      senderId == next.senderId && recipientId == next.recipientId;
+  GiftBannerData repeated() => GiftBannerData(
+    giftId: giftId, giftName: giftName, sender: sender, recipient: recipient,
+    senderId: senderId, recipientId: recipientId, price: price, count: count + 1,
+  );
   bool get grand => price >= 1000;
 }
 
@@ -83,7 +91,7 @@ class _GiftBannerState extends State<GiftBanner> with SingleTickerProviderStateM
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text('${d.sender} أهدى ${d.recipient}', maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(13, w: FontWeight.w700, color: Colors.white)),
               const SizedBox(height: 2),
-              Text(d.giftName, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(11.5, color: Colors.white.withValues(alpha: .9))),
+              Text(d.count > 1 ? '${d.giftName} ×${d.count}' : d.giftName, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(11.5, color: Colors.white.withValues(alpha: .9))),
             ]),
           ),
           const SizedBox(width: 8),

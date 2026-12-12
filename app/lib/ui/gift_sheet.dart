@@ -29,6 +29,7 @@ class _GiftSheetState extends State<GiftSheet> {
   Gift? picked;
   String? recipient;
   bool sending = false;
+  String? tier;
 
   @override
   void initState() {
@@ -47,6 +48,7 @@ class _GiftSheetState extends State<GiftSheet> {
       final w = await Api.i.get('/wallet') as Map;
       if (!mounted) return;
       setState(() {
+        error = null;
         gifts = (g['gifts'] as List).map((e) => Gift.fromJson(e as Map)).toList();
         balance = (w['balance'] as num).toInt();
       });
@@ -92,7 +94,7 @@ class _GiftSheetState extends State<GiftSheet> {
             child: Text('لا يوجد أحد على المقاعد لاستلام الهدية', style: plex(12, color: C.muted)),
           )
         else
-          Wrap(spacing: 10, alignment: WrapAlignment.center, children: [
+          SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
             for (final s in others)
               GestureDetector(
                 onTap: () => setState(() => recipient = s.uid),
@@ -101,7 +103,7 @@ class _GiftSheetState extends State<GiftSheet> {
                   child: Avatar(name: Profiles.peek(s.uid)?.name ?? '', key2: s.uid, size: 40, ring: recipient == s.uid),
                 ),
               ),
-          ]),
+          ])),
         Container(
           margin: const EdgeInsets.fromLTRB(4, 16, 4, 8),
           decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.line))),
@@ -111,8 +113,28 @@ class _GiftSheetState extends State<GiftSheet> {
               decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.amber, width: 2))),
               child: Text('الهدايا', style: plex(14, w: FontWeight.w600)),
             ),
+            const Spacer(),
+            TextButton(
+              onPressed: picked == null || sending ? null : () => showGiftPreview(context, picked!),
+              child: const Text('معاينة التأثير'),
+            ),
           ]),
         ),
+        if ((gifts ?? []).map((g) => g.tier).toSet().length > 1)
+          SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+            for (final value in <String?>[null, ...gifts!.map((g) => g.tier).toSet()])
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: ChoiceChip(
+                  label: Text(const {'small': 'خفيفة', 'medium': 'متوسطة', 'large': 'كبيرة'}[value] ?? value ?? 'الكل'),
+                  selected: tier == value,
+                  onSelected: sending ? null : (_) => setState(() {
+                    tier = value;
+                    if (value != null && picked?.tier != value) picked = null;
+                  }),
+                ),
+              ),
+          ])),
         Expanded(child: _grid()),
         Padding(
           padding: EdgeInsets.fromLTRB(4, 8, 4, 12 + MediaQuery.of(context).padding.bottom),
@@ -151,11 +173,12 @@ class _GiftSheetState extends State<GiftSheet> {
   Widget _grid() {
     if (error != null) return ErrorBox(message: error!, onRetry: _load);
     if (gifts == null) return const Loading();
+    final visible = gifts!.where((g) => tier == null || g.tier == tier).toList();
     return GridView.builder(
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, crossAxisSpacing: 4, mainAxisSpacing: 4, mainAxisExtent: 124),
-      itemCount: gifts!.length,
+      itemCount: visible.length,
       itemBuilder: (_, i) {
-        final g = gifts![i];
+        final g = visible[i];
         final on = picked?.id == g.id;
         return GestureDetector(
           onTap: () => setState(() => picked = g),
@@ -196,6 +219,30 @@ class _GiftSheetState extends State<GiftSheet> {
       },
     );
   }
+}
+
+Future<void> showGiftPreview(BuildContext context, Gift gift) async {
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(gift.nameAr),
+      content: SizedBox(
+        width: 280,
+        height: 220,
+        child: GiftEffect(
+          gift: gift,
+          onDone: () {
+            if (dialogContext.mounted && ModalRoute.of(dialogContext)?.isCurrent == true) {
+              Navigator.of(dialogContext).pop();
+            }
+          },
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق')),
+      ],
+    ),
+  );
 }
 
 /// تأثير هدية خفيف: أيقونة تتكبّر وتتلاشى مع جسيمات. الشدة حسب فئة الهدية.
