@@ -153,14 +153,15 @@ export class DiamondService {
   async redeemGoogle(uid: string, productId: string, token: string): Promise<{ coins: number; replayed: boolean }> {
     if (!this.play) throw new HttpError(503, 'billing_not_configured');
     if (typeof productId !== 'string' || typeof token !== 'string' || token.length < 10 || token.length > 2000) throw badRequest('invalid_request');
+    const replay = (purchase: { uid: string; product_id: string; coins: number }) => {
+      if (purchase.uid !== uid || purchase.product_id !== productId) throw conflict('purchase_already_used');
+      return { coins: Number(purchase.coins), replayed: true };
+    };
+    const seen = await this.pool.query('SELECT uid, product_id, coins FROM play_purchases WHERE token = $1', [token]);
+    if (seen.rows[0]) return replay(seen.rows[0]);
     const pk = await this.pool.query('SELECT coins FROM recharge_packages WHERE product_id = $1 AND active', [productId]);
     if (!pk.rows[0]) throw notFound('package_not_found');
     const coins = Number(pk.rows[0].coins);
-    const seen = await this.pool.query('SELECT uid FROM play_purchases WHERE token = $1', [token]);
-    if (seen.rows[0]) {
-      if (seen.rows[0].uid !== uid) throw conflict('purchase_already_used');
-      return { coins, replayed: true };
-    }
     const v = await this.play.verify(productId, token);
     if (!v.ok) throw new HttpError(402, 'purchase_not_valid');
     return this.tx(async (c) => {
@@ -168,7 +169,10 @@ export class DiamondService {
         'INSERT INTO play_purchases(token, uid, product_id, coins, order_id) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (token) DO NOTHING RETURNING token',
         [token, uid, productId, coins, v.orderId ?? null],
       );
-      if (!ins.rows[0]) return { coins, replayed: true };
+      if (!ins.rows[0]) {
+        const existing = await c.query('SELECT uid, product_id, coins FROM play_purchases WHERE token = $1', [token]);
+        return replay(existing.rows[0]);
+      }
       const wallet = await account(c, `wallet:${uid}`, `Wallet ${uid}`, 'COIN');
       const sales = await platform(c, 'platform:play_sales');
       await move(c, `play:${token}`, 'points_purchase', sales, wallet, coins, { uid, productId, orderId: v.orderId ?? null });

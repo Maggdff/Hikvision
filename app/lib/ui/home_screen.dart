@@ -35,6 +35,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<PromoBanner> banners = const [];
   String? error;
   bool loading = true;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
@@ -49,34 +50,43 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _load() async {
+    final generation = ++_loadGeneration;
+    final selectedTab = tab;
+    final selectedChip = chip;
     setState(() { loading = true; error = null; });
     try {
       String path = '/rooms';
-      if (tab == 1) {
+      if (selectedTab == 1) {
         path = '/rooms?scope=following';
-      } else if (tab == 2) {
+      } else if (selectedTab == 2) {
         final uid = FirebaseAuth.instance.currentUser!.uid;
         final me = await Profiles.get(uid);
         if (me.country == null) throw ApiException(0, 'no_country');
         path = '/rooms?country=${me.country}';
-      } else if (chip != null) {
-        path = '/rooms?country=$chip';
+      } else if (selectedChip != null) {
+        path = '/rooms?country=$selectedChip';
       }
       final r = await Api.i.get(path) as Map;
       final list = (r['rooms'] as List).map((e) => RoomSummary.fromJson(e as Map)).toList();
       List<PromoBanner> bs = banners;
-      if (tab == 0 && chip == null) {
+      if (selectedTab == 0 && selectedChip == null) {
         try {
           final b = await Api.i.get('/banners') as Map;
           bs = (b['banners'] as List).map((e) => PromoBanner.fromJson(e as Map)).toList();
         } catch (_) {}
       }
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() { rooms = list; banners = bs; loading = false; });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         error = e.code == 'no_country' ? 'حدّد دولتك في ملفك الشخصي لعرض غرف المجاورين' : e.message;
+        loading = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        error = 'تعذّر تحميل الغرف، حاول مجدداً';
         loading = false;
       });
     }
@@ -308,7 +318,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _body(List<RoomSummary> shown) {
-    if (loading && rooms == null) return const Center(child: CircularProgressIndicator(color: Y.mint));
+    if (loading) return const Center(child: CircularProgressIndicator(color: Y.mint));
     if (error != null) {
       return ListView(children: [
         SizedBox(

@@ -113,6 +113,35 @@ d('diamonds + recharge (Postgres)', () => {
     expect(other.statusCode).toBe(409);
   });
 
+  it('returns the original purchase amount even if the package changes or is disabled', async () => {
+    const p = (await call(fan, 'GET', '/recharge/packages')).json().packages[0];
+    const token = `valid-replay-${seq}-abcdefghijkl`;
+    expect((await call(fan, 'POST', '/recharge/google', { productId: p.productId, purchaseToken: token })).statusCode).toBe(200);
+    await pool.query('UPDATE recharge_packages SET coins = coins + 1, active = false WHERE product_id = $1', [p.productId]);
+    try {
+      const replay = await call(fan, 'POST', '/recharge/google', { productId: p.productId, purchaseToken: token });
+      expect(replay.json()).toMatchObject({ coins: p.coins, replayed: true });
+    } finally {
+      await pool.query('UPDATE recharge_packages SET coins = $2, active = true WHERE product_id = $1', [p.productId, p.coins]);
+    }
+  });
+
+  it('rejects a concurrent claim by another user', async () => {
+    const p = (await call(fan, 'GET', '/recharge/packages')).json().packages[0];
+    const token = `valid-race-${seq}-abcdefghijkl`;
+    let arrivals = 0;
+    let release!: () => void;
+    const barrier = new Promise<void>((resolve) => { release = resolve; });
+    const racingApp = buildApp({ pool, verifier: new FakeVerifier(), voice: new FakeVoice(), playVerifier: {
+      async verify() { if (++arrivals === 2) release(); await barrier; return { ok: true }; },
+    } });
+    try {
+      const claim = (uid: string) => racingApp.inject({ method: 'POST', url: '/v1/recharge/google', headers: { authorization: `Bearer ${uid}` }, payload: { productId: p.productId, purchaseToken: token } });
+      const results = await Promise.all([claim(fan), claim(host)]);
+      expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    } finally { await racingApp.close(); }
+  });
+
   it('rejects invalid purchases and unknown packages', async () => {
     const bad = await call(fan, 'POST', '/recharge/google', { productId: 'coins_3', purchaseToken: 'forged-token-1234567' });
     expect(bad.statusCode).toBe(402);
