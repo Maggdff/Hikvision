@@ -1,0 +1,72 @@
+name: VoiceUp one-time verified database copy
+on:
+  push:
+    branches: [migration/db-copy-once]
+    paths: ['.github/workflows/voiceup-db-copy-once.yml']
+permissions: {}
+concurrency:
+  group: voiceup-db-copy-once
+  cancel-in-progress: false
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    container: postgres:18
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOURCE_DB: ${{ secrets.VOICEUP_MIGRATION_SOURCE }}
+      TARGET_DB: ${{ secrets.VOICEUP_MIGRATION_TARGET }}
+      PGCONNECT_TIMEOUT: "20"
+      PGOPTIONS: "-c timezone=UTC -c statement_timeout=0"
+    steps:
+      - name: Verify endpoints and fresh destination
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$SOURCE_DB" && test -n "$TARGET_DB"
+          [[ "$SOURCE_DB" == *".proxy.rlwy.net:"* && "$SOURCE_DB" == *"sslmode=require"* ]]
+          [[ "$TARGET_DB" == *".neon.tech/"* && "$TARGET_DB" != *"-pooler"* && "$TARGET_DB" == *"sslmode=require"* ]]
+          test "$SOURCE_DB" != "$TARGET_DB"
+          mkdir -p /tmp/voiceup-copy
+          if ! psql -XAtq -v ON_ERROR_STOP=1 "$SOURCE_DB" -c "SELECT 1" >/dev/null 2>/tmp/voiceup-copy/error; then echo 'Source connection failed'; exit 1; fi
+          if ! psql -XAtq -v ON_ERROR_STOP=1 "$TARGET_DB" -c "SELECT 1" >/dev/null 2>/tmp/voiceup-copy/error; then echo 'Destination connection failed'; exit 1; fi
+          tables=$(psql -XAtq -v ON_ERROR_STOP=1 "$TARGET_DB" -c "SELECT count(*) FROM pg_tables WHERE schemaname NOT LIKE 'pg_%' AND schemaname NOT IN ('information_schema','neon')" 2>/tmp/voiceup-copy/error)
+          test "$tables" = 0 || { echo 'Destination is not empty; refusing to overwrite anything'; exit 1; }
+          size=$(psql -XAtq -v ON_ERROR_STOP=1 "$SOURCE_DB" -c "SELECT pg_database_size(current_database())" 2>/tmp/voiceup-copy/error)
+          test "$size" -lt 900000000 || { echo 'Source size exceeds safe free-plan margin'; exit 1; }
+          echo 'Both encrypted connections verified; destination empty and source fits free-plan margin.'
+      - name: Fingerprint source and make private snapshot
+        run: |
+          set -euo pipefail
+          umask 077
+          cat > /tmp/voiceup-copy/fingerprint.sql <<'SQL'
+          SELECT format('SELECT %L, count(*)::text, coalesce(md5(string_agg(md5(row_to_json(t)::text), %L ORDER BY md5(row_to_json(t)::text))), md5(%L)) FROM %I.%I t;', schemaname||'.'||tablename, '', '', schemaname, tablename)
+          FROM pg_tables
+          WHERE schemaname NOT LIKE 'pg_%' AND schemaname NOT IN ('information_schema','neon')
+          ORDER BY schemaname, tablename
+          \gexec
+          SQL
+          if ! PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" psql -XAtq -v ON_ERROR_STOP=1 "$SOURCE_DB" -f /tmp/voiceup-copy/fingerprint.sql > /tmp/voiceup-copy/source-before 2>/tmp/voiceup-copy/error; then echo 'Could not fingerprint the source'; exit 1; fi
+          test -s /tmp/voiceup-copy/source-before
+          if ! PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" pg_dump --format=custom --no-owner --no-privileges --file=/tmp/voiceup-copy/database.dump "$SOURCE_DB" >/dev/null 2>/tmp/voiceup-copy/error; then echo 'Snapshot failed; source untouched'; exit 1; fi
+          test -s /tmp/voiceup-copy/database.dump
+          if ! pg_restore --list /tmp/voiceup-copy/database.dump >/tmp/voiceup-copy/archive-list 2>/tmp/voiceup-copy/error; then echo 'Snapshot archive validation failed'; exit 1; fi
+          echo 'Private consistent PostgreSQL snapshot created; no artifacts uploaded.'
+      - name: Restore atomically into the empty Neon database
+        run: |
+          set -euo pipefail
+          if ! pg_restore --single-transaction --exit-on-error --no-owner --no-privileges --dbname="$TARGET_DB" /tmp/voiceup-copy/database.dump >/dev/null 2>/tmp/voiceup-copy/error; then echo 'Restore failed; destination transaction rolled back'; exit 1; fi
+          echo 'Database restoration committed successfully.'
+      - name: Compare every table count and content fingerprint
+        run: |
+          set -euo pipefail
+          if ! psql -XAtq -v ON_ERROR_STOP=1 "$TARGET_DB" -f /tmp/voiceup-copy/fingerprint.sql > /tmp/voiceup-copy/target 2>/tmp/voiceup-copy/error; then echo 'Destination verification failed'; exit 1; fi
+          if ! PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" psql -XAtq -v ON_ERROR_STOP=1 "$SOURCE_DB" -f /tmp/voiceup-copy/fingerprint.sql > /tmp/voiceup-copy/source-after 2>/tmp/voiceup-copy/error; then echo 'Source recheck failed'; exit 1; fi
+          if ! cmp -s /tmp/voiceup-copy/source-before /tmp/voiceup-copy/source-after; then echo 'Source changed during copy; snapshot retained, resync required before cutover'; exit 1; fi
+          if ! cmp -s /tmp/voiceup-copy/source-before /tmp/voiceup-copy/target; then echo 'Table counts or content fingerprints differ; no cutover'; exit 1; fi
+          echo 'All table counts and content fingerprints match.'
+      - name: Remove private temporary files
+        if: always()
+        run: rm -rf /tmp/voiceup-copy
