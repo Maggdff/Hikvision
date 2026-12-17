@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../core/colors.dart';
 import '../core/catalog.dart';
@@ -7,10 +6,11 @@ import '../core/profiles.dart';
 import 'svga.dart';
 
 TextStyle kufi(double size, {FontWeight w = FontWeight.w600, Color color = C.cream, double? height}) =>
-    GoogleFonts.notoKufiArabic(fontSize: size, fontWeight: w, color: color, height: height);
+    TextStyle(fontFamily: 'Noto Kufi Arabic', fontSize: size, fontWeight: w, color: color, height: height,
+      fontVariations: [FontVariation('wght', (w.index + 1) * 100.0)]);
 
 TextStyle plex(double size, {FontWeight w = FontWeight.w400, Color color = C.cream, double? height}) =>
-    GoogleFonts.ibmPlexSansArabic(fontSize: size, fontWeight: w, color: color, height: height);
+    TextStyle(fontFamily: 'IBM Plex Sans Arabic', fontSize: size, fontWeight: w, color: color, height: height);
 
 /// أفاتار دائري بحرف الاسم، بحلقة كهرمانية عند التحدث.
 class Avatar extends StatelessWidget {

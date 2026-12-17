@@ -2,6 +2,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'tabletop/view.dart';
+import 'tabletop/models.dart';
 
 const unoColors = <String, Color>{
   'R': Color(0xFFE5484D),
@@ -41,7 +43,14 @@ class UnoBack extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         width: w, height: w * 1.45,
         decoration: BoxDecoration(borderRadius: BorderRadius.circular(w * .16), boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8, offset: Offset(0, 3))]),
-        child: CustomPaint(painter: _BackPainter(), child: Center(child: child)),
+        child: ValueListenableBuilder<bool>(
+          valueListenable:TableGraphics.enabled,
+          child:CustomPaint(painter: _BackPainter(), child: Center(child: child)),
+          builder:(_,on,face)=>!on?face!:Stack(alignment:Alignment.center,fit:StackFit.expand,children:[
+            TableObject(TableModels.deck,pitch:-.32,yaw:-.22,zoom:1.53),
+            Transform(alignment:Alignment.center,transform:Matrix4.identity()
+              ..setEntry(3,2,-.0013)..translate(-w*.048,-w*.077)..rotateX(.32)..rotateY(.22)..scale(.897,.897,1.0),child:face),
+          ])),
       );
 }
 

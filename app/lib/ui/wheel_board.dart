@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'tabletop/geometry.dart';
+import 'tabletop/models.dart';
+import 'tabletop/view.dart';
 
 import '../core/colors.dart';
 import 'widgets.dart';
@@ -96,6 +99,7 @@ class _WheelBoardState extends State<WheelBoard> with SingleTickerProviderStateM
 class _WheelPainter extends CustomPainter {
   final List<Map> segs;
   final double turns;
+  final bool useMesh=TableGraphics.enabled.value;
   _WheelPainter(this.segs, this.turns);
 
   static const _cols = [Color(0xFF212C26), Color(0xFF2E3C34)];
@@ -139,6 +143,17 @@ class _WheelPainter extends CustomPainter {
 
     canvas.drawCircle(c, r * .14, Paint()..color = C.ink);
     canvas.drawCircle(c, r * .14, Paint()..color = C.amber..style = PaintingStyle.stroke..strokeWidth = 3);
+    if (TableGraphics.enabled.value) {
+      TableRenderer.draw(canvas,TableModels.puck('coin'),c,r*.32,pitch:math.pi/2);
+      canvas.save();
+      canvas.translate(c.dx,c.dy);
+      canvas.rotate(turns*math.pi*2);
+      for(int i=0;i<n;i++){
+        final spot=Offset(math.sin(i*step)*(r+5),-math.cos(i*step)*(r+5));
+        TableRenderer.draw(canvas,TableModels.puck('coin'),spot,8,pitch:math.pi/2);
+      }
+      canvas.restore();
+    }
     // المؤشر في الأعلى
     final pin = Path()
       ..moveTo(c.dx - 13, c.dy - r - 16)
@@ -150,5 +165,5 @@ class _WheelPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_WheelPainter o) => o.turns != turns || o.segs != segs;
+  bool shouldRepaint(_WheelPainter o) => o.turns != turns || o.segs != segs || o.useMesh != useMesh;
 }

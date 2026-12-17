@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'api.dart';
 import 'assets.dart';
+import 'vip_styles.dart';
 
 /// كتالوج الهدايا والإطارات بروابط الأصول (من الخادم → CDN). يُحدَّث عند بدء التطبيق وعند ظهور معرّف جديد.
 class Catalog {
@@ -53,7 +54,12 @@ class Catalog {
         ..._themeImage.values.whereType<String>(),
       ];
       // نظّف القديم ثم نزّل الجديد في الخلفية؛ التنزيل لأول مرة أو عند تغيّر ?v فقط
-      RemoteAssets.keepOnly(all).then((_) => RemoteAssets.prefetch(all));
+      final vipFrames = [for (var level = 1; level <= 12; level++) vipFrameUrlForLevel({'framePreset': level})].whereType<String>();
+      // Retain rides already seen on this device. Only fetch a ride when shown.
+      final vipRides = [
+        for (var level = 1; level <= 12; level++) vipCarUrl({'carPreset': level}),
+      ].whereType<String>();
+      RemoteAssets.keepOnly([...all, ...vipFrames, ...vipRides]).then((_) => RemoteAssets.prefetch(all));
     } catch (_) {
       // بدون كتالوج نعرض الرسوم الافتراضية؛ لا نُسقط الشاشة
     } finally {

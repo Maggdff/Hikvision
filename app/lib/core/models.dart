@@ -114,12 +114,13 @@ class RoomState {
 
 class JoinInfo {
   final String token, url, role;
-  final int? seat;
+  final int? seat, entryMessageId;
   JoinInfo.fromJson(Map j)
       : token = j['token'] as String,
         url = j['url'] as String,
         role = (j['role'] ?? 'listener') as String,
-        seat = j['seat'] as int?;
+        seat = j['seat'] as int?,
+        entryMessageId = j['entryMessageId'] as int?;
 }
 
 class Gift {

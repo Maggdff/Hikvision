@@ -271,7 +271,7 @@ class _BadgesStripState extends State<BadgesStrip> {
               child: Column(children: [
                 Container(
                   width: 46, height: 46,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: Y.gold.withOpacity(.25)),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: Y.gold.withValues(alpha:.25)),
                   child: Icon(_icons[b['id']] ?? Icons.emoji_events_rounded, color: Y.gold),
                 ),
                 const SizedBox(height: 4),

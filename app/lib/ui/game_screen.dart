@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/profiles.dart';
+import '../core/sfx.dart';
+import 'domino_board.dart';
+import 'orbit_board.dart';
 import 'cat/screen.dart';
 import 'carrom/board.dart';
 import 'ludo/board.dart';
@@ -15,6 +18,9 @@ import 'chess_board.dart';
 import 'uno_card.dart';
 import 'wheel_board.dart';
 import 'widgets.dart';
+import 'tabletop/view.dart';
+import 'tabletop/lobby.dart';
+import 'visible_polling.dart';
 
 const _cardColors = <String, Color>{
   'R': Color(0xFFE5484D),
@@ -23,6 +29,7 @@ const _cardColors = <String, Color>{
   'B': Color(0xFF3E7BE0),
 };
 const _colorNames = <String, String>{'R': 'أحمر', 'Y': 'أصفر', 'G': 'أخضر', 'B': 'أزرق'};
+const gameKindNames = <String, String>{'orbit': 'مدار ٤', 'uno': 'UNO', 'chess': 'الشطرنج', 'wheel': 'عجلة الحظ', 'carrom': 'الكاروم', 'ludo': 'لودو', 'domino': 'الدومينو', 'cat': 'القط الجشع'};
 
 /// لعبة UNO داخل الغرفة. الخادم هو الحَكَم: التطبيق يعرض الحالة ويرسل الحركات فقط.
 class GameScreen extends StatefulWidget {
@@ -33,28 +40,32 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen> {
+class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, VisiblePolling<GameScreen> {
+  @override
+  Duration get refreshInterval=>const Duration(milliseconds:1500);
+  @override
+  Future<void> refreshVisible()=>_poll();
   final me = FirebaseAuth.instance.currentUser!.uid;
   String? gameId;
   Map? game;
   DateTime? receivedAt;
   String? error;
   bool loading = true, busy = false;
-  Timer? poll, tick;
+  Timer? tick;
+  bool refreshing=false,again=false;
   int carromSeen = -1;
 
   @override
   void initState() {
     super.initState();
     gameId = widget.initialGameId;
-    _poll();
-    poll = Timer.periodic(const Duration(milliseconds: 1500), (_) => _poll());
-    tick = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() {}); });
+
+    tick = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted && WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed && TickerMode.of(context)) setState(() {}); });
   }
 
   @override
   void dispose() {
-    poll?.cancel();
+
     tick?.cancel();
     super.dispose();
   }
@@ -62,25 +73,39 @@ class _GameScreenState extends State<GameScreen> {
   String get _createPath => widget.roomId == null ? '/games' : '/rooms/${widget.roomId}/games';
 
   Future<void> _poll() async {
+    if(!mounted)return;
+    if(refreshing){again=true;return;}
+    refreshing=true;
     try {
       if (gameId == null && widget.roomId != null) {
         final r = await Api.i.get('/rooms/${widget.roomId}/game') as Map;
         final g = r['game'] as Map?;
-        if (g != null) gameId = g['id'] as String;
+        if (!mounted) return;
+        if (g != null) gameId ??= g['id'] as String;
       }
       if (gameId != null) {
         final q = (game?['kind'] == 'carrom' && carromSeen >= 0) ? '?seq=$carromSeen' : '';
         final g = await Api.i.get('/games/$gameId$q') as Map;
+        if (!mounted || gameId != g['id']) return;
         _set(g);
         if (g['status'] == 'cancelled') gameId = null;
       }
       if (mounted) setState(() { loading = false; error = null; });
     } on ApiException catch (e) {
-      if (mounted) setState(() { loading = false; if (game == null) error = e.message; });
+      if (mounted) { setState(() {
+        loading = false;
+        if (e.status == 401 || e.status == 403 || e.status == 404) game = null;
+        if (game == null) error = e.status==404 ? 'أُغلقت الطاولة أو انتهت الدعوة' : e.message;
+      }); }
+    } finally {
+      refreshing=false;
+      if(again && mounted){again=false;unawaited(_poll());}
     }
   }
 
   void _set(Map g) {
+    if (g['id'] != gameId) return;
+    if (game?['id'] == g['id'] && (game!['version'] as int) > (g['version'] as int)) return;
     game = g['status'] == 'cancelled' ? null : g;
     receivedAt = DateTime.now();
     final board = g['board'] as Map?;
@@ -99,10 +124,12 @@ class _GameScreenState extends State<GameScreen> {
     setState(() => busy = true);
     try {
       final r = await f();
+      if (!mounted) return;
       if (r is Map && r['board'] != null) _set(r);
       await _poll();
     } on ApiException catch (e) {
       if (mounted) toast(context, _msg(e));
+      if (mounted && e.code == 'game_changed') await _poll();
     }
     if (mounted) setState(() => busy = false);
   }
@@ -129,6 +156,9 @@ class _GameScreenState extends State<GameScreen> {
       case 'host_only': return 'البدء للمضيف فقط';
       case 'host_or_staff_only': return 'الإلغاء لمنشئ اللعبة أو مشرف الغرفة';
       case 'game_not_playing': return 'انتهت اللعبة';
+      case 'game_changed': return 'تغيّرت الطاولة. اختر حركتك مجددًا.';
+      case 'play_available': return 'لديك حجر يمكنك لعبه';
+      case 'stock_empty': return 'نفدت أحجار السحب';
       case 'already_rolled': return 'رميت النرد بالفعل — حرّك قطعة';
       case 'roll_first': return 'ارمِ النرد أولاً';
       case 'game_finished': return 'انتهت اللعبة';
@@ -162,12 +192,13 @@ class _GameScreenState extends State<GameScreen> {
       );
 
   Future<void> _playCard(int i, Map card) async {
+    final snapshot=game;
     String? color;
     if (card['c'] == 'W') {
       color = await _pickColor();
-      if (color == null) return;
+      if (!mounted || color == null || game?['id']!=snapshot?['id'] || game?['version']!=snapshot?['version']) return;
     }
-    await _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'play', 'card': i, if (color != null) 'color': color}));
+    await _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'play', 'card': i, if (color != null) 'color': color}));
   }
 
   // ---------- عناصر العرض ----------
@@ -204,8 +235,10 @@ class _GameScreenState extends State<GameScreen> {
     final joined = players.contains(me);
     return Padding(
       padding: const EdgeInsets.all(20),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('بانتظار اللاعبين', style: kufi(18)),
+      child: ListView(children: [
+        LobbyPreview(g['kind'] as String,key:ValueKey(g['id'])),
+        Text(g['privateGame']==true?'طاولة تحدٍّ خاصة':'بانتظار اللاعبين', style: kufi(18)),
+        if(g['privateGame']==true) Text(players.length==1?'بانتظار موافقة صديقك خلال دقيقتين':'اكتمل العدد. يبدأ المضيف التحدي خلال دقيقتين.',style:plex(13,color:C.amber)),
         const SizedBox(height: 4),
         Text(g['min'] == g['max'] ? 'لاعبان' : g['min'] == 1 ? 'لاعب واحد أو أكثر (حتى ${g['max']})' : 'من ${g['min']} إلى ${g['max']} لاعبين', style: plex(12.5, color: C.muted)),
         const SizedBox(height: 16),
@@ -219,7 +252,7 @@ class _GameScreenState extends State<GameScreen> {
               if (p == host) Text('المضيف', style: plex(11.5, color: C.amber)),
             ]),
           ),
-        const Spacer(),
+        const SizedBox(height:24),
         Row(children: [
           if (!joined) Expanded(child: _btn('انضمام', () => _do(() => Api.i.post('/games/$gameId/join')))),
           if (joined && host != me) Expanded(child: _btn('مغادرة', () => _do(() => Api.i.post('/games/$gameId/leave')), filled: false)),
@@ -305,7 +338,7 @@ class _GameScreenState extends State<GameScreen> {
                 inCheck: b['inCheck'] == true,
                 turn: b['turn'] as String,
                 enabled: myTurn && over == null && !busy,
-                onMove: (f, t, p) => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'move', 'from': f, 'to': t, if (p != null) 'promotion': p})),
+                onMove: (f, t, p) => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'move', 'from': f, 'to': t, if (p != null) 'promotion': p})),
               ),
             ),
           ),
@@ -326,18 +359,18 @@ class _GameScreenState extends State<GameScreen> {
             if (you != null && over == null) ...[
               Expanded(
                 child: offer != null && offer != me
-                    ? GoldButton(icon: Icons.handshake_rounded, label: 'قبول التعادل', highlight: true, onTap: busy ? null : () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'acceptDraw'})))
+                    ? GoldButton(icon: Icons.handshake_rounded, label: 'قبول التعادل', highlight: true, onTap: busy ? null : () => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'acceptDraw'})))
                     : GoldButton(
                         icon: Icons.handshake_rounded,
                         label: offer == me ? 'تم العرض' : 'تعادل',
-                        onTap: (offer == me || busy) ? null : () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'offerDraw'})),
+                        onTap: (offer == me || busy) ? null : () => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'offerDraw'})),
                       ),
               ),
               const SizedBox(width: 10),
-              Expanded(child: GoldButton(icon: Icons.flag_rounded, label: 'استسلام', onTap: busy ? null : () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'resign'})))),
+              Expanded(child: GoldButton(icon: Icons.flag_rounded, label: 'استسلام', onTap: busy ? null : () => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'resign'})))),
               const SizedBox(width: 10),
             ],
-            if (over != null && g['hostUid'] == me) ...[
+            if (over != null && g['hostUid'] == me && g['privateGame']!=true) ...[
               Expanded(
                 child: GoldButton(
                   icon: Icons.refresh_rounded,
@@ -379,7 +412,7 @@ class _GameScreenState extends State<GameScreen> {
           segments: (b['segments'] as List).cast<Map>(),
           last: last,
           canSpin: turn == me && !over && !busy,
-          onSpin: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'spin'})),
+          onSpin: () => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'spin'})),
         ),
       ),
       const SizedBox(height: 12),
@@ -465,9 +498,9 @@ class _GameScreenState extends State<GameScreen> {
       isHost: g['hostUid'] == me,
       winnerText: over ? (winner == null ? 'انتهت اللعبة — تعادل!' : 'انتهت اللعبة — الفائز: ${_name(winner)}') : null,
       onChip: (v) => setState(() => catChip = v),
-      onBet: (i) => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'bet', 'item': i, 'amount': catChip})),
-      onReady: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'ready'})),
-      onClear: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'clear'})),
+      onBet: (i) => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'bet', 'item': i, 'amount': catChip})),
+      onReady: () => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'ready'})),
+      onClear: () => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'clear'})),
       onBack: () => Navigator.maybePop(context),
       onEnd: () => _do(() => Api.i.post('/games/$gameId/cancel')),
       onNewGame: () => _do(() async {
@@ -486,8 +519,8 @@ class _GameScreenState extends State<GameScreen> {
       secondsLeft: _secondsLeft(g),
       busy: busy,
       onSeen: (s) => carromSeen = s,
-      onShoot: (t, a, p) => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'shoot', 'x': t, 'angle': a, 'power': p})),
-      onResign: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'resign'})),
+      onShoot: (t, a, p) => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'shoot', 'x': t, 'angle': a, 'power': p})),
+      onResign: () => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'resign'})),
       onExit: () => Navigator.pop(context),
       onNewGame: () => _do(() async {
         final r = await Api.i.post(_createPath, body: {'kind': 'carrom'}) as Map;
@@ -504,9 +537,9 @@ class _GameScreenState extends State<GameScreen> {
       me: me,
       secondsLeft: _secondsLeft(g),
       busy: busy,
-      onRoll: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'roll'})),
-      onMove: (piece) => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'move', 'piece': piece})),
-      onResign: () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'resign'})),
+      onRoll: () => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'roll'})),
+      onMove: (piece) => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'move', 'piece': piece})),
+      onResign: () => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'resign'})),
       onExit: () => Navigator.pop(context),
       onNewGame: () => _do(() async {
         final r = await Api.i.post(_createPath, body: {'kind': 'ludo'}) as Map;
@@ -516,6 +549,28 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _board(Map g) {
+    if (g['kind'] == 'orbit') {
+      return OrbitBoard(
+        key: ValueKey(g['id']), board: g['board'] as Map, seconds: _secondsLeft(g),
+        me: me, busy: busy, name: _name,
+        onAction: (action) => _do(() => Api.i.post('/games/${g['id']}/action', body: {...action, 'version':g['version']})),
+        onAgain: g['hostUid'] != me || g['privateGame']==true ? null : () => _do(() async {
+          final r = await Api.i.post(_createPath, body: {'kind':'orbit'}) as Map;
+          gameId = r['id'] as String;
+        }),
+      );
+    }
+    if (g['kind'] == 'domino') {
+      return DominoBoard(board: g['board'] as Map, me: me, winner: g['winnerUid'] as String?,
+        busy: busy, seconds: _secondsLeft(g), name: _name, onAction: (action) => _do(() async {
+          final result = await Api.i.post('/games/${g['id']}/action', body: {...action, 'version': g['version']});
+          if (action['type'] == 'draw' || action['type'] == 'pass') {
+            Sfx.play('domino_${action['type']}', ext: 'mp3', volume: .45);
+          }
+          return result;
+        }),
+      );
+    }
     if (g['kind'] == 'ludo') return _ludo(g);
     if (g['kind'] == 'carrom') return _carrom(g);
     if (g['kind'] == 'cat') return _cat(g);
@@ -570,7 +625,7 @@ class _GameScreenState extends State<GameScreen> {
           ],
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             GestureDetector(
-              onTap: myTurn && !drawn && winner == null ? () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'draw'})) : null,
+              onTap: myTurn && !drawn && winner == null ? () => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'draw'})) : null,
               child: Column(children: [
                 UnoBack(w: 70, child: Text('${b['deckCount']}', style: plex(16, w: FontWeight.w700, color: C.ink))),
                 const SizedBox(height: 6),
@@ -603,7 +658,7 @@ class _GameScreenState extends State<GameScreen> {
         ]),
       ),
       if (drawn && winner == null)
-        Padding(padding: const EdgeInsets.only(bottom: 10), child: _btn('تمرير', () => _do(() => Api.i.post('/games/$gameId/action', body: {'type': 'pass'})), filled: false)),
+        Padding(padding: const EdgeInsets.only(bottom: 10), child: _btn('تمرير', () => _do(() => Api.i.post('/games/$gameId/action', body: {'version':game?['version'],'type': 'pass'})), filled: false)),
       if (you != null)
         SizedBox(
           height: 118,
@@ -627,11 +682,11 @@ class _GameScreenState extends State<GameScreen> {
     ]);
   }
 
-  Widget _empty() => Center(
+  Widget _empty() => SingleChildScrollView(padding: const EdgeInsets.all(16),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text('لا توجد لعبة نشطة في الغرفة', style: plex(14, color: C.muted)),
           const SizedBox(height: 16),
-          for (final k in const [['uno', 'ابدأ UNO'], ['chess', 'ابدأ الشطرنج'], ['wheel', 'ابدأ عجلة الحظ'], ['carrom', 'ابدأ الكاروم'], ['ludo', 'ابدأ لودو']])
+          for (final k in const [['orbit', 'ابدأ مدار ٤'], ['uno', 'ابدأ UNO'], ['chess', 'ابدأ الشطرنج'], ['wheel', 'ابدأ عجلة الحظ'], ['carrom', 'ابدأ الكاروم'], ['ludo', 'ابدأ لودو'], ['domino', 'ابدأ الدومينو']])
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: _btn(k[1], () => _do(() async {
@@ -643,7 +698,12 @@ class _GameScreenState extends State<GameScreen> {
       );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable:TableGraphics.enabled,
+    builder:(_,enabled,child)=>_page(),
+  );
+
+  Widget _page() {
     final g = game;
     final host = g?['hostUid'] == me;
     final fullCat = g != null && g['kind'] == 'cat' && g['status'] != 'lobby' && g['board'] != null;
@@ -655,8 +715,9 @@ class _GameScreenState extends State<GameScreen> {
           backgroundColor: C.ink,
           elevation: 0,
           iconTheme: const IconThemeData(color: C.cream),
-          title: Text(g?['kind'] == 'ludo' ? 'لودو' : g?['kind'] == 'carrom' ? 'الكاروم' : g?['kind'] == 'chess' ? 'الشطرنج' : g?['kind'] == 'wheel' ? 'عجلة الحظ' : g?['kind'] == 'cat' ? 'القط الجشع' : (g?['kind'] == 'uno' ? 'UNO' : 'الألعاب'), style: kufi(18)),
+          title: Text(gameKindNames[g?['kind']] ?? 'الألعاب', style: kufi(18)),
           actions: [
+            const GraphicsButton(),
             if (g != null && g['status'] == 'playing' && host)
               TextButton(onPressed: () => _do(() => Api.i.post('/games/$gameId/cancel')), child: Text('إنهاء اللعبة', style: plex(13, color: C.red))),
           ],
@@ -666,7 +727,9 @@ class _GameScreenState extends State<GameScreen> {
             : error != null
                 ? ErrorBox(message: error!, onRetry: () { setState(() { loading = true; error = null; }); _poll(); })
                 : g == null
-                    ? _empty()
+                    ? widget.roomId==null ? Center(child:TextButton(
+                      onPressed:()=>Navigator.maybePop(context),
+                      child:Text('أُغلقت الطاولة، اضغط للعودة',style:plex(15)))) : _empty()
                     : g['status'] == 'lobby'
                         ? _lobby(g)
                         : _board(g),

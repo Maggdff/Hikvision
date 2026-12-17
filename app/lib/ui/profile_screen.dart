@@ -10,6 +10,7 @@ import '../core/models.dart';
 import '../core/profiles.dart';
 import '../core/vip_styles.dart';
 import 'admin_catalog_screen.dart';
+import 'room_reports.dart';
 import 'edit_profile_screen.dart';
 import 'games_hub_screen.dart';
 import 'moments_screen.dart';
@@ -388,6 +389,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   _divider,
                   _row(Icons.power_settings_new_rounded, Colors.redAccent, 'تسجيل الخروج', onTap: _signOut),
                   if (isAdmin) ...[
+                    _divider,
+                    _row(Icons.flag_outlined, Y.sub, 'بلاغات الغرف', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RoomReportQueue()))),
                     _divider,
                     _row(Icons.card_giftcard_rounded, Y.gold, 'عملات تجريبية (50,000)', onTap: _testCoins),
                     _divider,

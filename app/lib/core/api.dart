@@ -40,6 +40,13 @@ class ApiException implements Exception {
       case 'admin_only': return 'هذا الإجراء للمشرف العام فقط';
       case 'rate_limited': return 'محاولات كثيرة، حاول بعد قليل';
       case 'room_closed': return 'الغرفة مغلقة';
+      case 'connection_unavailable': return 'تتطلب هذه الدعوة متابعة متبادلة وإتاحة التواصل';
+      case 'challenge_active': return 'هناك تحدٍّ خاص قائم، حاول بعد انتهائه';
+      case 'table_unavailable': return 'هذه الطاولة غير متاحة';
+      case 'connection_busy': return 'يوجد طلب أو ارتباط قائم من هذا النوع';
+      case 'connection_gone': return 'انتهت صلاحية الطلب أو تم إلغاؤه';
+      case 'recipient_only': return 'المستلم وحده يستطيع قبول الطلب';
+      case 'call_not_accepted': return 'بانتظار قبول المكالمة';
       case 'dm_blocked': return 'لا يمكنك مراسلة هذا المستخدم';
       case 'invalid_body': return 'الرسالة فارغة أو أطول من 500 حرف';
       case 'cannot_message_self': return 'لا يمكنك مراسلة نفسك';

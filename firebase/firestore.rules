@@ -30,7 +30,7 @@ service cloud.firestore {
         && request.resource.data.bio.size() <= 160
         && (!('country' in request.resource.data)
             || request.resource.data.country in ['AE','BH','DJ','DZ','EG','IQ','JO','KM','KW','LB','LY','MA','MR','OM','PS','QA','SA','SD','SY','SO','TN','YE'])
-        && (!('birthDate' in request.resource.data) || (request.resource.data.birthDate is string && request.resource.data.birthDate.size() <= 10))
+        && !('birthDate' in request.resource.data)
         && (!('interests' in request.resource.data) || (request.resource.data.interests is list && request.resource.data.interests.size() <= 8))
         // الصورة الرمزية: رابط داخل مجلد المستخدم نفسه في Supabase فقط (أو فارغ للحذف)
         && (!('photoUrl' in request.resource.data)

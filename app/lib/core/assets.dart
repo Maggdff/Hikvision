@@ -11,9 +11,9 @@ class RemoteAssets {
   static const _maxBytes = 30 * 1024 * 1024;
 
   static Future<Uint8List> bytes(String url) {
-    final f = _inflight.putIfAbsent(url, () => _fetch(url));
-    f.then((_) {}, onError: (_) => _inflight.remove(url)); // اسمح بإعادة المحاولة لاحقاً
-    return f;
+    return _inflight.putIfAbsent(url, () => _fetch(url).whenComplete(() {
+      _inflight.remove(url);
+    }));
   }
 
   static Directory? _dir;
@@ -53,6 +53,10 @@ class RemoteAssets {
     try {
       final keep = urls.map(_name).toSet();
       final dir = await _cacheDir();
+      for (final url in _inflight.keys) {
+        final name = _name(url);
+        keep.addAll([name, '$name.part']);
+      }
       for (final e in dir.listSync()) {
         if (e is File && !keep.contains(e.uri.pathSegments.last)) e.deleteSync();
       }
@@ -70,14 +74,17 @@ class RemoteAssets {
   static Future<Uint8List> _fetch(String url) async {
     final dir = await _cacheDir();
     final file = File('${dir.path}/${_name(url)}');
-    if (file.existsSync() && file.lengthSync() > 0) return file.readAsBytes();
+    if (file.existsSync()) {
+      final length = file.lengthSync();
+      if (length > 0 && length <= _maxBytes) return file.readAsBytes();
+      await file.delete();
+    }
 
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
       final req = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
       final res = await req.close().timeout(const Duration(seconds: 30));
       if (res.statusCode != 200) {
-        await res.drain<void>();
         throw HttpException('status ${res.statusCode}', uri: Uri.parse(url));
       }
       final out = BytesBuilder(copy: false);
@@ -91,7 +98,7 @@ class RemoteAssets {
       await tmp.rename(file.path);
       return data;
     } finally {
-      client.close();
+      client.close(force: true);
     }
   }
 }

@@ -5,6 +5,7 @@ import { HttpError, badRequest } from './errors.js';
 import { EconomyService } from './economy/service.js';
 import { DiamondService, COINS_PER_DIAMOND, DIAMOND_EARN_RATE, type PlayVerifier } from './economy/diamonds.js';
 import { CatalogService } from './catalog/service.js';
+import { Connections } from './social/connections.js';
 import { SocialService } from './social/service.js';
 import { DmService } from './dm/service.js';
 import { GameService } from './games/service.js';
@@ -16,6 +17,7 @@ import { VipService } from './vip/service.js';
 import { ExtrasService } from './extras/service.js';
 import { PhotoService, type ObjectStore } from './photos/service.js';
 import { RoomService } from './rooms/service.js';
+import { RoomReports } from './rooms/reports.js';
 import { PkService } from './rooms/pk.js';
 import type { VoiceProvider } from './voice.js';
 
@@ -57,6 +59,18 @@ export function buildApp(deps?: AppDeps) {
   const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
 
   app.get('/health', async () => ({ status: 'ok' }));
+  const media = 'https://raw.githubusercontent.com/Maggdff/voiceup-assets/main';
+  for (const [path,folder,pattern] of [
+    ['vip-signature-v1','frames',/^vip(0[1-9]|1[0-2])\.svga$/],
+    ['vip-rides-v1','rides',/^vip(0[1-9]|1[0-2])\.webp$/],
+    ['vip-rides-3d-v1','rides',/^vip(0[1-9]|1[0-2])\.(svga|webp)$/],
+  ] as const) {
+    app.get<{ Params: { file: string } }>('/assets/'+path+'/:file', async (req, reply) => {
+      const file = req.params.file;
+      if (!pattern.test(file)) return reply.status(404).send();
+      return reply.redirect(media+'/'+folder+'/'+file);
+    });
+  }
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof HttpError) return reply.status(err.status).send({ error: err.code });
@@ -70,11 +84,14 @@ export function buildApp(deps?: AppDeps) {
 
   if (!deps) return app;
 
+  const links = new Connections(deps.pool, deps.voice);
   const rooms = new RoomService(deps.pool, deps.voice, (e) => app.log.error({ err: e }, 'voice sync failed'));
   const pk = new PkService(deps.pool);
+  const reports = new RoomReports(deps.pool, rooms);
   if (deps.photoStore) { const st = deps.photoStore; rooms.publicUrl = (p) => st.publicUrl(p); }
   if (deps.presenceSweepMs) {
     const t = setInterval(() => {
+      links.sweep().catch(() => app.log.error('connection cleanup failed'));
       rooms.sweepPresence().catch((e) => app.log.error({ err: e }, 'presence sweep failed'));
     }, deps.presenceSweepMs);
     t.unref();
@@ -105,7 +122,7 @@ export function buildApp(deps?: AppDeps) {
   const vip = new VipService(deps.pool, economy, (p) => catalog.url(p, new Date(0)));
   social.multiplier = (u, k) => vip.multiplier(u, k);
   rooms.perk = (u, k) => vip.hasPerk(u, k);
-  rooms.carUrl = (u) => vip.carUrlOf(u);
+  rooms.entryCar = (u) => vip.entryCar(u);
   rooms.entryMode = (u) => vip.entryMode(u);
   photos.canGif = (u) => vip.hasPerk(u, 'dynamic_avatar');
   economy.vipInfo = (u) => vip.info(u);
@@ -189,6 +206,19 @@ export function buildApp(deps?: AppDeps) {
 
     // إدارة الكتالوج: مشرفون فقط
     const adminOnly = (uid: string) => { if (!admins.has(uid)) throw new HttpError(403, 'admin_only'); };
+    api.post<{ Params: { id: string }; Body: { reason?: unknown; note?: unknown } }>('/rooms/:id/reports', async (req, reply) => {
+      const r = await reports.submit(req.uid, uuidParam(req.params.id), req.body?.reason, req.body?.note ?? '');
+      return reply.status(r.existing ? 200 : 201).send(r);
+    });
+    api.get('/admin/room-reports', async (req) => {
+      adminOnly(req.uid);
+      return { reports: await reports.pending() };
+    });
+    api.put<{ Params: { id: string }; Body: { status?: unknown } }>('/admin/room-reports/:id', async (req, reply) => {
+      adminOnly(req.uid);
+      await reports.decide(req.uid, uuidParam(req.params.id), req.body?.status);
+      return reply.status(204).send();
+    });
     api.get('/admin/catalog', async (req) => { adminOnly(req.uid); return catalog.adminCatalog(); });
     api.put<{ Params: { id: string } }>('/admin/gifts/:id', async (req, reply) => {
       adminOnly(req.uid);
@@ -292,6 +322,7 @@ export function buildApp(deps?: AppDeps) {
     });
     api.delete<{ Params: { uid: string } }>('/follows/:uid', async (req, reply) => {
       await social.unfollow(req.uid, uidParam(req.params.uid));
+      await links.revoke(req.uid, req.params.uid);
       return reply.status(204).send();
     });
     api.get<{ Params: { uid: string } }>('/users/:uid/social', async (req) => {
@@ -350,12 +381,22 @@ export function buildApp(deps?: AppDeps) {
     });
 
     // الألعاب الجماعية داخل الغرفة (UNO)
-    api.get<{ Params: { id: string } }>('/rooms/:id/game', async (req) => ({ game: await games.forRoom(uuidParam(req.params.id)) }));
+    api.get<{ Params: { id: string } }>('/rooms/:id/game', async (req) => ({ game: await games.forRoom(req.uid, uuidParam(req.params.id)) }));
     api.post<{ Params: { id: string } }>('/rooms/:id/games', async (req, reply) => {
       const kind = ((req.body ?? {}) as { kind?: unknown }).kind;
       return reply.status(201).send(await games.create(req.uid, uuidParam(req.params.id), typeof kind === 'string' ? kind : ''));
     });
-    api.get('/games', async () => ({ games: await games.listPublic() }));
+    api.get('/games', async req => ({ games: await games.listPublic(req.uid) }));
+    api.get('/games/standings', async req => games.standings(req.uid));
+    api.post('/games/challenge', async req => {
+      const body=(req.body??{}) as {kind?:unknown;peerUid?:unknown};
+      if(typeof body.peerUid!=='string') throw badRequest('invalid_uid');
+      return games.challenge(req.uid,uidParam(body.peerUid),body.kind);
+    });
+    api.post('/games/quick', async req => {
+      const kind = (req.body as { kind?: unknown } | undefined)?.kind;
+      return games.quickPlay(req.uid, typeof kind === 'string' ? kind : '');
+    });
     api.post('/games', async (req, reply) => {
       const kind = (req.body as { kind?: unknown } | undefined)?.kind;
       return reply.status(201).send(await games.create(req.uid, null, typeof kind === 'string' ? kind : ''));
@@ -410,6 +451,23 @@ export function buildApp(deps?: AppDeps) {
       const up = await photos.putAudio(`dm-voice/${req.uid}`, req.body);
       return reply.status(201).send(await dm.sendVoice(req.uid, uidParam(req.params.uid), up.path, ms));
     });
+    api.get('/me/connections', async req => {
+      const [linksForUser,invitations]=await Promise.all([links.list(req.uid),games.challengesFor(req.uid)]);
+      return {items:[...linksForUser.items.filter(x=>x.kind==='call'),...invitations,...linksForUser.items.filter(x=>x.kind!=='call')]};
+    });
+    api.post('/me/connections', req => {
+      const b=(req.body??{}) as {peerUid?:unknown;kind?:unknown};
+      if(typeof b.peerUid!=='string')throw badRequest('invalid_uid');
+      return links.request(req.uid,uidParam(b.peerUid),b.kind);
+    });
+    api.post<{Params:{id:string}}>('/me/connections/:id/accept',req=>links.accept(req.uid,uuidParam(req.params.id)));
+    api.post<{Params:{id:string}}>('/me/connections/:id/join',req=>links.join(req.uid,uuidParam(req.params.id)));
+    api.post<{Params:{id:string}}>('/me/connections/:id/heartbeat',req=>links.heartbeat(req.uid,uuidParam(req.params.id)));
+    api.delete<{Params:{id:string}}>('/me/connections/:id',async (req,reply)=>{
+      await links.end(req.uid,uuidParam(req.params.id));
+      return reply.status(204).send();
+    });
+
     api.get('/me/friend-requests', async (req) => ({ uids: await community.friendRequests(req.uid) }));
     api.get<{ Params: { uid: string } }>('/users/:uid/badges', async (req) => ({ badges: await growth.badges(uidParam(req.params.uid)) }));
     api.put('/me/push-token', async (req, reply) => {
@@ -464,8 +522,16 @@ export function buildApp(deps?: AppDeps) {
       const up = await photos.putObject(`dm/${req.uid}`, req.body);
       return reply.status(201).send(await dm.sendImage(req.uid, uidParam(req.params.uid), up.path));
     });
-    api.get<{ Params: { id: string }; Querystring: { range?: string } }>('/rooms/:id/contributors', async (req) => extras.contributors(uuidParam(req.params.id), req.query.range !== 'all'));
-    api.get<{ Params: { id: string } }>('/rooms/:id/gift-log', async (req) => ({ gifts: await extras.giftLog(uuidParam(req.params.id)) }));
+    api.get<{ Params: { id: string }; Querystring: { range?: string } }>('/rooms/:id/contributors', async (req) => {
+      const id = uuidParam(req.params.id);
+      await rooms.assertCanEnter(req.uid, id);
+      return extras.contributors(id, req.query.range !== 'all');
+    });
+    api.get<{ Params: { id: string } }>('/rooms/:id/gift-log', async (req) => {
+      const id = uuidParam(req.params.id);
+      await rooms.assertCanEnter(req.uid, id);
+      return { gifts: await extras.giftLog(id) };
+    });
     api.get<{ Params: { uid: string } }>('/users/:uid/moments', async (req) => ({ moments: await extras.moments(uidParam(req.params.uid)) }));
     api.post('/me/moments', async (req, reply) => {
       const b = (req.body ?? {}) as { body?: unknown };
@@ -483,6 +549,7 @@ export function buildApp(deps?: AppDeps) {
 
     api.put<{ Params: { uid: string } }>('/dm-blocks/:uid', async (req, reply) => {
       await dm.block(req.uid, uidParam(req.params.uid));
+      await links.revoke(req.uid, req.params.uid);
       return reply.status(204).send();
     });
     api.delete<{ Params: { uid: string } }>('/dm-blocks/:uid', async (req, reply) => {

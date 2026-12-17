@@ -8,9 +8,12 @@ import '../../core/colors.dart';
 import '../../core/profiles.dart';
 import '../widgets.dart';
 import 'geo.dart';
+import '../tabletop/view.dart';
+import '../tabletop/models.dart';
 
 const _tokenAsset = <String>['assets/ludo/token_red.png', 'assets/ludo/token_green.png', 'assets/ludo/token_yellow.png', 'assets/ludo/token_blue.png'];
-const _ludoColors = <Color>[Color(0xFFE53935), Color(0xFF2EBF4F), Color(0xFFFFC107), Color(0xFF1E88FF)];
+const _pigments = [0xFFE53935,0xFF2EBF4F,0xFFFFC107,0xFF1E88FF];
+final _ludoColors = _pigments.map(Color.new).toList(growable:false);
 
 class _Cap {
   final int by, piece;
@@ -376,7 +379,10 @@ class _LudoBoardState extends State<LudoBoard> with TickerProviderStateMixin {
                 decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.white.withValues(alpha: .55 + .35 * pulse.value), blurRadius: s * .36, spreadRadius: s * .04)]),
               ),
             ),
-          Image.asset(_tokenAsset[t.color], width: s, height: s, filterQuality: FilterQuality.medium),
+          SizedBox.square(dimension:s,child:TableObject(
+            TableModels.token(_pigments[t.color]),
+            pitch:t.moving ? 0.45:.29,
+            flat:Image.asset(_tokenAsset[t.color], width: s, height: s, filterQuality: FilterQuality.medium))),
         ]),
       ),
     );
@@ -463,7 +469,12 @@ class _LudoBoardState extends State<LudoBoard> with TickerProviderStateMixin {
     } else {
       img = Image.asset('assets/ludo/dice_rolling.webp', width: 96, height: 96);
     }
-    final active = canRoll && mine;
+    if(TableGraphics.enabled.value){
+      img=waiting?AnimatedBuilder(animation:spin,
+        builder:(_,__)=>RollingDie(value:value,rolling:true,waiting:true,progress:spin.value)):
+        RollingDie(value:value,rolling:rolling,progress:rollCtl.value);
+    }
+    final active = canRoll && mine && !rolling;
     return GestureDetector(
       onTap: active ? _roll : null,
       child: AnimatedBuilder(

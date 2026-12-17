@@ -3,22 +3,29 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 
 /// غلاف رفيع حول LiveKit. لا يغيّر إعدادات الاتصال: الرابط والرمز يأتيان من الخادم.
 class VoiceSession extends ChangeNotifier {
+  static final _sessions = <VoiceSession>{};
+  static bool get inRoom => _sessions.isNotEmpty;
   lk.Room? _room;
   bool connected = false;
   String? error;
 
-  Future<void> connect(String url, String token, {required bool canPublish}) async {
+  Future<void> connect(String url, String token,
+      {required bool canPublish}) async {
     try {
       final room = lk.Room();
       _room = room;
+      _sessions.add(this);
       room.addListener(notifyListeners);
       await room.connect(url, token);
+      if (_room != room) return;
       connected = true;
-      if (canPublish) await room.localParticipant?.setMicrophoneEnabled(true);
+      if (canPublish) await setMic(true);
     } catch (e) {
+      if (_room == null) return;
+      _sessions.remove(this);
       error = 'تعذّر الاتصال بالصوت';
     }
-    notifyListeners();
+    if (_room != null) notifyListeners();
   }
 
   bool get micOn => _room?.localParticipant?.isMicrophoneEnabled() ?? false;
@@ -29,7 +36,7 @@ class VoiceSession extends ChangeNotifier {
     } catch (_) {
       error = 'تعذّر تشغيل الميكروفون';
     }
-    notifyListeners();
+    if (_room != null) notifyListeners();
   }
 
   /// معرّف المتحدثين الآن (identity = uid من رمز الخادم).
@@ -58,10 +65,14 @@ class VoiceSession extends ChangeNotifier {
 
   Future<void> disconnect() async {
     final r = _room;
+    _sessions.remove(this);
+    r?.removeListener(notifyListeners);
     _room = null;
     connected = false;
     try {
       await r?.disconnect();
+    } catch (_) {}
+    try {
       await r?.dispose();
     } catch (_) {}
   }

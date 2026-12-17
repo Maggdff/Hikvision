@@ -7,10 +7,12 @@ import 'core/colors.dart';
 import 'core/config.dart';
 import 'ui/auth_screen.dart';
 import 'ui/shell.dart';
+import 'ui/tabletop/view.dart';
 import 'ui/widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await TableGraphics.restore();
   String? initError;
   if (!Config.firebaseConfigured) {
     initError = 'إعدادات Firebase غير موجودة في هذا الإصدار';

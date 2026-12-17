@@ -13,7 +13,6 @@ dependencies:
     sdk: flutter
   intl: any
   flutter_svg: ^2.0.9
-  google_fonts: ^6.1.0
   firebase_core: ^2.27.0
   firebase_auth: ^4.17.8
   cloud_firestore: ^4.15.8
@@ -42,4 +41,22 @@ flutter:
   assets:
     - assets/sfx/
     - assets/ludo/
+    - assets/domino/
+    - assets/navigation/
+    - assets/fonts/notokufiarabic/OFL.txt
+    - assets/fonts/ibmplexsansarabic/OFL.txt
+  fonts:
+    - family: Noto Kufi Arabic
+      fonts:
+        - asset: assets/fonts/notokufiarabic/NotoKufiArabic.ttf
+    - family: IBM Plex Sans Arabic
+      fonts:
+        - asset: assets/fonts/ibmplexsansarabic/IBMPlexSansArabic-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/ibmplexsansarabic/IBMPlexSansArabic-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/ibmplexsansarabic/IBMPlexSansArabic-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/ibmplexsansarabic/IBMPlexSansArabic-Bold.ttf
+          weight: 700
   generate: false

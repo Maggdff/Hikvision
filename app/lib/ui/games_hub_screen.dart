@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -10,8 +8,10 @@ import 'cat/art.dart';
 import 'cat_table_screen.dart';
 import 'game_screen.dart';
 import 'widgets.dart';
-
-const _kindNames = <String, String>{'uno': 'UNO', 'chess': 'الشطرنج', 'wheel': 'عجلة الحظ', 'carrom': 'الكاروم', 'ludo': 'لودو'};
+import 'visible_polling.dart';
+import 'tabletop/view.dart';
+import 'arena_screen.dart';
+import 'tabletop/models.dart';
 
 /// ركن الألعاب العام: القط الجشع (طاولة عالمية) وطاولات مفتوحة لأي مستخدم، بلا حاجة لدخول غرفة.
 class GamesHubScreen extends StatefulWidget {
@@ -21,25 +21,15 @@ class GamesHubScreen extends StatefulWidget {
   State<GamesHubScreen> createState() => _GamesHubScreenState();
 }
 
-class _GamesHubScreenState extends State<GamesHubScreen> {
+class _GamesHubScreenState extends State<GamesHubScreen> with WidgetsBindingObserver, VisiblePolling<GamesHubScreen> {
   final me = FirebaseAuth.instance.currentUser!.uid;
   List<Map> tables = const [];
   bool loading = true;
   String? error;
-  Timer? poll;
-
   @override
-  void initState() {
-    super.initState();
-    _load();
-    poll = Timer.periodic(const Duration(seconds: 4), (_) => _load());
-  }
-
+  Duration get refreshInterval => const Duration(seconds: 4);
   @override
-  void dispose() {
-    poll?.cancel();
-    super.dispose();
-  }
+  Future<void> refreshVisible() => _load();
 
   Future<void> _load() async {
     try {
@@ -55,9 +45,31 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
     }
   }
 
+  bool _matching=false;
+  Future<void> _quick() async {
+    if(_matching)return;
+    final kind=await showModalBottomSheet<String>(context:context,backgroundColor:const Color(0xff141e35),builder:(ctx)=>SafeArea(
+      child:ListView(shrinkWrap:true,padding:const EdgeInsets.all(18),children:[
+       Text('اختر لعبة',style:kufi(19,color:Colors.white)),
+       Text('تنضم إلى طاولة عامة متاحة أو تفتح طاولة جديدة. يبدأ المضيف الجولة بعد اكتمال العدد.',style:plex(13,color:Colors.white70)),
+       for(final k in ['orbit','chess','domino','ludo','carrom','uno']) ListTile(
+         leading:SizedBox.square(dimension:44,child:FittedBox(child:SizedBox.square(dimension:84,child:_art(k)))),
+         title:Text(gameKindNames[k]!,style:plex(16,color:Colors.white)),
+         onTap:()=>Navigator.pop(ctx,k)),
+      ])));
+    if(kind==null||!mounted)return;
+    setState(()=>_matching=true);
+    try {
+      final result=await Api.i.post('/games/quick',body:{'kind':kind}) as Map;
+      if(mounted)await _open(result['id'] as String);
+    } on ApiException catch(e) {
+      if(mounted)toast(context,e.code=='game_active'?'لديك مباراة أخرى، أكملها أو غادر الطاولة أولًا':e.message);
+    } finally {if(mounted)setState(()=>_matching=false);}
+  }
   Future<void> _open(String id) async {
+    if(!mounted)return;
     await Navigator.push(context, MaterialPageRoute(builder: (_) => GameScreen(initialGameId: id)));
-    _load();
+    if(mounted)_load();
   }
 
   Future<void> _create(String kind) async {
@@ -98,16 +110,30 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
           scrolledUnderElevation: 0,
           iconTheme: const IconThemeData(color: Y.ink),
           title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text('لعبة', style: kufi(24, color: Y.ink)),
+            Text('صالة الألعاب', style: kufi(24, color: Y.ink)),
             const SizedBox(height: 2),
             Container(width: 18, height: 4, decoration: BoxDecoration(color: Y.ink, borderRadius: BorderRadius.circular(2))),
           ]),
-          actions: const [Padding(padding: EdgeInsetsDirectional.only(end: 16), child: Icon(Icons.emoji_events_rounded, color: Color(0xFFF6A623), size: 30))],
+          actions: [
+            const GraphicsButton(),
+            IconButton(tooltip:'سجل المنافسة',icon:const Icon(Icons.emoji_events_rounded,color:Color(0xffa76711)),onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ArenaScreen()))),
+          ],
         ),
         body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 28), children: [
-          _catCard(),
-          const SizedBox(height: 12),
-          const SizedBox(height: 22),
+          Container(
+            padding:const EdgeInsets.symmetric(horizontal:18,vertical:17),
+            decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xff172b48),Color(0xff35285c)])),
+            child:Row(children:[
+             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('مباراة سريعة',style:kufi(20,color:Colors.white)),
+              Text('اختر لعبتك وسنبحث عن طاولة متاحة',style:plex(13,color:Colors.white70)),
+              const SizedBox(height:14),
+              FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xffffcf75),foregroundColor:const Color(0xff2a1900)),
+                onPressed:_matching?null:_quick,icon:const Icon(Icons.bolt_rounded),label:Text(_matching?'جارٍ البحث':'العب الآن')),
+             ])),
+             const SizedBox(width:8),SizedBox.square(dimension:86,child:_art('chess')),
+            ])),
+          const SizedBox(height: 18),
           Text('ابدأ طاولة جديدة', style: kufi(16, color: Y.ink)),
           const SizedBox(height: 4),
           Text('يراها ويدخلها أي مستخدم من قائمة الطاولات المفتوحة', style: plex(12, color: Y.muted)),
@@ -115,16 +141,18 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
           LayoutBuilder(builder: (context, c) {
             final tw = (c.maxWidth - 20) / 3; // ثلاثة في الصف مثل YoHo
             return Wrap(spacing: 10, runSpacing: 14, children: [
-              for (final k in const ['ludo', 'carrom', 'chess', 'uno', 'wheel']) SizedBox(width: tw, child: _kindTile(k, _kindNames[k]!)),
+              for (final k in const ['orbit', 'ludo', 'domino', 'carrom', 'chess', 'uno', 'wheel']) SizedBox(width: tw, child: _kindTile(k, gameKindNames[k]!)),
             ]);
           }),
           const SizedBox(height: 24),
+          _catCard(),
+          const SizedBox(height: 16),
           Text('طاولات مفتوحة', style: kufi(16, color: Y.ink)),
           const SizedBox(height: 10),
           if (loading)
             const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(color: Y.mint)))
           else if (error != null)
-            Text(error!, style: plex(13, color: Y.muted))
+            ErrorBox(message:error!,onRetry:_load)
           else if (tables.isEmpty)
             Padding(padding: const EdgeInsets.symmetric(vertical: 24), child: Center(child: Text('لا توجد طاولات الآن — ابدأ واحدة وادعُ أصدقاءك', style: plex(13, color: Y.muted))))
           else
@@ -164,6 +192,8 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
       );
 
   static const _kindColors = <String, List<Color>>{
+    'orbit': [Color(0xff226181), Color(0xff171841)],
+    'domino': [Color(0xff2d8275), Color(0xff143d38)],
     'ludo': [Color(0xFF3D8BFF), Color(0xFF1B3FA8)],
     'carrom': [Color(0xFFC03A86), Color(0xFF7A1457)],
     'chess': [Color(0xFF7A5238), Color(0xFF2D1B12)],
@@ -172,8 +202,28 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
   };
 
   /// رسم اللعبة (يبرز فوق البطاقة كما في YoHo).
-  Widget _art(String kind) {
+  Widget _art(String kind) => ValueListenableBuilder<bool>(
+    valueListenable: TableGraphics.enabled,
+    builder:(_,enabled,child) {
+      if(!enabled)return _classicArt(kind);
+      final piece=switch(kind){
+        'orbit'=>Stack(children:[
+          Positioned(right:2,top:0,width:57,height:57,child:TableObject(TableModels.jewel(1),pitch:1.09,roll:.35)),
+          Positioned(left:2,bottom:1,width:61,height:61,child:TableObject(TableModels.jewel(0),pitch:1.23,roll:-.36))]),
+        'domino'=>TableObject(TableModels.slab,details:TableModels.domino('65'),roll:.51,pitch:.52),
+        'chess'=>TableObject(TableModels.chess('n',true),yaw:-.57,pitch:.275),
+        'carrom'=>TableObject(TableModels.puck('q'),pitch:.81,roll:.38),
+        'ludo'=>TableObject(TableModels.die,details:TableModels.dots,pitch:.56,yaw:-.64,roll:.18),
+        _=>_classicArt(kind)
+      };
+      return SizedBox.square(dimension:84,child:Center(child:piece));
+    });
+  Widget _classicArt(String kind) {
     switch (kind) {
+      case 'orbit':
+        return const Icon(Icons.grain_rounded,color:Colors.cyanAccent,size:62);
+      case 'domino':
+        return Image.asset('assets/domino/ic_game_domino.webp', width: 84, height: 84);
       case 'ludo':
         return Stack(alignment: Alignment.center, children: [
           Image.asset('assets/ludo/board.webp', width: 84, height: 84, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.casino_rounded, size: 60, color: Colors.white)),
@@ -240,6 +290,7 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
   Widget _tableRow(Map g) {
     final host = g['hostUid'] as String;
     final lobby = g['status'] == 'lobby';
+    final member = host == me || g['joined'] == true;
     final full = (g['players'] as int) >= (g['max'] as int);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -250,18 +301,18 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_kindNames[g['kind']] ?? '${g['kind']}', style: plex(14.5, w: FontWeight.w700, color: Y.ink)),
+            Text(gameKindNames[g['kind']] ?? '${g['kind']}', style: plex(14.5, w: FontWeight.w700, color: Y.ink)),
             Text('${host == me ? 'أنت' : (Profiles.peek(host)?.name ?? '...')} · ${g['players']}/${g['max']} · ${lobby ? 'بانتظار لاعبين' : 'جارية'}', style: plex(11.5, color: Y.muted)),
           ]),
         ),
         GestureDetector(
-          onTap: lobby && full && host != me ? null : () => host == me ? _open(g['id'] as String) : _join(g),
+          onTap: lobby && full && !member ? null : () => member ? _open(g['id'] as String) : _join(g),
           child: Opacity(
-            opacity: lobby && full && host != me ? .45 : 1,
+            opacity: lobby && full && !member ? .45 : 1,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: BoxDecoration(color: lobby ? Y.mint : Y.bg, borderRadius: BorderRadius.circular(14)),
-              child: Text(host == me ? 'فتح' : (lobby ? 'انضمام' : 'مشاهدة'), style: plex(13, w: FontWeight.w600, color: lobby ? Colors.white : Y.ink)),
+              child: Text(member ? 'متابعة' : (lobby ? 'انضمام' : 'مشاهدة'), style: plex(13, w: FontWeight.w600, color: lobby ? Colors.white : Y.ink)),
             ),
           ),
         ),

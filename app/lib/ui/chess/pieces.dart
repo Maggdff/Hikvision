@@ -1,5 +1,7 @@
 // ignore_for_file: avoid_renaming_method_parameters
 import 'package:flutter/material.dart';
+import '../tabletop/view.dart';
+import '../tabletop/models.dart';
 
 /// قطع شطرنج فاخرة مرسومة بالكود (تصميم أصلي بطابع ستونتون): أجسام أسطوانية متدرجة، حواف،
 /// لمعة، ظل أرضي، وتفاصيل ذهبية للتاج والصليب والحلقات. البيضاء عاجية والسوداء لامعة داكنة.
@@ -7,11 +9,21 @@ import 'package:flutter/material.dart';
 class PieceView extends StatelessWidget {
   final String type; // k q r b n p
   final bool white;
-  const PieceView({super.key, required this.type, required this.white});
+  final bool raised;
+  const PieceView({super.key, required this.type, required this.white,this.raised=false});
 
   @override
   Widget build(BuildContext context) =>
-      RepaintBoundary(child: CustomPaint(painter: PiecePainter(type, white), size: Size.infinite));
+      TweenAnimationBuilder<double>(
+        tween: Tween(end: raised ? 1.0 : 0.0),
+        duration: MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds: 190),
+        curve: Curves.easeOut,
+        builder: (_,t,flat) => TableObject(
+          TableModels.chess(type,white),
+          yaw: (white ? -.31 : .31)+t*.62,
+          pitch:.32-.15*t,zoom:1.015+.065*t,dynamicView:t!=0 && t!=1,flat:flat,
+        ),
+        child:RepaintBoundary(child: CustomPaint(painter: PiecePainter(type, white), size: Size.infinite)));
 }
 
 enum _K { body, trim, line, dot }

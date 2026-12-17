@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/catalog.dart';
 import '../core/icons.dart';
-import '../core/models.dart';
+
 import 'widgets.dart';
 
 /// بيانات لافتة هدية كبيرة.
@@ -43,6 +43,12 @@ class _GiftBannerState extends State<GiftBanner> with SingleTickerProviderStateM
   }
 
   @override
+  void didUpdateWidget(GiftBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.data.count != widget.data.count) c.forward(from: .16);
+  }
+
+  @override
   void dispose() {
     c.dispose();
     super.dispose();
@@ -51,55 +57,49 @@ class _GiftBannerState extends State<GiftBanner> with SingleTickerProviderStateM
   @override
   Widget build(BuildContext context) {
     final d = widget.data;
-    final colors = d.grand
-        ? const [Color(0xFF7A2BD6), Color(0xFFE0457B), Color(0xFFFFB02E)]
-        : const [Color(0xFF2B5BD6), Color(0xFF2FB7C9)];
     final icon = Catalog.iconUrl(d.giftId);
     return AnimatedBuilder(
       animation: c,
       builder: (_, child) {
-        final t = c.value;
-        final inT = Curves.easeOutBack.transform((t / .12).clamp(0.0, 1.0));
-        final outT = Curves.easeIn.transform(((t - .88) / .12).clamp(0.0, 1.0));
-        final dy = -90 * (1 - inT) - 90 * outT;
-        return Transform.translate(offset: Offset(0, dy), child: Opacity(opacity: (1 - outT).clamp(0.0, 1.0), child: child));
+        final enter = Curves.easeOut.transform((c.value / .14).clamp(0.0, 1.0));
+        final exit = Curves.easeIn.transform(((c.value - .88) / .12).clamp(0.0, 1.0));
+        return FractionalTranslation(
+          translation: Offset(1 - enter + exit, 0),
+          child: Opacity(opacity: 1 - exit, child: child),
+        );
       },
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(10, 6, 10, 0),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          gradient: LinearGradient(colors: colors),
-          border: Border.all(color: Colors.white.withValues(alpha: .7), width: 1.2),
-          boxShadow: [BoxShadow(color: colors.last.withValues(alpha: .5), blurRadius: 16, spreadRadius: 1)],
+      child: Row(textDirection: TextDirection.rtl, children: [
+        Expanded(child: Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xCC201B25),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(textDirection: TextDirection.rtl, children: [
+            Avatar(name: d.sender, key2: d.senderId, size: 28),
+            const SizedBox(width: 4),
+            Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Text(d.sender, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(11, w: FontWeight.w700)),
+              Text('${d.giftName} إلى ${d.recipient}', maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(9)),
+            ])),
+            if (icon != null)
+              Image.network(icon, width: 23, height: 23, errorBuilder: (_, __, ___) => Icn(Ic.forGift(d.giftId), size: 23, color: const Color(0xFFFFDA75)))
+            else
+              Icn(Ic.forGift(d.giftId), size: 23, color: const Color(0xFFFFDA75)),
+          ]),
+        )),
+        const SizedBox(width: 3),
+        TweenAnimationBuilder<double>(
+          key: ValueKey(d.count),
+          tween: Tween(begin: 1.3, end: 1.0),
+          duration: const Duration(milliseconds: 230),
+          builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
+          child: Text('×${d.count}', textDirection: TextDirection.ltr,
+            style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900,
+              fontStyle: FontStyle.italic, shadows: [Shadow(color: Colors.black87, blurRadius: 4)])),
         ),
-        child: Row(children: [
-          Container(
-            width: 46,
-            height: 46,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: Colors.white.withValues(alpha: .2), borderRadius: BorderRadius.circular(14)),
-            child: icon != null
-                ? ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Image.network(icon, width: 46, height: 46, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Icn(Ic.forGift(d.giftId), size: 26, color: Colors.white, sw: 1.6)),
-                  )
-                : Icn(Ic.forGift(d.giftId), size: 26, color: Colors.white, sw: 1.6),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text('${d.sender} أهدى ${d.recipient}', maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(13, w: FontWeight.w700, color: Colors.white)),
-              const SizedBox(height: 2),
-              Text(d.count > 1 ? '${d.giftName} ×${d.count}' : d.giftName, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(11.5, color: Colors.white.withValues(alpha: .9))),
-            ]),
-          ),
-          const SizedBox(width: 8),
-          const CoinIcon(14),
-          const SizedBox(width: 4),
-          Text(groupedNumber(d.price), style: plex(14, w: FontWeight.w800, color: Colors.white)),
-        ]),
-      ),
+      ]),
     );
   }
 }

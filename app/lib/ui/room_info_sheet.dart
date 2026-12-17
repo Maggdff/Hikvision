@@ -5,6 +5,7 @@ import '../core/colors.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
 import 'widgets.dart';
+import 'room_reports.dart';
 
 /// صورة الغرفة المربعة: رابط الصورة إن وُجد وإلا حرف أول على لون ثابت.
 class RoomImage extends StatelessWidget {
@@ -199,6 +200,15 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
             _adminRow(widget.state.ownerUid, owner: true),
             const Divider(height: 1),
             for (final u in mods) ...[_adminRow(u, owner: false), const Divider(height: 1)],
+            ListTile(
+              leading: const Icon(Icons.flag_outlined),
+              title: const Text('إبلاغ عن الغرفة', style: TextStyle(color: Colors.black87)),
+              onTap: () async {
+                final receipt = await showDialog<String>(context: context,
+                  builder: (_) => RoomReportDialog(roomId: widget.state.id));
+                if (mounted && receipt != null) toast(context, receipt);
+              },
+            ),
             if (mods.isEmpty)
               Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Text('لا يوجد مشرفون بعد. عيّن مشرفاً من ملف العضو داخل الغرفة.', style: plex(12.5, color: Colors.black45))),
           ]),

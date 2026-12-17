@@ -8,6 +8,7 @@ import '../core/profiles.dart';
 import '../core/vip_styles.dart';
 import 'svga.dart';
 import 'vip_badge.dart';
+import 'vip_effects.dart';
 import 'widgets.dart';
 
 const _bg = Color(0xFF171A24);
@@ -264,18 +265,22 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
     );
   }
 
-  Widget _perk(Map p) => Column(mainAxisSize: MainAxisSize.min, children: [
+  Widget _perk(Map p) {
+    final car = p['key'] == 'car' ? vipCarUrl(cur, thumbnail: true) : null;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
         Container(
           width: 76, height: 76,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xFF2F3548), border: Border.all(color: Colors.white.withValues(alpha: .10))),
-          child: (p['key'] == 'car' && cur['carUrl'] != null)
-              ? Padding(padding: const EdgeInsets.all(8), child: isSvgaUrl(cur['carUrl'] as String) ? SvgaView(url: cur['carUrl'] as String) : Image.network(cur['carUrl'] as String, fit: BoxFit.contain, errorBuilder: (_, __, ___) => Icon(_icon(p['icon'] as String), size: 34, color: _beige)))
+          child: car != null
+              ? Padding(padding: const EdgeInsets.all(8), child: isSvgaUrl(car) ? SvgaView(url: car) : Image.network(car, fit: BoxFit.contain, errorBuilder: (_, __, ___) => Icon(_icon(p['icon'] as String), size: 34, color: _beige)))
               : Icon(_icon(p['icon'] as String), size: 34, color: _beige),
         ),
         const SizedBox(height: 10),
         Text(p['title'] as String, textAlign: TextAlign.center, maxLines: 3, style: plex(13, color: _beige.withValues(alpha: .85), height: 1.35)),
       ]);
+
+  }
 
   Widget _elite(Map p) => Container(
         margin: const EdgeInsets.fromLTRB(20, 20, 20, 24),
@@ -316,30 +321,30 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
   /// معاينة إطار VIP والسيارة للمستوى المحدد (SVGA أو صورة).
   Widget _preview() {
     final l = cur;
-    final frame = l['frameUrl'] as String?;
-    final car = l['carUrl'] as String?;
-    final missing = (l['framePath'] != null && frame == null) || (l['carPath'] != null && car == null);
-    if (frame == null && car == null && !missing) return const SizedBox.shrink();
+    final frame = vipFrameUrlForLevel(l);
+    final car = vipCarUrl(l);
+    final frameMissing = l['framePath'] != null && frame == null;
+    final carMissing = l['carPath'] != null && car == null;
+    if (frame == null && car == null && !frameMissing && !carMissing) return const SizedBox.shrink();
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
     Widget cap(String t) => Padding(padding: const EdgeInsets.only(top: 8), child: Text(t, style: plex(12.5, color: _beige)));
     return Padding(
       key: ValueKey('prev$sel'),
       padding: const EdgeInsets.only(bottom: 14),
-      child: missing
-          ? Text('تعذّر بناء رابط الملفات: اضبط ASSETS_BASE_URL على الخادم', style: plex(12.5, color: Colors.redAccent))
-          : Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      child: Wrap(alignment: WrapAlignment.center, spacing: 16, runSpacing: 8, children: [
               if (frame != null)
                 Column(children: [
                   const SizedBox(height: 26),
                   SizedBox(width: 120, height: 100, child: Center(child: Avatar(name: Profiles.peek(uid)?.name ?? '', key2: uid, size: 56, frameUrl: frame))),
                   cap('إطار VIP$sel'),
                 ]),
-              if (frame != null && car != null) const SizedBox(width: 36),
+              if (frameMissing) cap('معاينة الإطار غير متاحة'),
               if (car != null)
                 Column(children: [
-                  SizedBox(width: 150, height: 100, child: isSvgaUrl(car) ? SvgaView(url: car) : Image.network(car, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink())),
-                  cap('سيارة VIP$sel'),
+                  SizedBox(width: 150, height: 100, child: VipRidePreview(url: car)),
+                  cap('مركبة VIP$sel'),
                 ]),
+              if (carMissing) cap('معاينة السيارة غير متاحة'),
             ]),
     );
   }
