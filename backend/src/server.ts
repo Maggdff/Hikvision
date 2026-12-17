@@ -1,6 +1,6 @@
 import { GooglePlayVerifier } from './economy/diamonds.js';
 import pg from 'pg';
-import { buildApp } from './app.js';
+import { buildApp } from './create-app.js';
 import { FirebaseTokenVerifier } from './auth.js';
 import { migrate } from './db/migrate.js';
 import { SupabaseStore } from './photos/service.js';
