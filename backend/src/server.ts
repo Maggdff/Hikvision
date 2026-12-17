@@ -1,3 +1,4 @@
+import Fastify from 'fastify';
 import { GooglePlayVerifier } from './economy/diamonds.js';
 import pg from 'pg';
 import { buildApp } from './create-app.js';
@@ -22,7 +23,8 @@ if (process.env.RUN_MIGRATIONS === 'true') {
 }
 
 const pool = new pg.Pool({ connectionString: databaseUrl, max: Number(process.env.DB_POOL_MAX ?? 10) });
-const app = buildApp({
+const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
+buildApp({
   pool,
   verifier: new FirebaseTokenVerifier(required('FIREBASE_PROJECT_ID')),
   voice: new LiveKitProvider(required('LIVEKIT_URL'), required('LIVEKIT_API_KEY'), required('LIVEKIT_API_SECRET')),
@@ -33,7 +35,7 @@ const app = buildApp({
   presenceSweepMs: Number(process.env.PRESENCE_SWEEP_MS ?? 20000),
   playVerifier: GooglePlayVerifier.fromEnv(),
   adminUids: (process.env.ADMIN_UIDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
-});
+}, app);
 
 // Cloud Run يرسل SIGTERM قبل الإيقاف: أنهِ الطلبات الجارية ثم أغلق الاتصالات
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
