@@ -11,6 +11,8 @@ import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/sfx.dart';
 import 'widgets.dart';
+import 'connections.dart';
+import 'visible_polling.dart';
 
 class _Msg {
   final int id;
@@ -84,7 +86,7 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded, size: 34, color: fg),
         const SizedBox(width: 8),
-        ...List.generate(14, (i) => Container(width: 3, height: 6.0 + (i * 7 % 13), margin: const EdgeInsets.symmetric(horizontal: 1), decoration: BoxDecoration(color: fg.withOpacity(.75), borderRadius: BorderRadius.circular(2)))),
+        ...List.generate(14, (i) => Container(width: 3, height: 6.0 + (i * 7 % 13), margin: const EdgeInsets.symmetric(horizontal: 1), decoration: BoxDecoration(color: fg.withValues(alpha:.75), borderRadius: BorderRadius.circular(2)))),
         const SizedBox(width: 8),
         Text("$sec''", style: plex(12.5, color: fg)),
       ]),
@@ -100,12 +102,17 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver,VisiblePolling<ChatScreen>{
+  @override
+  Duration get refreshInterval=>const Duration(seconds:3);
+  @override
+  Future<void> refreshVisible()=>_poll(first:msgs.isEmpty);
+  int _connectionsRevision=0;
+  bool _inFlight=false,_again=false;
   final me = FirebaseAuth.instance.currentUser!.uid;
   final input = TextEditingController();
   final scroll = ScrollController();
   final List<_Msg> msgs = [];
-  Timer? timer;
   bool loading = true, sending = false, recording = false;
   final _rec = AudioRecorder();
   final _sw = Stopwatch();
@@ -116,13 +123,11 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     Sfx.load();
-    _poll(first: true);
-    timer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+
   }
 
   @override
   void dispose() {
-    timer?.cancel();
     input.dispose();
     scroll.dispose();
     _rec.dispose();
@@ -130,6 +135,9 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _poll({bool first = false}) async {
+    if(!mounted)return;
+    if(_inFlight){_again=true;return;}
+    _inFlight=true;
     try {
       final after = msgs.isEmpty ? '' : '?after=${msgs.last.id}';
       final r = await Api.i.get('/dm/${widget.peerUid}$after') as Map;
@@ -146,6 +154,9 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     } on ApiException catch (e) {
       if (mounted && first) setState(() { error = e.message; loading = false; });
+    } finally {
+      _inFlight=false;
+      if(mounted&&_again){_again=false;unawaited(_poll(first:loading));}
     }
   }
 
@@ -265,9 +276,11 @@ class _ChatScreenState extends State<ChatScreen> {
           backgroundColor: Y.bgTop,
           elevation: 0,
           iconTheme: const IconThemeData(color: Y.ink),
+          actions:[if(!recording)ConnectionMenu(widget.peerUid,onChange:(){if(mounted)setState(()=>_connectionsRevision++);})],
           title: Text(widget.peerName.isEmpty ? 'محادثة' : widget.peerName, style: kufi(18, color: Y.ink)),
         ),
         body: Column(children: [
+          if(!recording)ConnectionList(key:ValueKey(_connectionsRevision),compact:true,peer:widget.peerUid),
           Expanded(
             child: loading
                 ? const Loading()

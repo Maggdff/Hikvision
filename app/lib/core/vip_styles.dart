@@ -1,6 +1,25 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+const voiceUpMedia = 'https://raw.githubusercontent.com/Maggdff/voiceup-assets/main';
+
+String? vipCarUrl(Map? data, {bool thumbnail = false}) {
+  final custom = data?['carUrl'] as String?;
+  if (custom != null) return custom;
+  final preset = data?['carPreset'];
+  if (preset is! int || preset < 1 || preset > 12) return null;
+  final id = preset.toString().padLeft(2, '0');
+  final extension = thumbnail ? 'webp' : 'svga';
+  return '$voiceUpMedia/rides/vip$id.$extension';
+}
+
+String? vipFrameUrlForLevel(Map? level) {
+  final custom = level?['frameUrl'] as String?;
+  if (custom != null) return custom;
+  final preset = level?['framePreset'];
+  if (preset is! int || preset < 1 || preset > 12) return null;
+  return '$voiceUpMedia/frames/vip${preset.toString().padLeft(2, '0')}.svga';
+}
 
 /// نمط عرض مستخدم VIP الفعّال: المستوى والامتيازات ولون الاسم.
 class VipStyle {
@@ -22,7 +41,7 @@ class VipStyle {
         ((j['perks'] ?? const []) as List).whereType<String>().toSet(),
         _hex(j['nameColor']),
         j['entryMode'] as String?,
-        j['frameUrl'] as String?,
+        vipFrameUrlForLevel(j),
       );
 }
 

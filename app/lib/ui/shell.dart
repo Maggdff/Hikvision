@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -14,6 +12,8 @@ import 'messages_screen.dart';
 import 'profile_screen.dart';
 import 'room_screen.dart';
 import 'widgets.dart';
+import 'visible_polling.dart';
+import 'connections.dart';
 
 /// الشريط السفلي (5 أيقونات): الرئيسية، استكشاف، الألعاب، الرسائل (بشارة غير المقروء)، أنا.
 class Shell extends StatefulWidget {
@@ -22,23 +22,20 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with WidgetsBindingObserver, VisiblePolling<Shell> {
   int tab = 0;
   int unread = 0;
-  Timer? unreadTimer;
+  final visited = <int>{0};
+  static const pages = [HomeScreen(), ExploreScreen(), GamesHubScreen(embedded: true), MessagesScreen(), ProfileScreen()];
+  @override
+  Duration get refreshInterval => const Duration(seconds: 20);
+  @override
+  Future<void> refreshVisible() => _unread();
 
   @override
   void initState() {
     super.initState();
     Catalog.load();
-    _unread();
-    unreadTimer = Timer.periodic(const Duration(seconds: 20), (_) => _unread());
-  }
-
-  @override
-  void dispose() {
-    unreadTimer?.cancel();
-    super.dispose();
   }
 
   Future<void> _unread() async {
@@ -48,22 +45,25 @@ class _ShellState extends State<Shell> {
     } catch (_) {}
   }
 
-  Widget _item(int i, IconData on, IconData off, String label, {int badge = 0}) {
+  Widget _item(int i, IconData on, IconData off, String label, {int badge = 0, String? art}) {
     final sel = tab == i;
     return Expanded(
       child: Semantics(
         label: label,
         button: true,
+        selected: sel,
+        value: badge > 0 ? '$badge غير مقروءة' : null,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () { setState(() => tab = i); if (i == 3) _unread(); },
+          onTap: () { setState(() { tab = i; visited.add(i); }); if (i == 3) _unread(); },
           child: Center(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Stack(clipBehavior: Clip.none, children: [
                 AnimatedScale(
                   scale: sel ? 1.1 : 1,
                   duration: const Duration(milliseconds: 160),
-                  child: Icon(sel ? on : off, size: 30, color: sel ? Y.ink : Y.muted),
+                  child: art == null ? Icon(sel ? on : off, size: 30, color: sel ? Y.ink : Y.muted)
+                      : Image.asset('assets/navigation/ic_tabbar_${art}_${sel ? 's' : 'n'}.webp', width: 30, height: 30, excludeFromSemantics: true),
                 ),
                 if (badge > 0)
                   PositionedDirectional(
@@ -131,7 +131,11 @@ class _ShellState extends State<Shell> {
     return Scaffold(
       backgroundColor: tab == 0 ? Y.bg : (tab == 4 ? C.paper : C.ink),
       body: Column(children: [
-        Expanded(child: IndexedStack(index: tab, children: const [HomeScreen(), ExploreScreen(), GamesHubScreen(embedded: true), MessagesScreen(), ProfileScreen()])),
+        const ConnectionList(compact:true),
+        Expanded(child: IndexedStack(index: tab, children: [
+          for (var i = 0; i < pages.length; i++)
+            TickerMode(enabled: i == tab, child: visited.contains(i) ? pages[i] : const SizedBox.shrink()),
+        ])),
         ListenableBuilder(listenable: ActiveRoom.i, builder: (_, __) => _miniBar()),
       ]),
       bottomNavigationBar: Container(
@@ -139,11 +143,11 @@ class _ShellState extends State<Shell> {
         padding: EdgeInsets.fromLTRB(6, 0, 6, bottom),
         decoration: const BoxDecoration(color: Y.card, border: Border(top: BorderSide(color: Y.line))),
         child: Row(children: [
-          _item(0, Icons.home_rounded, Icons.home_outlined, 'الرئيسية'),
+          _item(0, Icons.home_rounded, Icons.home_outlined, 'الرئيسية', art: 'live'),
           _item(1, Icons.explore_rounded, Icons.explore_outlined, 'استكشاف'),
           _item(2, Icons.sports_esports_rounded, Icons.sports_esports_outlined, 'الألعاب'),
-          _item(3, Icons.chat_bubble_rounded, Icons.chat_bubble_outline_rounded, 'الرسائل', badge: unread),
-          _item(4, Icons.person_rounded, Icons.person_outline_rounded, 'أنا'),
+          _item(3, Icons.chat_bubble_rounded, Icons.chat_bubble_outline_rounded, 'الرسائل', badge: unread, art: 'chat'),
+          _item(4, Icons.person_rounded, Icons.person_outline_rounded, 'أنا', art: 'me'),
         ]),
       ),
     );

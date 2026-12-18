@@ -36,12 +36,12 @@ d('VIP perks take effect (Postgres)', () => {
     pool.query(`INSERT INTO user_vip(uid, level, expires_at) VALUES ($1,$2, now() + interval '30 days') ON CONFLICT (uid) DO UPDATE SET level = $2, expires_at = now() + interval '30 days'`, [uid, level]);
   const mk = async (owner: string) => (await call(owner, 'POST', '/rooms', { title: 'غرفة ' + owner })).json().id as string;
 
-  it('kick/ban immunity protects VIP; non-VIP is kickable', async () => {
+  it('owner moderation overrides social VIP immunity', async () => {
     const room = await mk('own');
     await makeVip('vipguy');
     await call('vipguy', 'POST', `/rooms/${room}/join`);
     await call('plain', 'POST', `/rooms/${room}/join`);
-    expect((await call('own', 'POST', `/rooms/${room}/members/vipguy/kick`)).statusCode).toBe(403);
+    expect((await call('own', 'POST', `/rooms/${room}/members/vipguy/kick`)).statusCode).toBe(200);
     expect((await call('own', 'POST', `/rooms/${room}/members/plain/kick`)).statusCode).toBe(200);
   });
 
@@ -59,12 +59,15 @@ d('VIP perks take effect (Postgres)', () => {
   it('entry announcements: mystery for elite, named for entry effects, none for plain', async () => {
     const room = await mk('own3');
     await makeVip('elite');
-    await call('elite', 'POST', `/rooms/${room}/join`);
+    const joins = await Promise.all([1, 2].map(() => call('elite', 'POST', `/rooms/${room}/join`)));
+    const ids = joins.map(result => result.json().entryMessageId);
+    expect(ids).toEqual(expect.arrayContaining([null, expect.any(Number)]));
     await call('plain2', 'POST', `/rooms/${room}/join`);
     let msgs = (await call('own3', 'GET', `/rooms/${room}/messages`)).json().messages as { kind: string; uid: string; meta: { mystery?: boolean } }[];
     let entries = msgs.filter((m) => m.kind === 'entry');
     expect(entries).toHaveLength(1); // الافتراضي: إعلان باسمه (مؤثرات الدخول)
     expect(entries[0]!.uid).toBe('elite');
+    expect(entries[0]!.meta).toMatchObject({carPreset: 1, carUrl: null});
     expect((await call('plain2', 'PUT', '/me/vip-style', { entryMode: 'mystery' })).statusCode).toBe(403);
     expect((await call('elite', 'PUT', '/me/vip-style', { entryMode: 'mystery' })).statusCode).toBe(204);
     await pool.query(`DELETE FROM room_presence WHERE uid = 'elite'`);
@@ -73,6 +76,7 @@ d('VIP perks take effect (Postgres)', () => {
     entries = msgs.filter((m) => m.kind === 'entry');
     expect(entries.at(-1)!.meta.mystery).toBe(true);
     expect(entries.at(-1)!.uid).toBe('mystery');
+    expect(entries.at(-1)!.meta).toMatchObject({carPreset: null, carUrl: null});
   });
 
   it('exclusive emoji and exclusive gifts require VIP', async () => {
@@ -151,6 +155,40 @@ d('VIP perks take effect (Postgres)', () => {
     const l1 = (await call('u1', 'GET', '/vip')).json().levels[0];
     expect(l1.carPath).toBe('cars/vip1.svga');
     expect(l1.framePath).toBe('frames/vip1.svga');
+  });
+  it('grants the default frame for a current membership and omits expired members from group styles', async () => {
+    await makeVip('current', 3);
+    await makeVip('expired', 3);
+    await pool.query("UPDATE user_vip SET expires_at=now() - interval '1 second' WHERE uid='expired'");
+    const result = await call('regular', 'GET', '/vip/styles?uids=current,expired,regular');
+    expect(result.json().styles).toEqual({current: expect.objectContaining({level: 3, framePreset: 3, frameUrl: null})});
+    const levels = (await call('regular','GET','/vip')).json().levels as {level: number; framePath: string | null; framePreset: number | null}[];
+    expect(levels.map(l => l.framePreset)).toEqual(levels.map(l => l.framePath ? null : l.level));
+  });
+
+  it('lists all twelve rides and gates room playback on an unexpired car perk', async () => {
+    const levels = (await call('regular', 'GET', '/vip')).json().levels;
+    expect(levels).toHaveLength(12);
+    for (const level of levels) expect(level.carPreset).toBe(level.carPath ? null : level.level);
+    const room = await mk('ride-owner');
+    expect(levels[11].perks).toContainEqual(expect.objectContaining({key: 'car'}));
+    expect(levels[11].active).toBe(false);
+    expect((await call('admin', 'PUT', '/admin/vip/11/perks', {perks: []})).statusCode).toBe(204);
+    await makeVip('rider', 12);
+    await makeVip('second-rider', 12);
+    await makeVip('expired-rider', 12);
+    await makeVip('no-ride', 11);
+    await pool.query("UPDATE user_vip SET expires_at = now() WHERE uid = 'expired-rider'");
+    for (const uid of ['rider', 'second-rider', 'expired-rider', 'no-ride']) {
+      expect((await call(uid, 'POST', '/rooms/' + room + '/join')).statusCode).toBe(200);
+    }
+    const entries = (await call('ride-owner', 'GET', '/rooms/' + room + '/messages')).json().messages;
+    const arrivals = entries.filter((m: {kind: string}) => m.kind === 'entry');
+    expect(arrivals).toEqual([
+      expect.objectContaining({uid: 'rider', meta: expect.objectContaining({carPreset: 12})}),
+      expect.objectContaining({uid: 'second-rider', meta: expect.objectContaining({carPreset: 12})}),
+    ]);
+    expect(arrivals[0].id).not.toBe(arrivals[1].id);
   });
 
   it('with ASSETS_BASE_URL: frame+car urls reach /vip, /vip/styles and the entry message', async () => {

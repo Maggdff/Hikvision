@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -8,7 +6,9 @@ import '../core/profiles.dart';
 import 'chat_screen.dart';
 import 'friend_requests_screen.dart';
 import 'notify_banner.dart';
+import 'connections.dart';
 import 'widgets.dart';
+import 'visible_polling.dart';
 
 class _Thread {
   final String peer, lastBody;
@@ -30,24 +30,14 @@ class MessagesScreen extends StatefulWidget {
   State<MessagesScreen> createState() => _MessagesScreenState();
 }
 
-class _MessagesScreenState extends State<MessagesScreen> {
+class _MessagesScreenState extends State<MessagesScreen> with WidgetsBindingObserver, VisiblePolling<MessagesScreen> {
   List<_Thread>? threads;
   String? error;
   int tab = 0, requests = 0;
-  Timer? timer;
-
   @override
-  void initState() {
-    super.initState();
-    _load();
-    timer = Timer.periodic(const Duration(seconds: 8), (_) => _load(silent: true));
-  }
-
+  Duration get refreshInterval => const Duration(seconds: 8);
   @override
-  void dispose() {
-    timer?.cancel();
-    super.dispose();
-  }
+  Future<void> refreshVisible() => _load(silent: threads != null);
 
   Future<void> _load({bool silent = false}) async {
     try {
@@ -86,7 +76,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
       child: SafeArea(
       bottom: false,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 8), child: Text('الرسائل', style: kufi(24, color: Y.ink))),
+        Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 8), child: Row(children:[
+          Expanded(child:Text('الرسائل', style: kufi(24, color: Y.ink))),
+          TextButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ConnectionsScreen())),
+            icon:const Icon(Icons.handshake_outlined,color:Y.mintDark),label:Text('العلاقات',style:plex(14,color:Y.ink)))])),
         const NotifyBanner(),
         GestureDetector(
           onTap: () async {

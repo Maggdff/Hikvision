@@ -180,6 +180,52 @@ class EntryBanner extends StatelessWidget {
 }
 
 
+class VipRidePreview extends StatelessWidget {
+  final String url;
+  const VipRidePreview({super.key, required this.url});
+
+  Widget _art() {
+    if (isSvgaUrl(url)) return SvgaView(url: url, showLoadStatus: true);
+    return Image.network(url, fit: BoxFit.contain, errorBuilder: (_, __, ___) =>
+        const Icon(Icons.broken_image_outlined));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(fit: StackFit.expand, children: [
+      _art(),
+      PositionedDirectional(
+        end: 0,
+        bottom: 0,
+        child: IconButton(
+          tooltip: 'تكبير المركبة',
+          icon: const Icon(Icons.fullscreen_rounded),
+          style: IconButton.styleFrom(backgroundColor: Colors.black45, foregroundColor: Colors.white),
+          onPressed: () => showDialog<void>(
+            context: context,
+            barrierColor: Colors.black87,
+            builder: (dialogContext) => SafeArea(
+              child: Stack(fit: StackFit.expand, children: [
+                _art(),
+                PositionedDirectional(
+                  top: 8,
+                  end: 8,
+                  child: IconButton(
+                    tooltip: 'إغلاق',
+                    color: Colors.white,
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(dialogContext),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
 /// سيارة الدخول بملء الشاشة مثل تأثير الهدية: SVGA يُنهي نفسه، أو صورة تعبر الشاشة ثم تتلاشى.
 class CarEntryEffect extends StatefulWidget {
   final String url;
@@ -191,6 +237,7 @@ class CarEntryEffect extends StatefulWidget {
 
 class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProviderStateMixin {
   AnimationController? c;
+  bool loadingStarted = false;
 
   @override
   void initState() {
@@ -199,8 +246,27 @@ class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProvid
     c = AnimationController(vsync: this, duration: const Duration(milliseconds: 3200))
       ..addStatusListener((st) {
         if (st == AnimationStatus.completed) widget.onDone();
-      })
-      ..forward();
+      });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (c == null || loadingStarted) return;
+    loadingStarted = true;
+    _startWhenReady();
+  }
+
+  Future<void> _startWhenReady() async {
+    var failed = false;
+    await precacheImage(NetworkImage(widget.url), context, onError: (_, __) => failed = true)
+        .timeout(const Duration(seconds: 5), onTimeout: () { failed = true; });
+    if (!mounted) return;
+    if (failed) {
+      widget.onDone();
+    } else {
+      c!.forward();
+    }
   }
 
   @override
@@ -214,19 +280,21 @@ class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProvid
     if (isSvgaUrl(widget.url)) {
       return IgnorePointer(child: SvgaView(url: widget.url, loop: false, fit: BoxFit.contain, onFinished: widget.onDone));
     }
+    final w = MediaQuery.sizeOf(context).width;
     return IgnorePointer(
       child: AnimatedBuilder(
         animation: c!,
-        builder: (_, __) {
+        child: Center(child: Image.network(widget.url, width: w * .9, fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const SizedBox.shrink())),
+        builder: (_, vehicle) {
           final t = c!.value;
-          final w = MediaQuery.of(context).size.width;
-          final x = -w * .6 + (w * 1.2) * Curves.easeInOut.transform(t);
-          final fade = t < .8 ? 1.0 : 1 - (t - .8) / .2;
+          final x = w * .6 - (w * 1.2) * Curves.easeInOut.transform(t);
+          final fade = t < .12 ? t / .12 : (t < .8 ? 1.0 : 1 - (t - .8) / .2);
           return Opacity(
             opacity: fade.clamp(0.0, 1.0),
             child: Transform.translate(
               offset: Offset(x, 0),
-              child: Center(child: Image.network(widget.url, width: w * .6, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink())),
+              child: vehicle,
             ),
           );
         },

@@ -59,6 +59,11 @@ class Ic {
   }
 }
 
+String _svgColor(Color c) {
+  String channel(double v) => (v.clamp(0.0, 1.0) * 255).round().toRadixString(16).padLeft(2, '0');
+  return '#${channel(c.r)}${channel(c.g)}${channel(c.b)}';
+}
+
 /// يرسم أيقونة خطية بحجم ولون وسمك محددين.
 class Icn extends StatelessWidget {
   final String paths;
@@ -69,7 +74,7 @@ class Icn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hex = '#${color.value.toRadixString(16).padLeft(8, '0').substring(2)}';
+    final hex = _svgColor(color);
     final svg =
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="$hex" stroke-width="$sw" stroke-linecap="round" stroke-linejoin="round">$paths</svg>';
     return SvgPicture.string(svg, width: size, height: size);
@@ -95,7 +100,7 @@ class DiamondIcon extends StatelessWidget {
   const DiamondIcon(this.size, {super.key, required this.color, this.opacity = 1});
   @override
   Widget build(BuildContext context) {
-    final hex = '#${color.value.toRadixString(16).padLeft(8, '0').substring(2)}';
+    final hex = _svgColor(color);
     return SvgPicture.string(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 4h12l4 6-10 11L2 10z" fill="$hex" fill-opacity="$opacity"/></svg>',
       width: size,

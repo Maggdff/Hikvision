@@ -75,7 +75,7 @@ export class RoomService {
 
   /** يُضبط من التطبيق: هل للمستخدم امتياز VIP فعّال بهذا المفتاح؟ */
   perk: (uid: string, key: string) => Promise<boolean> = async () => false;
-  carUrl: (uid: string) => Promise<string | null> = async () => null;
+  entryCar: (uid: string) => Promise<{ carUrl: string | null; carPreset: number | null } | null> = async () => null;
   entryMode: (uid: string) => Promise<'mystery' | 'invisible' | null> = async () => null;
 
   // ---------- أدوات داخلية ----------
@@ -428,10 +428,10 @@ export class RoomService {
   }
 
   /** هل يستطيع المستخدم دخول هذه الغرفة الآن (مفتوحة، غير محظور، وإذن الغرفة الخاصة)؟ يُستخدم للألعاب. */
-  async assertCanEnter(uid: string, roomId: string): Promise<void> {
-    const room = await this.openRoom(this.pool, roomId);
-    await this.assertNotBanned(this.pool, roomId, uid);
-    await this.assertPrivateAccess(this.pool, room, uid);
+  async assertCanEnter(uid: string, roomId: string, q: pg.Pool | pg.PoolClient = this.pool): Promise<void> {
+    const room = await this.openRoom(q, roomId);
+    await this.assertNotBanned(q, roomId, uid);
+    await this.assertPrivateAccess(q, room, uid);
   }
 
   async staffRole(roomId: string, uid: string): Promise<boolean> {
@@ -506,29 +506,34 @@ export class RoomService {
       'INSERT INTO room_access(room_id, uid) VALUES ($1,$2) ON CONFLICT DO NOTHING',
       [roomId, uid],
     );
-    const prior = await this.pool.query(`SELECT 1 FROM room_presence WHERE room_id = $1 AND uid = $2 AND last_seen > now() - interval '2 minutes'`, [roomId, uid]);
-    await this.pool.query(
-      'INSERT INTO room_presence(room_id, uid) VALUES ($1,$2) ON CONFLICT (room_id, uid) DO UPDATE SET last_seen = now()',
+    const arrived = await this.pool.query(
+      `INSERT INTO room_presence(room_id, uid) VALUES ($1,$2)
+         ON CONFLICT (room_id, uid) DO UPDATE SET last_seen = now()
+         WHERE room_presence.last_seen <= now() - interval '2 minutes' RETURNING uid`,
       [roomId, uid],
     );
-    if (!prior.rowCount) {
+    let entryMessageId: number | null = null;
+    if (!arrived.rowCount) {
+      await this.pool.query('UPDATE room_presence SET last_seen = now() WHERE room_id = $1 AND uid = $2', [roomId, uid]);
+    } else {
       // دخول VIP: «رجل غامض» بلا هوية للنخبة، أو إعلان دخول باسمه لصاحب مؤثرات الدخول
       // «مخفي» لا يُعلن دخوله إطلاقاً
       const mode = await this.entryMode(uid);
       const mystery = mode === 'mystery' && (await this.perk(uid, 'elite_stealth'));
-      if (mode !== 'invisible' && (mystery || (await this.perk(uid, 'entry_effects')))) {
+      const car = mystery || mode === 'invisible' ? null : await this.entryCar(uid);
+      if (mode !== 'invisible' && (mystery || car || (await this.perk(uid, 'entry_effects')))) {
         const noHide = await this.perk(uid, 'no_hide_entry');
-        const carUrl = mystery ? null : await this.carUrl(uid);
-        await this.pool.query(
-          `INSERT INTO room_messages(room_id, uid, body, kind, meta) VALUES ($1,$2,$3,'entry',$4)`,
-          [roomId, mystery ? 'mystery' : uid, mystery ? 'دخل رجل غامض الغرفة للتو' : 'دخل الغرفة', JSON.stringify({ mystery, noHide, carUrl })],
+        const entry = await this.pool.query(
+          `INSERT INTO room_messages(room_id, uid, body, kind, meta) VALUES ($1,$2,$3,'entry',$4) RETURNING id`,
+          [roomId, mystery ? 'mystery' : uid, mystery ? 'دخل رجل غامض الغرفة للتو' : 'دخل الغرفة', JSON.stringify({ mystery, noHide, carUrl: car?.carUrl ?? null, carPreset: car?.carPreset ?? null })],
         );
+        entryMessageId = Number(entry.rows[0].id);
       }
     }
     const seat = await this.pool.query('SELECT seat_no FROM room_seats WHERE room_id = $1 AND uid = $2', [roomId, uid]);
     const seatNo: number | null = seat.rows[0]?.seat_no ?? null;
     const token = await this.voice.issueToken({ roomId, uid, canPublish: seatNo !== null });
-    return { token, url: this.voice.publicUrl, role, seat: seatNo };
+    return { token, url: this.voice.publicUrl, role, seat: seatNo, entryMessageId };
   }
 
   /** يتحقق من كلمة السر مع حدّ للمحاولات: 5 فاشلة/15 دقيقة لكل مستخدم، و50 فاشلة/ساعة لكل غرفة. */
@@ -843,8 +848,11 @@ export class RoomService {
     await this.tx(async (c) => {
       await this.openRoom(c, roomId, true);
       // حماية VIP: منع الطرد يحمي من الطرد والحظر، وحماية الحظر تحمي من الحظر فقط
-      if (await this.perk(target, 'kick_immunity')) throw forbidden('vip_protected');
-      if (ban && (await this.perk(target, 'ban_protection'))) throw forbidden('vip_protected');
+      const actorRole = await this.roleOf(c, roomId, actor);
+      if (actorRole === 'member') {
+        if (await this.perk(target, 'kick_immunity')) throw forbidden('vip_protected');
+        if (ban && (await this.perk(target, 'ban_protection'))) throw forbidden('vip_protected');
+      }
       // امتياز «إزالة المستخدمين»: طرد (لا حظر) أي عضو عادي حتى بلا رتبة إشراف
       const vipKick = !ban && actor !== target && (await this.roleOf(c, roomId, actor)) === 'member'
         && (await this.roleOf(c, roomId, target)) === 'member' && (await this.perk(actor, 'kick_users'));

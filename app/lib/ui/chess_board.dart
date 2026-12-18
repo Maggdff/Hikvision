@@ -35,13 +35,37 @@ class ChessBoard extends StatefulWidget {
   State<ChessBoard> createState() => _ChessBoardState();
 }
 
-class _ChessBoardState extends State<ChessBoard> {
+class _ChessBoardState extends State<ChessBoard> with SingleTickerProviderStateMixin {
   String? sel;
+  late final AnimationController travel=AnimationController(vsync:this,duration:const Duration(milliseconds:340));
+  String? movingFrom,movingTo;
+
+  @override
+  void dispose(){travel.dispose();super.dispose();}
+
+  Offset _center(String sq,double cell,double border) {
+    final col=sq.codeUnitAt(0)-97,rank=int.parse(sq[1])-1;
+    return Offset(border+((widget.flipped?7-col:col)+.5)*cell,
+      border+((widget.flipped?rank:7-rank)+.5)*cell);
+  }
 
   @override
   void didUpdateWidget(ChessBoard old) {
     super.didUpdateWidget(old);
-    if (old.fen != widget.fen) sel = null;
+    if (old.fen != widget.fen) {
+      sel=null;
+      final from=widget.lastMove?['from'], to=widget.lastMove?['to'];
+      travel.stop();
+      movingFrom=null;movingTo=null;
+      if(from is String && to is String && RegExp(r'^[a-h][1-8]$').hasMatch(from) &&
+        RegExp(r'^[a-h][1-8]$').hasMatch(to) && _pieces()[to]!=null &&
+        !MediaQuery.disableAnimationsOf(context)) {
+        movingFrom=from;movingTo=to;
+        travel.forward(from:0).whenCompleteOrCancel((){
+          if(mounted && travel.isCompleted)setState((){movingFrom=null;movingTo=null;});
+        });
+      }
+    }
   }
 
   Map<String, String> _pieces() {
@@ -63,14 +87,14 @@ class _ChessBoardState extends State<ChessBoard> {
   }
 
   Future<void> _tap(String sq, Map<String, String> pcs) async {
-    if (!widget.enabled) return;
+    if (!widget.enabled || travel.isAnimating) return;
     final s = sel;
     if (s != null && (widget.legal[s]?.contains(sq) ?? false)) {
       String? promo;
       final p = pcs[s];
       if (p != null && p.toLowerCase() == 'p' && (sq.endsWith('8') || sq.endsWith('1'))) {
         promo = await _askPromo();
-        if (promo == null) return;
+        if (!mounted || promo == null || !widget.enabled || sel != s || !(widget.legal[s]?.contains(sq) ?? false)) return;
       }
       setState(() => sel = null);
       widget.onMove(s, sq, promo);
@@ -140,10 +164,10 @@ class _ChessBoardState extends State<ChessBoard> {
                 decoration: BoxDecoration(gradient: RadialGradient(colors: [const Color(0xFFFF2D3A).withValues(alpha: .85), const Color(0xFFFF2D3A).withValues(alpha: 0)])),
               ),
             ),
-          if (p != null)
+          if (p != null && movingTo!=sq)
             Transform.translate(
               offset: Offset(0, isSel ? -cell * .07 : 0),
-              child: SizedBox(width: cell * .94, height: cell * .94, child: PieceView(type: p.toLowerCase(), white: isWhite)),
+              child: SizedBox(width: cell * .94, height: cell * .94, child: PieceView(type: p.toLowerCase(), white: isWhite,raised:isSel)),
             ),
           if (isTarget)
             p == null
@@ -186,6 +210,7 @@ class _ChessBoardState extends State<ChessBoard> {
           final s = c.maxWidth;
           final f = s * kChessFrame;
           final cell = (s - 2 * f) / 8;
+          final moving=pcs[movingTo];
           final board = SizedBox(
             width: s,
             height: s,
@@ -208,6 +233,16 @@ class _ChessBoardState extends State<ChessBoard> {
                     ]),
                 ]),
               ),
+              if(moving!=null && movingFrom!=null && movingTo!=null)
+                AnimatedBuilder(animation:travel,
+                  child:IgnorePointer(child:Center(child:PieceView(type:moving.toLowerCase(),white:moving==moving.toUpperCase(),raised:true))),
+                  builder:(_,child){
+                    final t=Curves.easeInOutCubic.transform(travel.value);
+                    final pt=Offset.lerp(_center(movingFrom!,cell,f),_center(movingTo!,cell,f),t)!;
+                    final height=4*t*(1-t);
+                    final s=cell*(.94+.135*height);
+                    return Positioned(left:pt.dx-s/2,top:pt.dy-s/2-height*cell*.236,width:s,height:s,child:child!);
+                  }),
             ]),
           );
           // إمالة منظورية خفيفة؛ Transform يعكس المصفوفة في اختبار اللمس فتبقى الدقة سليمة.

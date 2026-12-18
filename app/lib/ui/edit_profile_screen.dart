@@ -27,6 +27,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   String? country, birth;
   List<String> interests = [];
   bool loading = true, saving = false;
+  bool birthLocked = false;
   String? error;
   final picker = ImagePicker();
   final Map<int, String> photos = {};
@@ -163,7 +164,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       bio.text = (m?['bio'] ?? '') as String;
       final c = m?['country'];
       country = c is String && kCountries.containsKey(c) ? c : null;
-      birth = m?['birthDate'] as String?;
+      final private = await FirebaseFirestore.instance.collection('users').doc(uid).collection('private').doc('profile').get();
+      birth = private.data()?['birthDate'] as String? ?? m?['birthDate'] as String?;
+      birthLocked = private.exists;
       interests = ((m?['interests'] ?? const []) as List).whereType<String>().toList();
     } catch (_) {
       error = 'تعذّر تحميل بياناتك';
@@ -179,12 +182,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
     setState(() => saving = true);
     try {
-      await FirebaseFirestore.instance.collection('users').doc(uid).update({
-        'displayName': n,
-        'bio': bio.text.trim(),
-        if (country != null) 'country': country,
-        if (birth != null) 'birthDate': birth,
-        'interests': interests,
+      final user = FirebaseFirestore.instance.collection('users').doc(uid);
+      final private = user.collection('private').doc('profile');
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final saved = await tx.get(private);
+        if (birth != null && !saved.exists) tx.set(private, {'birthDate': birth});
+        tx.update(user, {
+          'displayName': n,
+          'bio': bio.text.trim(),
+          if (country != null) 'country': country,
+          'birthDate': FieldValue.delete(),
+          'interests': interests,
+        });
       });
       Profiles.invalidate(uid);
       if (mounted) Navigator.pop(context, true);
@@ -361,7 +370,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     ],
                     _label('تاريخ الميلاد'),
                     GestureDetector(
-                      onTap: _pickBirth,
+                      onTap: birthLocked ? null : _pickBirth,
                       child: _box(Row(children: [
                         Expanded(child: Text(birth ?? 'اختر التاريخ', style: plex(16, w: FontWeight.w600, color: birth == null ? Y.muted : Y.ink))),
                         const Icon(Icons.chevron_left_rounded, color: Y.ink),

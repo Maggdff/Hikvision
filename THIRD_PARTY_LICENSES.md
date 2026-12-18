@@ -1,5 +1,9 @@
 # Third-party licenses
 
+## Arabic fonts
+
+VoiceUp bundles Noto Kufi Arabic and IBM Plex Sans Arabic under the SIL Open Font License 1.1. The original copyright notices and licenses are included with the fonts in the application bundle. [Noto Kufi Arabic license](app/assets/fonts/notokufiarabic/OFL.txt), [IBM Plex Sans Arabic license](app/assets/fonts/ibmplexsansarabic/OFL.txt).
+
 ## chess.js (backend, chess rules engine)
 BSD 2-Clause License — Copyright (c) 2025, Jeff Hlywa (jhlywa@gmail.com)
 https://github.com/jhlywa/chess.js

@@ -54,16 +54,19 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   bool joining = true, following = false;
   final List<ChatMessage> messages = [];
   int lastMsgId = 0;
+  int? myEntryMessageId;
+  bool loadedHistory = false;
   Timer? stateTimer, msgTimer, clock, beatTimer;
   final input = TextEditingController();
   final scroll = ScrollController();
   Gift? effect;
   final pendingEffects = Queue<Gift>();
   int effectSequence = 0;
-  final List<String> carQueue = [];
-  String? carNow;
+  bool pollingMessages = false;
+  final carQueue = <({int id, String url})>[];
+  ({int id, String url})? carNow;
   final List<GiftBannerData> bannerQueue = [];
-  GiftBannerData? banner;
+  final bannerSlots = List<GiftBannerData?>.filled(2, null);
   final Map<String, String> emojiBy = {};
 
   @override
@@ -146,6 +149,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       final j = JoinInfo.fromJson(await Api.i.post('/rooms/${widget.roomId}/join', body: {
         if (widget.password != null) 'password': widget.password,
       }) as Map);
+      myEntryMessageId = j.entryMessageId;
       await _refreshState();
       if (!mounted) return;
       setState(() => joining = false);
@@ -207,11 +211,15 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _pollMessages() async {
+    if (pollingMessages) return;
+    pollingMessages = true;
     try {
-      final r = await Api.i.get('/rooms/${widget.roomId}/messages?after=$lastMsgId') as Map;
+      final firstLoad = !loadedHistory;
+      final query = firstLoad ? '' : '?after=$lastMsgId';
+      final r = await Api.i.get('/rooms/${widget.roomId}/messages$query') as Map;
       final fresh = (r['messages'] as List).map((e) => ChatMessage.fromJson(e as Map)).toList();
+      loadedHistory = true;
       if (fresh.isEmpty || !mounted) return;
-      final firstLoad = lastMsgId == 0;
       VipStyles.prefetch(fresh.map((m) => m.uid)).then((_) { if (mounted) setState(() {}); });
       for (final m in fresh) {
         if (m.uid != 'mystery') Profiles.get(m.uid);
@@ -221,15 +229,15 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           emojiBy[u] = m.body.trim();
           Timer(const Duration(milliseconds: 2800), () { if (mounted && emojiBy[u] == m.body.trim()) setState(() => emojiBy.remove(u)); });
         }
-        if (m.kind == 'entry' && m.meta?['mystery'] != true && (!firstLoad || m.uid == me) && (m.uid == me || !VipPrefs.hideEntries.value || m.meta?['noHide'] == true)) {
-          final cu = m.meta?['carUrl'] as String?;
-          if (cu != null && !carQueue.contains(cu)) { carQueue.add(cu); _nextCar(); }
+        if (m.kind == 'entry' && m.meta?['mystery'] != true && (!firstLoad || m.id == myEntryMessageId) && (m.uid == me || !VipPrefs.hideEntries.value || m.meta?['noHide'] == true)) {
+          final cu = vipCarUrl(m.meta);
+          if (cu != null && carQueue.length < 20) { carQueue.add((id: m.id, url: cu)); _nextCar(); }
         }
         if (m.kind == 'gift' && !firstLoad) {
           final gid = m.meta?['giftId'] as String?;
           final price = ((m.meta?['priceCoins'] ?? 0) as num).toInt();
           final to = m.meta?['recipientUid'] as String?;
-          if (gid != null && price >= 200) {
+          if (gid != null) {
             Profiles.get(m.uid);
             if (to != null) Profiles.get(to);
             final incoming = GiftBannerData(
@@ -241,14 +249,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               senderId: m.uid,
               recipientId: to ?? '',
             );
-            if (bannerQueue.isNotEmpty && bannerQueue.last.canCombine(incoming)) {
-              bannerQueue.last = bannerQueue.last.repeated();
-            } else if (bannerQueue.isEmpty && banner?.canCombine(incoming) == true) {
-              setState(() => banner = banner!.repeated());
-            } else {
-              bannerQueue.add(incoming);
-            }
-            _nextBanner();
+            _showBanner(incoming);
           }
           if (gid != null && m.uid != me) {
             await Catalog.refreshIfMissing(giftId: gid);
@@ -261,12 +262,30 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
       });
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      pollingMessages = false;
+    }
   }
 
-  void _nextBanner() {
-    if (banner != null || bannerQueue.isEmpty || !mounted) return;
-    setState(() => banner = bannerQueue.removeAt(0));
+  void _showBanner(GiftBannerData incoming) {
+    if (!mounted) return;
+    final matching = bannerSlots.indexWhere((slot) => slot?.canCombine(incoming) == true);
+    final empty = bannerSlots.indexOf(null);
+    if (matching >= 0) {
+      setState(() => bannerSlots[matching] = bannerSlots[matching]!.repeated());
+    } else if (empty >= 0) {
+      setState(() => bannerSlots[empty] = incoming);
+    } else if (bannerQueue.isNotEmpty && bannerQueue.last.canCombine(incoming)) {
+      bannerQueue.last = bannerQueue.last.repeated();
+    } else if (bannerQueue.length < 20) {
+      bannerQueue.add(incoming);
+    }
+  }
+
+  void _finishBanner(int slot) {
+    if (!mounted) return;
+    setState(() => bannerSlots[slot] = bannerQueue.isEmpty ? null : bannerQueue.removeAt(0));
   }
 
   String _tierOf(int price) => price >= 1000 ? 'large' : price >= 200 ? 'medium' : 'small';
@@ -719,7 +738,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final kbLift = (mq.viewInsets.bottom - mq.padding.bottom).clamp(0.0, double.infinity);
     return PopScope(
       canPop: false,
-      onPopInvoked: (didPop) { if (!didPop) _minimize(); },
+      onPopInvokedWithResult: (didPop, result) { if (!didPop) _minimize(); },
       child: Scaffold(
       backgroundColor: C.ink,
       // لا نُصغّر الجسم عند ظهور لوحة المفاتيح، وإلا أُعيد قياس طبقات الحركات (SVGA والسيارات والخلفية) فتتشوّه؛
@@ -740,18 +759,19 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                     : Stack(children: [
                         Padding(padding: EdgeInsets.only(bottom: kbLift), child: _content(s)),
                         if (effect != null) Positioned.fill(child: GiftEffect(key: ValueKey(effectSequence), gift: effect!, onDone: _finishEffect)),
-                        if (carNow != null) Positioned.fill(child: CarEntryEffect(key: ValueKey(carNow), url: carNow!, onDone: _carDone)),
-                        if (banner != null)
-                          Positioned(
-                            top: 0, left: 0, right: 0,
-                            child: IgnorePointer(
-                              child: GiftBanner(
-                                key: ValueKey(banner),
-                                data: banner!,
-                                onDone: () { setState(() => banner = null); _nextBanner(); },
-                              ),
+                        if (carNow != null) Positioned.fill(child: CarEntryEffect(key: ValueKey(carNow!.id), url: carNow!.url, onDone: _carDone)),
+                        for (var slot = 0; slot < bannerSlots.length; slot++)
+                          if (bannerSlots[slot] != null)
+                            Positioned(
+                              right: 6,
+                              bottom: mq.size.height * .16 + slot * 46,
+                              width: (mq.size.width * .62).clamp(154.0, 280.0).toDouble(),
+                              child: IgnorePointer(child: GiftBanner(
+                                key: ValueKey((slot, bannerSlots[slot]!.giftId, bannerSlots[slot]!.senderId, bannerSlots[slot]!.recipientId, bannerSlots[slot]!.price)),
+                                data: bannerSlots[slot]!,
+                                onDone: () => _finishBanner(slot),
+                              )),
                             ),
-                          ),
                       ]),
         ),
       ]),
@@ -1428,24 +1448,36 @@ class _MenuSheetState extends State<_MenuSheet> {
 
 
 /// خلفية سمة الغرفة: صورة من مستودع الأصول مع تعتيم للحفاظ على وضوح النص.
-class _ThemeBackdrop extends StatelessWidget {
+class _ThemeBackdrop extends StatefulWidget {
   final String themeId;
   const _ThemeBackdrop({required this.themeId});
+  @override
+  State<_ThemeBackdrop> createState() => _ThemeBackdropState();
+}
+
+class _ThemeBackdropState extends State<_ThemeBackdrop> {
+  String? _url;
+  Future<Uint8List>? _bytes;
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<int>(
       valueListenable: Catalog.rev,
       builder: (_, __, ___) {
+        final themeId = widget.themeId;
+        final url = Catalog.themeImage(themeId);
+        if (url != _url) {
+          _url = url;
+          _bytes = url == null || isBuiltInTheme(themeId) ? null : RemoteAssets.bytes(url);
+        }
         if (isBuiltInTheme(themeId)) {
           return Stack(fit: StackFit.expand, children: [
             RoomBackground(themeId: themeId),
             Container(color: C.ink.withValues(alpha: .28)),
           ]);
         }
-        final url = Catalog.themeImage(themeId);
         if (url == null) return const SizedBox.shrink();
         return FutureBuilder<Uint8List>(
-          future: RemoteAssets.bytes(url),
+          future: _bytes,
           builder: (_, snap) {
             if (!snap.hasData) return const SizedBox.shrink();
             return Stack(fit: StackFit.expand, children: [

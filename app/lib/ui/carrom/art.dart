@@ -4,6 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'model.dart';
+import '../tabletop/geometry.dart';
+import '../tabletop/models.dart';
+import '../tabletop/view.dart';
 
 /// رسم لوحة الكاروم بالكود (تصميم أصلي): إطار خشبي، سطح فاتح بعروق، جيوب نحاسية، خطوط الضارب والأسهم.
 /// إحداثيات الرسم: إطار بسمك kFrame حول لوحة 1000×1000.
@@ -275,6 +278,10 @@ void drawCoin(Canvas canvas, Offset p, double r, String k, double scale) {
   if (scale <= 0.02) return;
   final rr = r * scale;
   canvas.drawCircle(p + Offset(rr * .2, rr * .34), rr, Paint()..color = Colors.black.withValues(alpha: .38)..maskFilter = MaskFilter.blur(BlurStyle.normal, rr * .28));
+  if (TableGraphics.enabled.value) {
+    TableRenderer.draw(canvas,TableModels.puck(k),p,rr*2.05,pitch:1.328);
+    return;
+  }
   final List<Color> body;
   final Color rim, ring;
   switch (k) {

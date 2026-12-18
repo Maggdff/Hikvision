@@ -29,7 +29,7 @@ export class LiveKitProvider implements VoiceProvider {
   }
 
   async issueToken({ roomId, uid, canPublish }: { roomId: string; uid: string; canPublish: boolean }) {
-    const at = new AccessToken(this.apiKey, this.apiSecret, { identity: uid, ttl: TOKEN_TTL });
+    const at = new AccessToken(this.apiKey, this.apiSecret, { identity: uid, ttl: roomId.startsWith('private-') ? '45s' : TOKEN_TTL });
     at.addGrant({
       roomJoin: true,
       room: roomId,

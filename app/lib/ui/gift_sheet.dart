@@ -257,12 +257,14 @@ class GiftEffect extends StatefulWidget {
 class _GiftEffectState extends State<GiftEffect> with SingleTickerProviderStateMixin {
   AnimationController? c;
 
-  String? get _svga => widget.gift.effectUrl ?? Catalog.effectUrl(widget.gift.id);
+  static const originalEffects = {'heart', 'crown', 'rocket', 'winged_horse'};
+  late final String? _svga = widget.gift.effectUrl ?? Catalog.effectUrl(widget.gift.id) ??
+      (originalEffects.contains(widget.gift.id) ? '$voiceUpMedia/gifts/${widget.gift.id}.svga' : null);
 
   @override
   void initState() {
     super.initState();
-    if (_svga != null) return; // تأثير SVGA يُنهي نفسه عند اكتمال الحركة
+    if (_svga != null) return;
     final ms = widget.gift.tier == 'large' ? 4400 : widget.gift.tier == 'medium' ? 3000 : 2200;
     c = AnimationController(vsync: this, duration: Duration(milliseconds: ms))
       ..addStatusListener((s) {

@@ -93,7 +93,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
                       onTap: () => set(() => emblem = e),
                       child: Container(
                         padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(color: emblem == e ? Y.mint.withOpacity(.25) : Y.bg, borderRadius: BorderRadius.circular(10)),
+                        decoration: BoxDecoration(color: emblem == e ? Y.mint.withValues(alpha:.25) : Y.bg, borderRadius: BorderRadius.circular(10)),
                         child: Text(e, style: const TextStyle(fontSize: 22)),
                       ),
                     ),
@@ -331,7 +331,7 @@ class _FamilyDetailScreenState extends State<FamilyDetailScreen> {
                 Expanded(child: Text(Profiles.peek(m['uid'] as String)?.name ?? '…', style: plex(14, w: FontWeight.w600, color: Y.ink))),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                  decoration: BoxDecoration(color: m['role'] == 'member' ? Y.bg : Y.gold.withOpacity(.25), borderRadius: BorderRadius.circular(10)),
+                  decoration: BoxDecoration(color: m['role'] == 'member' ? Y.bg : Y.gold.withValues(alpha:.25), borderRadius: BorderRadius.circular(10)),
                   child: Text(_roleLabel(m['role'] as String), style: plex(11.5, color: Y.sub)),
                 ),
               ]),

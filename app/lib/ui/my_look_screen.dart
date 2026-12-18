@@ -6,8 +6,8 @@ import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/vip_styles.dart';
 import 'store_screen.dart';
-import 'svga.dart';
 import 'vip_screen.dart';
+import 'vip_effects.dart';
 import 'widgets.dart';
 
 /// مظهري: الإطارات التي أملكها (تفعيل/إزالة)، اختصار VIP والمتجر، ومفتاح المؤثرات الصوتية.
@@ -52,8 +52,8 @@ class _MyLookScreenState extends State<MyLookScreen> {
         perkCatalog = (v['perkCatalog'] as List).cast<Map>();
         vipLevel = lvl;
         myPerks = row == null ? [] : (row['perks'] as List).cast<Map>();
-        carUrl = row?['carUrl'] as String?;
-        vipFrameUrl = row?['frameUrl'] as String?;
+        carUrl = vipCarUrl(row);
+        vipFrameUrl = vipFrameUrlForLevel(row);
         error = null;
       });
     } on ApiException catch (e) {
@@ -165,7 +165,7 @@ class _MyLookScreenState extends State<MyLookScreen> {
         decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(16)),
         child: Column(children: [
           if (key == 'car' && carUrl != null)
-            SizedBox(height: 120, child: isSvgaUrl(carUrl!) ? SvgaView(url: carUrl!) : Image.network(carUrl!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.directions_car_rounded, size: 70, color: Y.mintDark)))
+            SizedBox(height: 150, child: VipRidePreview(url: carUrl!))
           else
             const Icon(Icons.check_circle_rounded, size: 64, color: Y.mint),
           const SizedBox(height: 12),

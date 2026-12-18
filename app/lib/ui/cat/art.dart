@@ -2,6 +2,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../tabletop/models.dart';
+import '../tabletop/view.dart';
 
 /// لوحة ألوان لعبة القط الجشع (مرحة ومستقلة عن لوحة التطبيق الداكنة).
 class CC {
@@ -630,7 +632,7 @@ class Coin extends StatelessWidget {
   final double size;
   const Coin(this.size, {super.key});
   @override
-  Widget build(BuildContext context) => SizedBox(width: size, height: size, child: CustomPaint(painter: CoinPainter()));
+  Widget build(BuildContext context) => SizedBox.square(dimension:size, child:TableObject(TableModels.puck('coin'),pitch:1.21,roll:-.23,flat:CustomPaint(painter:CoinPainter())));
 }
 
 class PawPainter extends CustomPainter {

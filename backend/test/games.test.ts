@@ -115,6 +115,17 @@ d('games API: UNO in a room (Postgres)', () => {
     expect(after.board.last.kind).toBe('auto');
     expect(after.deadlineMs).toBeGreaterThan(after.serverTimeMs);
   });
+  it('checks current room membership policy for discovery, spectating and game actions', async () => {
+    const {rid, gid} = await started();
+    await pool.query('INSERT INTO room_bans(room_id,uid,banned_by) VALUES ($1,$2,$3)', [rid, 'uid-b', 'uid-h']);
+    for (const path of [`/rooms/${rid}/game`, `/games/${gid}`]) {
+      expect((await call('uid-b', 'GET', path)).statusCode).toBe(403);
+      expect((await call('uid-h', 'GET', path)).statusCode).toBe(200);
+    }
+    for (const op of ['action', 'join', 'start', 'cancel', 'leave']) {
+      expect((await call('uid-b', 'POST', `/games/${gid}/${op}`, {type:'draw'})).statusCode).toBe(403);
+    }
+  });
 
   it('host or room staff may cancel; cancelled games free the room for a new one', async () => {
     const { rid, gid } = await started();

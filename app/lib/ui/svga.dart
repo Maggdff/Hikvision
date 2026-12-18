@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/foundation.dart' show compute;
 
 import '../core/assets.dart';
@@ -16,6 +17,19 @@ class SvgaDraw {
   SvgaDraw(this.key, this.alpha, this.lx, this.ly, this.lw, this.lh, this.a, this.b, this.c, this.d, this.tx, this.ty);
 }
 
+class _LimitedSvgaBytes implements Sink<List<int>> {
+  final data = BytesBuilder(copy: false);
+  int length = 0;
+  @override
+  void add(List<int> chunk) {
+    length += chunk.length;
+    if (length > 64 * 1024 * 1024) throw const FormatException('SVGA decompressed size limit');
+    data.add(chunk);
+  }
+  @override
+  void close() {}
+}
+
 class _Reader {
   final Uint8List b;
   int i = 0;
@@ -25,6 +39,7 @@ class _Reader {
   int varint() {
     var r = 0, s = 0;
     while (true) {
+      if (i >= b.length || s >= 35) throw const FormatException('Invalid SVGA varint');
       final x = b[i++];
       r |= (x & 0x7f) << s;
       s += 7;
@@ -80,17 +95,34 @@ class SvgaMovie {
     }
 
     if (!keep) return run();
-    final f = _cache.putIfAbsent(url, run);
-    f.then((_) {}, onError: (_) => _cache.remove(url)); // اسمح بإعادة المحاولة لاحقاً
+    final existing = _cache.remove(url);
+    if (existing != null) {
+      _cache[url] = existing;
+      return existing;
+    }
+    while (_cache.length >= 8) {
+      _cache.remove(_cache.keys.first);
+    }
+    final f = run();
+    _cache[url] = f;
+    f.then<void>((_) {}, onError: (Object _) {
+      if (identical(_cache[url], f)) _cache.remove(url);
+    });
     return f;
   }
 
   static SvgaMovie parse(Uint8List fileBytes) {
-    final raw = Uint8List.fromList(ZLibCodec().decode(fileBytes));
+    if (fileBytes.length > 30 * 1024 * 1024) throw const FormatException('SVGA compressed size limit');
+    final output = _LimitedSvgaBytes();
+    final decoder = ZLibCodec().decoder.startChunkedConversion(output);
+    decoder.add(fileBytes);
+    decoder.close();
+    final raw = output.data.takeBytes();
     var vw = 0.0, vh = 0.0;
     var fps = 20, frames = 0;
     final png = <String, Uint8List>{};
     final sprites = <_Sprite>[];
+    var imagePixels = 0;
 
     final r = _Reader(raw);
     while (r.more) {
@@ -124,15 +156,23 @@ class SvgaMovie {
         }
         // نتجاهل غير PNG (مثل الصوت): الملفان المرفقان بلا صوت فعلي
         if (key != null && val != null && val.length > 8 && val[1] == 0x50 && val[2] == 0x4E && val[3] == 0x47) {
+          if (val.length < 24) throw const FormatException('Truncated SVGA PNG');
+          final header = ByteData.sublistView(val);
+          final width = header.getUint32(16), height = header.getUint32(20);
+          imagePixels += width * height;
+          if (width == 0 || height == 0 || width > 4096 || height > 4096 || imagePixels > 32000000) {
+            throw const FormatException('SVGA image budget exceeded');
+          }
           png[key] = val;
         }
       } else if (f == 4 && w == 2) {
+        if (sprites.length >= 512) throw const FormatException('SVGA sprite limit');
         sprites.add(_parseSprite(r.bytes()));
       } else {
         r.skip(w);
       }
     }
-    if (vw <= 0 || vh <= 0 || frames <= 0 || fps <= 0) throw const FormatException('SVGA غير صالح');
+    if (!vw.isFinite || !vh.isFinite || vw <= 0 || vh <= 0 || vw > 4096 || vh > 4096 || frames <= 0 || frames > 1200 || fps <= 0 || fps > 120) throw const FormatException('SVGA غير صالح');
 
     final per = List.generate(frames, (_) => <SvgaDraw>[]);
     for (final s in sprites) {
@@ -154,6 +194,7 @@ class SvgaMovie {
       if (f == 1 && w == 2) {
         s.key = String.fromCharCodes(r.bytes());
       } else if (f == 2 && w == 2) {
+        if (s.frames.length >= 1200) throw const FormatException('SVGA frame limit');
         s.frames.add(_parseFrame(r.bytes()));
       } else {
         r.skip(w);
@@ -220,22 +261,28 @@ class _FrameData {
 class SvgaView extends StatefulWidget {
   /// رابط ملف SVGA على CDN.
   final String url;
+  final bool _isAsset;
+  final bool showLoadStatus;
   final bool loop;
   final BoxFit fit;
   final VoidCallback? onFinished;
-  const SvgaView({super.key, required this.url, this.loop = true, this.fit = BoxFit.contain, this.onFinished});
+  const SvgaView({super.key, required this.url, this.loop = true, this.fit = BoxFit.contain, this.onFinished, this.showLoadStatus = false}) : _isAsset = false;
+  const SvgaView.asset(this.url, {super.key, this.loop = true, this.fit = BoxFit.contain, this.onFinished}) : _isAsset = true, showLoadStatus = false;
 
   @override
   State<SvgaView> createState() => _SvgaViewState();
 }
 
-class _SvgaViewState extends State<SvgaView> with SingleTickerProviderStateMixin {
+class _SvgaViewState extends State<SvgaView> with TickerProviderStateMixin {
   AnimationController? _ctl;
   SvgaMovie? _movie;
   final Map<String, ui.Image> _images = {};
   final Set<String> _loading = {};
+  Set<String> _needed = {};
+  final Set<String> _failed = {};
   int _lastIndex = -1;
-  bool _disposed = false;
+  int _generation = 0;
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -243,10 +290,22 @@ class _SvgaViewState extends State<SvgaView> with SingleTickerProviderStateMixin
     _start();
   }
 
+  @override
+  void didUpdateWidget(SvgaView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.url != oldWidget.url || widget._isAsset != oldWidget._isAsset || widget.loop != oldWidget.loop) {
+      _release();
+      _start();
+    }
+  }
+
   Future<void> _start() async {
+    final generation = _generation;
     try {
-      final m = await SvgaMovie.loadUrl(widget.url, keep: widget.loop);
-      if (_disposed) return;
+      final m = widget._isAsset
+          ? await compute(SvgaMovie.parse, Uint8List.sublistView(await rootBundle.load(widget.url)))
+          : await SvgaMovie.loadUrl(widget.url, keep: widget.loop);
+      if (generation != _generation) return;
       _movie = m;
       final c = AnimationController(vsync: this, duration: m.duration);
       _ctl = c;
@@ -254,7 +313,7 @@ class _SvgaViewState extends State<SvgaView> with SingleTickerProviderStateMixin
       _ensure(0);
       // نبدأ بعد تجهيز أول إطارات لتفادي وميض البداية
       await Future<void>.delayed(const Duration(milliseconds: 60));
-      if (_disposed) return;
+      if (generation != _generation) return;
       if (widget.loop) {
         c.repeat();
       } else {
@@ -266,6 +325,8 @@ class _SvgaViewState extends State<SvgaView> with SingleTickerProviderStateMixin
       setState(() {});
     } catch (_) {
       // ملف تالف أو نقص ذاكرة: لا نُسقط الشاشة
+      if (generation != _generation) return;
+      if (widget.showLoadStatus) setState(() => _loadFailed = true);
       widget.onFinished?.call();
     }
   }
@@ -294,48 +355,85 @@ class _SvgaViewState extends State<SvgaView> with SingleTickerProviderStateMixin
         need.add(d.key);
       }
     }
-    for (final k in need) {
-      if (_images.containsKey(k) || _loading.contains(k)) continue;
-      _loading.add(k);
-      _decode(k, m.png[k]!);
-    }
+    _needed = need;
     final stale = _images.keys.where((k) => !need.contains(k)).toList();
     for (final k in stale) {
       _images.remove(k)?.dispose();
     }
+    _loadNeeded();
   }
 
-  Future<void> _decode(String key, Uint8List bytes) async {
+  void _loadNeeded() {
+    for (final key in _needed) {
+      if (_loading.length >= 3) break;
+      if (_images.containsKey(key) || _loading.contains(key) || _failed.contains(key)) continue;
+      final bytes = _movie!.png[key];
+      if (bytes == null) continue;
+      _loading.add(key);
+      _decode(key, bytes, _generation);
+    }
+  }
+
+  Future<void> _decode(String key, Uint8List bytes, int generation) async {
+    ui.Codec? codec;
     try {
-      final codec = await ui.instantiateImageCodec(bytes);
+      codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();
-      codec.dispose();
-      _loading.remove(key);
-      if (_disposed) {
+      if (generation != _generation || !_needed.contains(key)) {
         frame.image.dispose();
         return;
       }
       _images[key] = frame.image;
     } catch (_) {
-      _loading.remove(key);
+      if (generation == _generation) _failed.add(key);
+    } finally {
+      codec?.dispose();
+      if (generation == _generation) {
+        _loading.remove(key);
+        _loadNeeded();
+      }
     }
   }
 
-  @override
-  void dispose() {
-    _disposed = true;
+  void _release() {
+    _generation++;
+    _loadFailed = false;
     _ctl?.dispose();
+    _ctl = null;
+    _movie = null;
+    _lastIndex = -1;
+    _needed = {};
+    _loading.clear();
+    _failed.clear();
     for (final im in _images.values) {
       im.dispose();
     }
     _images.clear();
+  }
+
+  @override
+  void dispose() {
+    _release();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final c = _ctl, m = _movie;
-    if (c == null || m == null) return const SizedBox.shrink();
+    if (c == null || m == null) {
+      if (!widget.showLoadStatus) return const SizedBox.shrink();
+      if (_loadFailed) {
+        return Center(child: IconButton(
+          tooltip: 'إعادة المحاولة',
+          icon: const Icon(Icons.refresh_rounded),
+          onPressed: () {
+            setState(_release);
+            _start();
+          },
+        ));
+      }
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+    }
     return RepaintBoundary(
       child: CustomPaint(
         size: Size.infinite,
