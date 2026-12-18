@@ -55,14 +55,13 @@ if (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF ==
   const verify = async () => {
     const jobs: Record<string, () => Promise<boolean>> = {
       database: async () => {
-        const result = await pool.query({ text: `SELECT
+        const result = await pool.query(`SELECT
           to_regclass('public.schema_migrations') IS NOT NULL AND
           to_regclass('public.rooms') IS NOT NULL AND
           to_regclass('public.gifts') IS NOT NULL AND
           to_regclass('public.ledger_entries') IS NOT NULL AND
           to_regclass('public.dm_messages') IS NOT NULL AND
-          to_regclass('public.user_photos') IS NOT NULL AS ok`,
-          query_timeout: 5500 });
+          to_regclass('public.user_photos') IS NOT NULL AS ok`);
         return result.rows[0]?.ok === true;
       },
       voice: async () => {
