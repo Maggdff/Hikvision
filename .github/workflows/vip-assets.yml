@@ -1,0 +1,31 @@
+name: Generate and validate VIP assets
+on:
+  workflow_dispatch:
+  push:
+    branches: ['assets/vip-production-pipeline']
+    paths: ['art-source/vip/**','app/tool/generate_vip_svg.mjs','app/tool/build_vip_assets.py','.github/workflows/vip-assets.yml']
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y libcairo2
+      - run: python -m pip install Pillow==11.3.0 CairoSVG==2.8.2
+      - run: node app/tool/generate_vip_svg.mjs && git diff --exit-code -- art-source/vip
+      - run: python app/tool/build_vip_assets.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voiceup-vip-assets
+          path: |
+            remote-assets/frames/generated-v1/
+            asset-previews/vip/
+          if-no-files-found: error
