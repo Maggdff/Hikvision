@@ -43,12 +43,19 @@ const voice: VoiceProvider = migrationPreview ? {
 const realStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
   ? new SupabaseStore(process.env.SUPABASE_URL.replace(/\/+$/, ''), process.env.SUPABASE_SERVICE_KEY, process.env.SUPABASE_BUCKET ?? 'avatars')
   : undefined;
-// Existing paths in the imported DB are shared with Railway. No preview
-// mutation may overwrite/delete those objects; read URLs remain functional.
+// Keep legacy public read URLs, but new test objects live in a separate
+// prefix. Reject any preview write outside it and never delete legacy objects.
+const previewMediaPrefix = 'voiceup-staging/';
+const isPreviewObject = (path: string) => path.startsWith(previewMediaPrefix)
+  && !path.split('/').some((part) => part === '..' || part === '.');
 const photoStore: ObjectStore | undefined = migrationPreview && realStore ? {
-  publicUrl: (p) => realStore.publicUrl(p),
-  put: async () => { throw new HttpError(503, 'preview_storage_read_only'); },
-  remove: async () => {},
+  pathForWrite: (path) => previewMediaPrefix + path,
+  publicUrl: (path) => realStore.publicUrl(path),
+  put: async (path, bytes, mime) => {
+    if (!isPreviewObject(path)) throw new HttpError(503, 'preview_storage_path_invalid');
+    await realStore.put(path, bytes, mime);
+  },
+  remove: async (path) => { if (isPreviewObject(path)) await realStore.remove(path); },
 } : realStore;
 buildApp({
   pool,
