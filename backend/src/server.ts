@@ -1,10 +1,14 @@
+import Fastify from 'fastify';
+import { RoomServiceClient } from 'livekit-server-sdk';
 import { GooglePlayVerifier } from './economy/diamonds.js';
 import pg from 'pg';
-import { buildApp } from './app.js';
+import { buildApp } from './create-app.js';
 import { FirebaseTokenVerifier } from './auth.js';
 import { migrate } from './db/migrate.js';
 import { SupabaseStore } from './photos/service.js';
-import { LiveKitProvider } from './voice.js';
+import { LiveKitProvider, type VoiceProvider } from './voice.js';
+import { HttpError } from './errors.js';
+import type { ObjectStore } from './photos/service.js';
 
 function required(name: string): string {
   const v = process.env[name];
@@ -21,19 +25,109 @@ if (process.env.RUN_MIGRATIONS === 'true') {
   console.log(applied.length ? `migrations applied: ${applied.join(', ')}` : 'migrations up to date');
 }
 
-const pool = new pg.Pool({ connectionString: databaseUrl, max: Number(process.env.DB_POOL_MAX ?? 10) });
-const app = buildApp({
+const pool = new pg.Pool({ connectionString: databaseUrl, max: Number(process.env.DB_POOL_MAX ?? 10), connectionTimeoutMillis: 5000 });
+const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
+const migrationPreview = process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'migration/vercel-staging';
+const realVoice = new LiveKitProvider(required('LIVEKIT_URL'), required('LIVEKIT_API_KEY'), required('LIVEKIT_API_SECRET'));
+const stageRoom = (id: string) => `voiceup-staging-${id}`;
+// The copied database may still contain room IDs used by Railway. Namespace
+// every LiveKit operation on the preview so it cannot close live rooms.
+const voice: VoiceProvider = migrationPreview ? {
+  publicUrl: realVoice.publicUrl,
+  issueToken: (p) => realVoice.issueToken({ ...p, roomId: stageRoom(p.roomId) }),
+  setCanPublish: (id, uid, canPublish) => realVoice.setCanPublish(stageRoom(id), uid, canPublish),
+  muteParticipant: (id, uid) => realVoice.muteParticipant(stageRoom(id), uid),
+  removeParticipant: (id, uid) => realVoice.removeParticipant(stageRoom(id), uid),
+  closeRoom: (id) => realVoice.closeRoom(stageRoom(id)),
+} : realVoice;
+const realStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
+  ? new SupabaseStore(process.env.SUPABASE_URL.replace(/\/+$/, ''), process.env.SUPABASE_SERVICE_KEY, process.env.SUPABASE_BUCKET ?? 'avatars')
+  : undefined;
+// Keep legacy public read URLs, but new test objects live in a separate
+// prefix. Reject any preview write outside it and never delete legacy objects.
+const previewMediaPrefix = 'voiceup-staging/';
+const isPreviewObject = (path: string) => path.startsWith(previewMediaPrefix)
+  && !path.split('/').some((part) => part === '..' || part === '.');
+const photoStore: ObjectStore | undefined = migrationPreview && realStore ? {
+  pathForWrite: (path) => previewMediaPrefix + path,
+  publicUrl: (path) => realStore.publicUrl(path),
+  put: async (path, bytes, mime) => {
+    if (!isPreviewObject(path)) throw new HttpError(503, 'preview_storage_path_invalid');
+    await realStore.put(path, bytes, mime);
+  },
+  remove: async (path) => { if (isPreviewObject(path)) await realStore.remove(path); },
+} : realStore;
+buildApp({
   pool,
   verifier: new FirebaseTokenVerifier(required('FIREBASE_PROJECT_ID')),
-  voice: new LiveKitProvider(required('LIVEKIT_URL'), required('LIVEKIT_API_KEY'), required('LIVEKIT_API_SECRET')),
+  voice,
   assetsBaseUrl: process.env.ASSETS_BASE_URL ?? '',
-  photoStore: process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
-    ? new SupabaseStore(process.env.SUPABASE_URL.replace(/\/+$/, ''), process.env.SUPABASE_SERVICE_KEY, process.env.SUPABASE_BUCKET ?? 'avatars')
-    : undefined,
+  photoStore,
   presenceSweepMs: Number(process.env.PRESENCE_SWEEP_MS ?? 20000),
   playVerifier: GooglePlayVerifier.fromEnv(),
   adminUids: (process.env.ADMIN_UIDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
-});
+}, app);
+
+// Read-only runtime checks, only on the isolated migration preview. No user data
+// or credential details are returned, and no production room/storage is modified.
+if (migrationPreview) {
+  const bounded = async (fn: () => Promise<boolean>): Promise<boolean> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([fn(), new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), 6500);
+      })]);
+    } catch { return false; }
+    finally { if (timer) clearTimeout(timer); }
+  };
+  let cached: { checkedAt: number; checks: Record<string, boolean> } | undefined;
+  let pending: Promise<{ checkedAt: number; checks: Record<string, boolean> }> | undefined;
+  const verify = async () => {
+    const jobs: Record<string, () => Promise<boolean>> = {
+      database: async () => {
+        const result = await pool.query(`SELECT
+          to_regclass('public.schema_migrations') IS NOT NULL AND
+          to_regclass('public.rooms') IS NOT NULL AND
+          to_regclass('public.gifts') IS NOT NULL AND
+          to_regclass('public.ledger_entries') IS NOT NULL AND
+          to_regclass('public.dm_messages') IS NOT NULL AND
+          to_regclass('public.user_photos') IS NOT NULL AS ok`);
+        return result.rows[0]?.ok === true;
+      },
+      voice: async () => {
+        const client = new RoomServiceClient(required('LIVEKIT_URL').replace(/^ws/, 'http'),
+          required('LIVEKIT_API_KEY'), required('LIVEKIT_API_SECRET'));
+        await client.listRooms(['__voiceup_migration_readiness__']);
+        return true;
+      },
+      storage: async () => {
+        const key = required('SUPABASE_SERVICE_KEY');
+        const url = required('SUPABASE_URL').replace(/\/+$/, '');
+        const bucket = encodeURIComponent(process.env.SUPABASE_BUCKET ?? 'avatars');
+        const response = await fetch(`${url}/storage/v1/bucket/${bucket}`, {
+          headers: { apikey: key, ...(key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}) },
+          signal: AbortSignal.timeout(5500),
+        });
+        return response.ok;
+      },
+      firebaseKeys: async () => {
+        const response = await fetch('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
+          { signal: AbortSignal.timeout(5500) });
+        return response.ok && Object.keys(await response.json()).length > 0;
+      },
+    };
+    const checks = Object.fromEntries(await Promise.all(Object.entries(jobs).map(async ([name, fn]) => [name, await bounded(fn)] as const)));
+    return { checkedAt: Date.now(), checks };
+  };
+  app.get('/readyz', async (_req, reply) => {
+    if (!cached || Date.now() - cached.checkedAt > 60000) {
+      pending ??= verify().then((result) => (cached = result)).finally(() => { pending = undefined; });
+      cached = await pending;
+    }
+    const ok = Object.values(cached.checks).every(Boolean);
+    return reply.status(ok ? 200 : 503).header('Cache-Control', 'no-store').send({ status: ok ? 'ready' : 'not_ready', checks: cached.checks });
+  });
+}
 
 // Cloud Run يرسل SIGTERM قبل الإيقاف: أنهِ الطلبات الجارية ثم أغلق الاتصالات
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {

@@ -43,7 +43,8 @@ export class TrackService {
     if (!title) throw badRequest('invalid_title');
     const n = (await this.pool.query('SELECT count(*)::int AS n FROM room_tracks WHERE room_id = $1', [roomId])).rows[0].n as number;
     if (n >= MAX_TRACKS_PER_ROOM) throw conflict('tracks_limit');
-    const path = `music/${roomId}/${randomBytes(8).toString('hex')}.${kind.ext}`;
+    const relative = `music/${roomId}/${randomBytes(8).toString('hex')}.${kind.ext}`;
+    const path = this.store.pathForWrite?.(relative) ?? relative;
     await this.store.put(path, bytes, kind.type);
     const r = await this.pool.query(
       `INSERT INTO room_tracks(room_id, uploader_uid, title, path, bytes) VALUES ($1,$2,$3,$4,$5) RETURNING id`,

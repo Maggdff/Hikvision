@@ -3,6 +3,8 @@ import { HttpError, badRequest } from '../errors.js';
 
 /** تخزين الكائنات (Supabase Storage في الإنتاج، ومزيّف في الاختبارات). */
 export interface ObjectStore {
+  /** Optional namespace for newly written objects (immutable historical paths remain unchanged). */
+  pathForWrite?(path: string): string;
   put(path: string, bytes: Buffer, contentType: string): Promise<void>;
   remove(path: string): Promise<void>;
   publicUrl(path: string): string;
@@ -76,7 +78,8 @@ export class PhotoService {
     const kind = sniff(bytes);
     if (!kind) throw badRequest('invalid_image');
     if (kind.ext === 'gif' && !(await this.canGif(uid))) throw new HttpError(403, 'vip_required');
-    const path = `${uid}/${slot}-${Date.now().toString(36)}.${kind.ext}`;
+    const relative = `${uid}/${slot}-${Date.now().toString(36)}.${kind.ext}`;
+    const path = this.store.pathForWrite?.(relative) ?? relative;
     await this.store.put(path, bytes, kind.type);
     const old = await this.pool.query('SELECT path FROM user_photos WHERE uid = $1 AND slot = $2', [uid, slot]);
     await this.pool.query(
@@ -100,7 +103,8 @@ export class PhotoService {
     if (!Buffer.isBuffer(bytes) || bytes.length < 1000 || bytes.length > MAX_BYTES) throw badRequest('invalid_image');
     const kind = sniff(bytes);
     if (!kind) throw badRequest('invalid_image');
-    const path = `${prefix}/${Date.now().toString(36)}.${kind.ext}`;
+    const relative = `${prefix}/${Date.now().toString(36)}.${kind.ext}`;
+    const path = this.store.pathForWrite?.(relative) ?? relative;
     await this.store.put(path, bytes, kind.type);
     return { path, url: this.store.publicUrl(path) };
   }
@@ -110,7 +114,8 @@ export class PhotoService {
     if (!this.store) throw new HttpError(503, 'storage_not_configured');
     if (!Buffer.isBuffer(bytes) || bytes.length < 600 || bytes.length > 900_000) throw badRequest('invalid_audio');
     if (bytes.subarray(4, 8).toString('latin1') !== 'ftyp') throw badRequest('invalid_audio');
-    const path = `${prefix}/${Date.now().toString(36)}.m4a`;
+    const relative = `${prefix}/${Date.now().toString(36)}.m4a`;
+    const path = this.store.pathForWrite?.(relative) ?? relative;
     await this.store.put(path, bytes, 'audio/mp4');
     return { path };
   }
