@@ -73,7 +73,7 @@ if (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF ==
       },
       storage: async () => {
         const key = required('SUPABASE_SERVICE_KEY');
-        const url = required('SUPABASE_URL').replace(/\\/+$/, '');
+        const url = required('SUPABASE_URL').replace(/\/+$/, '');
         const bucket = encodeURIComponent(process.env.SUPABASE_BUCKET ?? 'avatars');
         const response = await fetch(`${url}/storage/v1/bucket/${bucket}`, {
           headers: { apikey: key, ...(key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}) },
