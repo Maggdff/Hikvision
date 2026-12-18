@@ -6,7 +6,9 @@ import { buildApp } from './create-app.js';
 import { FirebaseTokenVerifier } from './auth.js';
 import { migrate } from './db/migrate.js';
 import { SupabaseStore } from './photos/service.js';
-import { LiveKitProvider } from './voice.js';
+import { LiveKitProvider, type VoiceProvider } from './voice.js';
+import { HttpError } from './errors.js';
+import type { ObjectStore } from './photos/service.js';
 
 function required(name: string): string {
   const v = process.env[name];
@@ -25,14 +27,35 @@ if (process.env.RUN_MIGRATIONS === 'true') {
 
 const pool = new pg.Pool({ connectionString: databaseUrl, max: Number(process.env.DB_POOL_MAX ?? 10), connectionTimeoutMillis: 5000 });
 const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
+const migrationPreview = process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'migration/vercel-staging';
+const realVoice = new LiveKitProvider(required('LIVEKIT_URL'), required('LIVEKIT_API_KEY'), required('LIVEKIT_API_SECRET'));
+const stageRoom = (id: string) => `voiceup-staging-${id}`;
+// The copied database may still contain room IDs used by Railway. Namespace
+// every LiveKit operation on the preview so it cannot close live rooms.
+const voice: VoiceProvider = migrationPreview ? {
+  publicUrl: realVoice.publicUrl,
+  issueToken: (p) => realVoice.issueToken({ ...p, roomId: stageRoom(p.roomId) }),
+  setCanPublish: (id, uid, canPublish) => realVoice.setCanPublish(stageRoom(id), uid, canPublish),
+  muteParticipant: (id, uid) => realVoice.muteParticipant(stageRoom(id), uid),
+  removeParticipant: (id, uid) => realVoice.removeParticipant(stageRoom(id), uid),
+  closeRoom: (id) => realVoice.closeRoom(stageRoom(id)),
+} : realVoice;
+const realStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
+  ? new SupabaseStore(process.env.SUPABASE_URL.replace(/\/+$/, ''), process.env.SUPABASE_SERVICE_KEY, process.env.SUPABASE_BUCKET ?? 'avatars')
+  : undefined;
+// Existing paths in the imported DB are shared with Railway. No preview
+// mutation may overwrite/delete those objects; read URLs remain functional.
+const photoStore: ObjectStore | undefined = migrationPreview && realStore ? {
+  publicUrl: (p) => realStore.publicUrl(p),
+  put: async () => { throw new HttpError(503, 'preview_storage_read_only'); },
+  remove: async () => {},
+} : realStore;
 buildApp({
   pool,
   verifier: new FirebaseTokenVerifier(required('FIREBASE_PROJECT_ID')),
-  voice: new LiveKitProvider(required('LIVEKIT_URL'), required('LIVEKIT_API_KEY'), required('LIVEKIT_API_SECRET')),
+  voice,
   assetsBaseUrl: process.env.ASSETS_BASE_URL ?? '',
-  photoStore: process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
-    ? new SupabaseStore(process.env.SUPABASE_URL.replace(/\/+$/, ''), process.env.SUPABASE_SERVICE_KEY, process.env.SUPABASE_BUCKET ?? 'avatars')
-    : undefined,
+  photoStore,
   presenceSweepMs: Number(process.env.PRESENCE_SWEEP_MS ?? 20000),
   playVerifier: GooglePlayVerifier.fromEnv(),
   adminUids: (process.env.ADMIN_UIDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
@@ -40,7 +63,7 @@ buildApp({
 
 // Read-only runtime checks, only on the isolated migration preview. No user data
 // or credential details are returned, and no production room/storage is modified.
-if (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'migration/vercel-staging') {
+if (migrationPreview) {
   const bounded = async (fn: () => Promise<boolean>): Promise<boolean> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
