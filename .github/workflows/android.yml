@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      VOICEUP_API_URL: ${{ vars.VOICEUP_API_URL }}
+      VOICEUP_API_URL: ${{ github.head_ref == 'migration/vercel-staging' && 'https://voiceup-api-staging-git-migr-ee3930-maggdalosimi-9637s-projects.vercel.app' || vars.VOICEUP_API_URL }}
     defaults:
       run:
         working-directory: android
