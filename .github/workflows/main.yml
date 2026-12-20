@@ -1,0 +1,390 @@
+name: Flutter CI & Release
+
+on:
+  push:
+    branches: [main, match-hayaa]
+    paths:
+      - 'app/**'
+      - '.github/workflows/flutter.yml'
+
+  pull_request:
+    paths:
+      - 'app/**'
+      - '.github/workflows/flutter.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      VOICEUP_API_URL: ${{ (github.head_ref == 'migration/vercel-staging' || github.ref_name == 'migration/vercel-staging') && 'https://voiceup-api-staging-git-migr-ee3930-maggdalosimi-9637s-projects.vercel.app' || vars.VOICEUP_API_URL }}
+
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Create Android scaffold
+        run: |
+          if [ ! -d android ]; then
+            flutter create . \
+              --org com.voiceup \
+              --project-name app \
+              --platforms android
+          fi
+
+          python3 - <<'PY'
+          import re
+
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p, encoding='utf-8').read()
+
+          permissions = [
+              'INTERNET',
+              'RECORD_AUDIO',
+              'MODIFY_AUDIO_SETTINGS',
+              'BLUETOOTH',
+              'BLUETOOTH_CONNECT',
+              'POST_NOTIFICATIONS'
+          ]
+
+          missing = ''.join(
+              '    <uses-permission android:name="android.permission.%s"/>\n' % n
+              for n in permissions
+              if 'android.permission.' + n not in s
+          )
+
+          if missing:
+              s = s.replace('<application', missing + '    <application', 1)
+
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+
+      - name: Set minSdk 23
+        run: |
+          python3 - <<'PY'
+          import re
+          import os
+
+          for f in (
+              'android/app/build.gradle.kts',
+              'android/app/build.gradle'
+          ):
+              if os.path.exists(f):
+                  s = open(f, encoding='utf-8').read()
+
+                  pattern = r'minSdk(Version)?(\s*=\s*|\s+)(flutter\.minSdkVersion|\d+)'
+
+                  def replace(m):
+                      value = m.group(3)
+                      sdk = max(23, int(value)) if value.isdigit() else 23
+                      return 'minSdk' + (m.group(1) or '') + m.group(2) + str(sdk)
+
+                  n, count = re.subn(pattern, replace, s)
+
+                  if not count:
+                      raise SystemExit('minSdk line not found in ' + f)
+
+                  open(f, 'w', encoding='utf-8').write(n)
+                  print('Patched:', f)
+                  break
+          else:
+              raise SystemExit('Android build.gradle not found')
+          PY
+
+      - name: Force compileSdk 35 for plugins
+        run: |
+          python3 - <<'PY'
+          import os
+
+          groovy = '''
+          subprojects {
+              afterEvaluate { p ->
+                  if (p.name != 'app' && p.hasProperty('android')) {
+                      def cur = p.android.compileSdkVersion?.toString()?.replace('android-', '')
+                      if (cur == null || !cur.isInteger() || cur.toInteger() < 35) {
+                          p.android.compileSdkVersion 35
+                      }
+                  }
+              }
+          }
+          '''
+
+          kotlin = '''
+          subprojects {
+              afterEvaluate {
+                  if (name != "app") {
+                      val ext = extensions.findByName("android")
+                      if (ext != null) {
+                          val cur = ext.javaClass
+                              .getMethod("getCompileSdkVersion")
+                              .invoke(ext)?.toString()
+                              ?.removePrefix("android-")
+                              ?.toIntOrNull() ?: 0
+
+                          if (cur < 35) {
+                              ext.javaClass
+                                  .getMethod("setCompileSdkVersion", Int::class.javaPrimitiveType)
+                                  .invoke(ext, 35)
+                          }
+                      }
+                  }
+              }
+          }
+          '''
+
+          for f, snip in (
+              ('android/build.gradle', groovy),
+              ('android/build.gradle.kts', kotlin)
+          ):
+              if os.path.exists(f):
+                  s = open(f, encoding='utf-8').read()
+
+                  if 'compileSdkVersion 35' not in s and 'setCompileSdkVersion' not in s:
+                      open(f, 'w', encoding='utf-8').write(snip + '\n' + s)
+
+                  print('Patched:', f)
+                  break
+          else:
+              raise SystemExit('Root Android build.gradle not found')
+          PY
+
+      - name: Restore debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            mkdir -p ~/.android
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" \
+              | base64 -d > ~/.android/debug.keystore
+            chmod 600 ~/.android/debug.keystore
+          fi
+
+      - name: Read Firebase config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+
+            printf '%s' "$GOOGLE_SERVICES_JSON" \
+              | base64 -d > /tmp/gs.json
+
+            python3 - <<'PY' >> "$GITHUB_ENV"
+          import json
+
+          d = json.load(open('/tmp/gs.json'))
+
+          c = [
+              x for x in d['client']
+              if x['client_info']['android_client_info']['package_name']
+              == 'com.voiceup.app'
+          ][0]
+
+          o = d['project_info']
+
+          print(
+              'FB_DEFINES=--dart-define=FB_API_KEY=%s '
+              '--dart-define=FB_APP_ID=%s '
+              '--dart-define=FB_SENDER_ID=%s '
+              '--dart-define=FB_PROJECT_ID=%s '
+              '--dart-define=FB_STORAGE_BUCKET=%s'
+              % (
+                  c['api_key'][0]['current_key'],
+                  c['client_info']['mobilesdk_app_id'],
+                  o['project_number'],
+                  o['project_id'],
+                  o.get('storage_bucket', '')
+              )
+          )
+          PY
+
+            rm -f /tmp/gs.json
+          fi
+
+      - name: Verify API configuration
+        if: github.event_name != 'pull_request'
+        run: |
+          test -n "$VOICEUP_API_URL"
+          test -n "$FB_DEFINES"
+
+      - name: Verify Vercel staging configuration
+        if: github.head_ref == 'migration/vercel-staging' || github.ref_name == 'migration/vercel-staging'
+        run: |
+          test -n "$FB_DEFINES"
+
+          test "$VOICEUP_API_URL" = \
+            'https://voiceup-api-staging-git-migr-ee3930-maggdalosimi-9637s-projects.vercel.app'
+
+          curl --fail --silent --show-error --max-time 30 \
+            "$VOICEUP_API_URL/readyz" \
+            | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["status"] == "ready" and all(d["checks"].values())'
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze source code
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build ARM64 release APK
+        run: |
+          flutter build apk \
+            --release \
+            --target-platform android-arm64 \
+            --build-name=1.0.${{ github.run_number }} \
+            --build-number=${{ github.run_number }} \
+            --obfuscate \
+            --split-debug-info=build/symbols \
+            --dart-define=VOICEUP_API_URL="$VOICEUP_API_URL" \
+            $FB_DEFINES
+
+      - name: Prepare ARM64 APK
+        run: |
+          mkdir -p release
+
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            release/VoiceUp-arm64.apk
+
+      - name: Build universal release APK
+        if: github.event_name != 'pull_request'
+        run: |
+          flutter build apk \
+            --release \
+            --target-platform android-arm,android-arm64,android-x64 \
+            --build-name=1.0.${{ github.run_number }} \
+            --build-number=${{ github.run_number }} \
+            --obfuscate \
+            --split-debug-info=build/symbols \
+            --dart-define=VOICEUP_API_URL="$VOICEUP_API_URL" \
+            $FB_DEFINES
+
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            release/VoiceUp-universal.apk
+
+      - name: Build release AAB
+        if: github.event_name != 'pull_request'
+        run: |
+          flutter build appbundle \
+            --release \
+            --build-name=1.0.${{ github.run_number }} \
+            --build-number=${{ github.run_number }} \
+            --obfuscate \
+            --split-debug-info=build/symbols \
+            --dart-define=VOICEUP_API_URL="$VOICEUP_API_URL" \
+            $FB_DEFINES
+
+          cp build/app/outputs/bundle/release/app-release.aab \
+            release/VoiceUp.aab
+
+      - name: Verify generated files
+        run: |
+          test -s release/VoiceUp-arm64.apk
+
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            test -s release/VoiceUp-universal.apk
+            test -s release/VoiceUp.aab
+          fi
+
+          ls -lh release/
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd release
+          sha256sum *.apk *.aab 2>/dev/null > SHA256SUMS.txt \
+            || sha256sum *.apk > SHA256SUMS.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceUp-release-${{ github.run_number }}
+          path: app/release/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload debug symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceUp-debug-symbols-${{ github.run_number }}
+          path: app/build/symbols/
+          retention-days: 90
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: VoiceUp-release-${{ github.run_number }}
+          path: release
+
+      - name: Verify release assets
+        run: |
+          cd release
+
+          test -s VoiceUp-arm64.apk
+          test -s VoiceUp-universal.apk
+          test -s VoiceUp.aab
+
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: VoiceUp v1.0.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
+
+          files: |
+            release/VoiceUp-arm64.apk
+            release/VoiceUp-universal.apk
+            release/VoiceUp.aab
+            release/SHA256SUMS.txt
+
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Release summary
+        run: |
+          echo "## VoiceUp Release Published" >> "$GITHUB_STEP_SUMMARY"
+          echo "Version: v1.0.${{ github.run_number }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release: https://github.com/${{ github.repository }}/releases/tag/v1.0.${{ github.run_number }}" >> "$GITHUB_STEP_SUMMARY"
