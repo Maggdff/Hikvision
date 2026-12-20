@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import pg from 'pg';
-import { buildApp } from '../src/app.js';
+import { buildApp } from '../src/create-app.js';
 import { migrate } from '../src/db/migrate.js';
 import { chessEngine as E } from '../src/games/chess.js';
 import type { TokenVerifier } from '../src/auth.js';

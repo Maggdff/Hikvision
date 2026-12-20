@@ -55,8 +55,7 @@ function uidParam(v: string): string {
   return v;
 }
 
-export function buildApp(deps?: AppDeps) {
-  const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
+export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NODE_ENV !== 'test' })) {
 
   app.get('/health', async () => ({ status: 'ok' }));
   const media = 'https://raw.githubusercontent.com/Maggdff/voiceup-assets/main';

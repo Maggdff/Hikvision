@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      VOICEUP_API_URL: ${{ vars.VOICEUP_API_URL }}
+      VOICEUP_API_URL: ${{ (github.head_ref == 'migration/vercel-staging' || github.ref_name == 'migration/vercel-staging') && 'https://voiceup-api-staging-git-migr-ee3930-maggdalosimi-9637s-projects.vercel.app' || vars.VOICEUP_API_URL }}
     defaults:
       run:
         working-directory: app
@@ -133,6 +133,13 @@ jobs:
           PY
           fi
 
+      - name: Verify Vercel staging configuration
+        if: github.head_ref == 'migration/vercel-staging' || github.ref_name == 'migration/vercel-staging'
+        run: |
+          test -n "$FB_DEFINES"
+          test "$VOICEUP_API_URL" = 'https://voiceup-api-staging-git-migr-ee3930-maggdalosimi-9637s-projects.vercel.app'
+          curl --fail --silent --show-error --max-time 30 "$VOICEUP_API_URL/readyz" | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["status"] == "ready" and all(d["checks"].values())'
+
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
@@ -146,5 +153,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: voiceup-arm64-release-apk
+          name: ${{ (github.head_ref == 'migration/vercel-staging' || github.ref_name == 'migration/vercel-staging') && 'voiceup-flutter-vercel-arm64-apk' || 'voiceup-arm64-release-apk' }}
           path: app/build/app/outputs/flutter-apk/app-release.apk

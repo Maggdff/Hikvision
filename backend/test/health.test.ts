@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildApp } from '../src/create-app.js';
 
 it('GET /health returns ok', async () => {
   const app = buildApp();
