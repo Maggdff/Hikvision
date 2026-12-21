@@ -2,11 +2,14 @@ name: Backend CI
 
 on:
   push:
-    branches: [main]
-    paths: ['backend/**', '.github/workflows/backend.yml']
+    branches: [main, feature/voiceup-console]
+    paths: ['backend/**', 'admin-tests/**', '.github/workflows/backend.yml']
   pull_request:
-    paths: ['backend/**', '.github/workflows/backend.yml']
+    paths: ['backend/**', 'admin-tests/**', '.github/workflows/backend.yml']
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -39,5 +42,14 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Test admin UI and HTTP transactions on a new disposable database
+        run: |
+          npm ci --prefix ../admin-tests --ignore-scripts
+          node ../admin-tests/ui.mjs
+          export TEST_DATABASE_URL=postgres://postgres:test@127.0.0.1:5432/postgres
+          export STAGE_PG_DIR="$(psql "$TEST_DATABASE_URL" -Atc 'SHOW data_directory')"
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE console_http'
+          export TEST_DATABASE_URL=postgres://postgres:test@127.0.0.1:5432/console_http
+          node ../admin-tests/postgres.mjs
       - name: Build Docker image (no push)
         run: docker build -t voiceup-backend:ci .

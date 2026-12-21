@@ -258,7 +258,7 @@ export class RoomService {
           AND (r.created_at > now() - make_interval(secs => $4)
                OR EXISTS (SELECT 1 FROM room_presence p WHERE p.room_id = r.id AND p.uid = r.owner_uid AND p.last_seen > now() - make_interval(secs => $4)))
           AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_uid = $3 AND f.followee_uid = r.owner_uid))
-         ORDER BY r.created_at DESC LIMIT $1`,
+         ORDER BY r.featured_rank DESC, r.created_at DESC LIMIT $1`,
       [Math.min(Math.max(limit, 1), 100), cc, followedBy, PRESENCE_TTL_S],
     );
     return r.rows.map((x) => ({

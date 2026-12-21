@@ -7,6 +7,9 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { EconomyService } from '../economy/service.js';
 
+if (process.env.NODE_ENV!=='test' || process.env.VERCEL || !/^postgres(?:ql)?:\/\/[^/]*@(127\.0\.0\.1|localhost)(:\d+)?\//.test(process.env.DATABASE_URL??'')) {
+  throw Error('Use the accountant request and owner approval flow. CLI grants are restricted to local tests.');
+}
 const [uid, amountRaw, reason, keyArg] = process.argv.slice(2);
 const url = process.env.DATABASE_URL;
 if (!url || !uid || !amountRaw || !reason) {

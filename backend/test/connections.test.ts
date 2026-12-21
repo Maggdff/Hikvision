@@ -1,6 +1,6 @@
 import {describe,it,expect,beforeAll,beforeEach,afterAll} from 'vitest';
 import pg from 'pg';
-import {buildApp} from '../src/app.js';
+import {buildApp} from '../src/create-app.js';
 import {migrate} from '../src/db/migrate.js';
 import {Connections} from '../src/social/connections.js';
 

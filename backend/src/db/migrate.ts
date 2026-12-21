@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { bundled } from './bundled.js';
 
 // مجلد الـ Migrations نسبةً لمجلد التشغيل (backend/)، فيعمل في التطوير والصورة المبنية
 const dir = process.env.MIGRATIONS_DIR ?? path.resolve(process.cwd(), 'migrations');
@@ -19,11 +20,12 @@ export async function migrate(connectionString: string): Promise<string[]> {
       `CREATE TABLE IF NOT EXISTS schema_migrations (
          name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
     );
-    const files = (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
+    const embedded = process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'feature/voiceup-console';
+    const files = embedded ? Object.keys(bundled).sort() : (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
     for (const file of files) {
       const done = await client.query('SELECT 1 FROM schema_migrations WHERE name = $1', [file]);
       if (done.rowCount) continue;
-      const sql = await readFile(path.join(dir, file), 'utf8');
+      const sql = embedded ? bundled[file]! : await readFile(path.join(dir, file), 'utf8');
       await client.query('BEGIN');
       try {
         await client.query(sql);

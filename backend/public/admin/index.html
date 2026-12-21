@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>VoiceUp | لوحة الإدارة</title>
+  <link rel="stylesheet" href="/admin/style.css" />
+  <body>
+    <main id="gate">
+      <section class="identity">
+        <strong dir="ltr">VoiceUp</strong>
+        <svg viewBox="0 0 320 150" aria-hidden="true"><g id="wave"></g></svg>
+        <h1>مركز الإدارة</h1>
+        <p>إدارة محتوى الغرف والعضويات ومراجعة البلاغات</p>
+      </section>
+      <form id="login">
+        <h2>دخول المشرفين</h2>
+        <label
+          >البريد الإلكتروني<input name="email" type="email" dir="ltr" autocomplete="username" required
+        /></label>
+        <label
+          >كلمة المرور<input
+            name="password"
+            type="password"
+            dir="ltr"
+            autocomplete="current-password"
+            required
+        /></label>
+        <button>تسجيل الدخول</button><output role="alert"></output>
+      </form>
+    </main>
+    <main id="panel" hidden>
+      <aside>
+        <strong dir="ltr">VoiceUp</strong><button id="mode">تبديل المظهر</button>
+        <nav></nav>
+        <button id="logout">تسجيل الخروج</button>
+      </aside>
+      <section id="workspace">
+        <header>
+          <h1></h1>
+          <button id="reload">تحديث</button>
+        </header>
+        <p id="notice" role="status"></p>
+        <div id="content"></div>
+      </section>
+    </main>
+    <dialog><form id="editor"></form></dialog>
+    <script type="module" src="/admin/panel.js"></script>
+  </body>
+</html>

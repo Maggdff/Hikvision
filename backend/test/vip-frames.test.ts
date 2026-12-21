@@ -1,5 +1,5 @@
 import { afterAll, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildApp } from '../src/create-app.js';
 
 const app=buildApp();
 afterAll(()=>app.close());

@@ -18,6 +18,7 @@ import { ExtrasService } from './extras/service.js';
 import { PhotoService, type ObjectStore } from './photos/service.js';
 import { RoomService } from './rooms/service.js';
 import { RoomReports } from './rooms/reports.js';
+import { registerConsole, type Role, enforceConsole } from './console.js';
 import { PkService } from './rooms/pk.js';
 import type { VoiceProvider } from './voice.js';
 
@@ -27,6 +28,8 @@ export interface AppDeps {
   voice: VoiceProvider;
   /** معرّفات Firebase لمشرفي النظام (يمنحون عملات ترويجية). فارغة = لا مشرفين. */
   adminUids?: string[];
+  consoleRoles?: Record<string, Role>;
+  requireAdminMfa?: boolean;
   /** أساس روابط أصول الهدايا/الإطارات (Cloudflare R2/CDN)، مثل https://cdn.example.com */
   assetsBaseUrl?: string;
   /** تخزين صور الملف (Supabase). غير مضبوط = ميزة الصور معطلة (503). */
@@ -40,6 +43,7 @@ export interface AppDeps {
 declare module 'fastify' {
   interface FastifyRequest {
     uid: string;
+    staffRole?: Role;
   }
 }
 
@@ -149,13 +153,12 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
     api.addHook('preHandler', async (req: FastifyRequest) => {
       const h = req.headers.authorization;
       if (!h?.startsWith('Bearer ')) throw new HttpError(401, 'unauthenticated');
-      try {
-        req.uid = (await deps.verifier.verify(h.slice(7))).uid;
-      } catch {
-        throw new HttpError(401, 'unauthenticated');
-      }
+      const identity = await deps.verifier.verify(h.slice(7)).catch(() => { throw new HttpError(401, 'unauthenticated'); });
+      req.uid = identity.uid;
+      if (deps.consoleRoles) await enforceConsole(req, identity, deps);
     });
 
+    if (deps.consoleRoles) registerConsole(api, deps, rooms, tracks, economy);
     api.get('/me/room', async (req) => ({ room: await rooms.myOpenRoom(req.uid) }));
 
     api.get('/me/room-profile', async (req) => ({ profile: await rooms.myRoomProfile(req.uid) }));
@@ -204,7 +207,10 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
     api.get('/catalog', async () => catalog.publicCatalog());
 
     // إدارة الكتالوج: مشرفون فقط
-    const adminOnly = (uid: string) => { if (!admins.has(uid)) throw new HttpError(403, 'admin_only'); };
+    const adminOnly = (uid: string) => {
+      if (!admins.has(uid) && !(deps.consoleRoles && Object.hasOwn(deps.consoleRoles, uid)))
+        throw new HttpError(403, 'admin_only');
+    };
     api.post<{ Params: { id: string }; Body: { reason?: unknown; note?: unknown } }>('/rooms/:id/reports', async (req, reply) => {
       const r = await reports.submit(req.uid, uuidParam(req.params.id), req.body?.reason, req.body?.note ?? '');
       return reply.status(r.existing ? 200 : 201).send(r);
@@ -281,26 +287,27 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       return vip.buy(req.uid, Number(req.params.level), key, to);
     });
     api.get('/admin/settings', async (req) => {
-      if (!admins.has(req.uid)) throw new HttpError(403, 'admin_only');
+      adminOnly(req.uid);
       return { settings: await vip.settings() };
     });
     api.put<{ Params: { key: string } }>('/admin/settings/:key', async (req, reply) => {
-      if (!admins.has(req.uid)) throw new HttpError(403, 'admin_only');
+      adminOnly(req.uid);
       await vip.setSetting(req.params.key, ((req.body ?? {}) as { value?: unknown }).value);
       return reply.status(204).send();
     });
     api.put<{ Params: { level: string } }>('/admin/vip/:level', async (req, reply) => {
-      if (!admins.has(req.uid)) throw new HttpError(403, 'admin_only');
+      adminOnly(req.uid);
       await vip.adminSetLevel(Number(req.params.level), (req.body ?? {}) as Record<string, unknown>);
       return reply.status(204).send();
     });
     api.put<{ Params: { level: string } }>('/admin/vip/:level/perks', async (req, reply) => {
-      if (!admins.has(req.uid)) throw new HttpError(403, 'admin_only');
+      adminOnly(req.uid);
       await vip.adminSetPerks(Number(req.params.level), ((req.body ?? {}) as { perks?: unknown }).perks);
       return reply.status(204).send();
     });
 
     api.post('/admin/grants', async (req) => {
+      if (deps.consoleRoles) throw new HttpError(403, 'dual_approval_required');
       if (!admins.has(req.uid)) throw new HttpError(403, 'admin_only');
       const b = (req.body ?? {}) as { uid?: unknown; amount?: unknown; reason?: unknown };
       const key = req.headers['idempotency-key'];
