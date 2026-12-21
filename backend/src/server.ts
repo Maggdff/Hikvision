@@ -26,7 +26,15 @@ const configured = !!databaseUrl;
 
 // تشغيل الـ Migrations عند الإقلاع اختياري (RUN_MIGRATIONS=true)؛ القفل يمنع تعارض النسخ
 if (configured && databaseUrl && (consolePreview ? process.env.CONSOLE_TEST_MIGRATE : process.env.RUN_MIGRATIONS) === 'true') {
-  const applied = await migrate(databaseUrl);
+  // Session advisory locks require a direct connection, not a transaction pooler.
+  const direct = consolePreview && process.env.CONSOLE_TEST_DATABASE_URL_UNPOOLED
+    ? previewDatabase({ ...process.env, CONSOLE_TEST_DATABASE_URL: process.env.CONSOLE_TEST_DATABASE_URL_UNPOOLED })
+    : databaseUrl;
+  if (!direct || (consolePreview && new URL(direct).hostname.replace('-pooler.', '.') !== new URL(databaseUrl).hostname.replace('-pooler.', '.'))
+      || (consolePreview && new URL(direct).pathname !== new URL(databaseUrl).pathname)) {
+    throw new Error('Invalid preview migration target');
+  }
+  const applied = await migrate(direct);
   console.log(applied.length ? `migrations applied: ${applied.join(', ')}` : 'migrations up to date');
 }
 
