@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/foundation.dart' show compute;
 
 import '../core/assets.dart';
+import 'gift_audio.dart';
 
 // ───────────────────────── محلّل SVGA 2.x (protobuf + zlib) ─────────────────────────
 
@@ -81,7 +82,8 @@ class SvgaMovie {
   final int fps, frameCount;
   final Map<String, Uint8List> png;
   final List<List<SvgaDraw>> perFrame;
-  SvgaMovie._(this.viewW, this.viewH, this.fps, this.frameCount, this.png, this.perFrame);
+  final GiftTrack? track;
+  SvgaMovie._(this.viewW, this.viewH, this.fps, this.frameCount, this.png, this.perFrame, this.track);
 
   Duration get duration => Duration(milliseconds: (frameCount * 1000 / fps).round());
 
@@ -121,6 +123,9 @@ class SvgaMovie {
     var vw = 0.0, vh = 0.0;
     var fps = 20, frames = 0;
     final png = <String, Uint8List>{};
+    final sounds = <String, Uint8List>{};
+    Uint8List? cue;
+    var soundBytes = 0;
     final sprites = <_Sprite>[];
     var imagePixels = 0;
 
@@ -154,7 +159,13 @@ class SvgaMovie {
             e.skip(et & 7);
           }
         }
-        // نتجاهل غير PNG (مثل الصوت): الملفان المرفقان بلا صوت فعلي
+        if (key != null && val != null && val.length >= 4 &&
+            soundBytes + val.length <= 4 * 1024 * 1024 && sounds.length < 16 &&
+            ((val[0] == 255 && val[1] & 0xe6 == 0xe2) ||
+             (val[0] == 73 && val[1] == 68 && val[2] == 51))) {
+          sounds[key] = val;
+          soundBytes += val.length;
+        }
         if (key != null && val != null && val.length > 8 && val[1] == 0x50 && val[2] == 0x4E && val[3] == 0x47) {
           if (val.length < 24) throw const FormatException('Truncated SVGA PNG');
           final header = ByteData.sublistView(val);
@@ -168,6 +179,9 @@ class SvgaMovie {
       } else if (f == 4 && w == 2) {
         if (sprites.length >= 512) throw const FormatException('SVGA sprite limit');
         sprites.add(_parseSprite(r.bytes()));
+      } else if (f == 5 && w == 2) {
+        final data = r.bytes();
+        if (data.length <= 1024) cue ??= data;
       } else {
         r.skip(w);
       }
@@ -182,7 +196,32 @@ class SvgaMovie {
         if (fr.alpha > 0.001) per[i].add(SvgaDraw(s.key!, fr.alpha, fr.lx, fr.ly, fr.lw, fr.lh, fr.a, fr.b, fr.c, fr.d, fr.tx, fr.ty));
       }
     }
-    return SvgaMovie._(vw, vh, fps, frames, png, per);
+    return SvgaMovie._(vw, vh, fps, frames, png, per,
+        cue == null ? null : _track(cue, sounds, frames));
+  }
+
+  static GiftTrack? _track(Uint8List data, Map<String, Uint8List> sounds, int frames) {
+    try {
+      final r = _Reader(data);
+      String? key;
+      int start = 0, end = frames - 1, offset = 0, length = 0;
+      while (r.more) {
+        final tag = r.tag();
+        switch (tag) {
+          case 10: key = String.fromCharCodes(r.bytes()); break;
+          case 16: start = r.varint(); break;
+          case 24: end = r.varint(); break;
+          case 32: offset = r.varint(); break;
+          case 40: length = r.varint(); break;
+          default: r.skip(tag & 7);
+        }
+      }
+      final mp3 = sounds[key];
+      if (mp3 == null || start >= frames || end < start || offset > 3600000 || length > 3600000) return null;
+      return GiftTrack(mp3, start, end.clamp(start, frames - 1), offset, length);
+    } catch (_) {
+      return null; // Optional audio must not prevent visual playback.
+    }
   }
 
   static _Sprite _parseSprite(Uint8List data) {
@@ -263,17 +302,30 @@ class SvgaView extends StatefulWidget {
   final String url;
   final bool _isAsset;
   final bool showLoadStatus;
+  final bool playAudio;
   final bool loop;
   final BoxFit fit;
   final VoidCallback? onFinished;
-  const SvgaView({super.key, required this.url, this.loop = true, this.fit = BoxFit.contain, this.onFinished, this.showLoadStatus = false}) : _isAsset = false;
-  const SvgaView.asset(this.url, {super.key, this.loop = true, this.fit = BoxFit.contain, this.onFinished}) : _isAsset = true, showLoadStatus = false;
+  const SvgaView({super.key, required this.url, this.loop = true, this.fit = BoxFit.contain, this.onFinished, this.showLoadStatus = false, this.playAudio = false}) : _isAsset = false;
+  const SvgaView.asset(this.url, {super.key, this.loop = true, this.fit = BoxFit.contain, this.onFinished, this.playAudio = false}) : _isAsset = true, showLoadStatus = false;
 
   @override
   State<SvgaView> createState() => _SvgaViewState();
 }
 
-class _SvgaViewState extends State<SvgaView> with TickerProviderStateMixin {
+class _SvgaViewState extends State<SvgaView> with TickerProviderStateMixin, WidgetsBindingObserver {
+  GiftSound? _sound;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _stopSound();
+  }
+
+  void _stopSound() {
+    final sound = _sound;
+    _sound = null;
+    if (sound != null) unawaited(sound.close());
+  }
   AnimationController? _ctl;
   SvgaMovie? _movie;
   final Map<String, ui.Image> _images = {};
@@ -287,13 +339,14 @@ class _SvgaViewState extends State<SvgaView> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _start();
   }
 
   @override
   void didUpdateWidget(SvgaView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.url != oldWidget.url || widget._isAsset != oldWidget._isAsset || widget.loop != oldWidget.loop) {
+    if (widget.url != oldWidget.url || widget._isAsset != oldWidget._isAsset || widget.loop != oldWidget.loop || widget.playAudio != oldWidget.playAudio) {
       _release();
       _start();
     }
@@ -311,6 +364,14 @@ class _SvgaViewState extends State<SvgaView> with TickerProviderStateMixin {
       _ctl = c;
       c.addListener(_onTick);
       _ensure(0);
+      if (widget.playAudio && !widget.loop && m.track != null && m.png.isNotEmpty) {
+        final sound = _sound = GiftSound(m.track!);
+        try {
+          await sound.prepare().timeout(const Duration(seconds: 2));
+        } catch (_) {
+          if (generation == _generation) _stopSound();
+        }
+      }
       // نبدأ بعد تجهيز أول إطارات لتفادي وميض البداية
       await Future<void>.delayed(const Duration(milliseconds: 60));
       if (generation != _generation) return;
@@ -318,8 +379,16 @@ class _SvgaViewState extends State<SvgaView> with TickerProviderStateMixin {
         c.repeat();
       } else {
         c.addStatusListener((s) {
-          if (s == AnimationStatus.completed) widget.onFinished?.call();
+          if (s == AnimationStatus.completed) {
+            _stopSound();
+            widget.onFinished?.call();
+          }
         });
+        if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+          _sound?.tick(0, m.fps);
+        } else {
+          _stopSound();
+        }
         c.forward(from: 0);
       }
       setState(() {});
@@ -340,6 +409,7 @@ class _SvgaViewState extends State<SvgaView> with TickerProviderStateMixin {
     final i = _index;
     if (i != _lastIndex) {
       _lastIndex = i;
+      _sound?.tick(i, _movie!.fps);
       _ensure(i);
     }
   }
@@ -396,6 +466,7 @@ class _SvgaViewState extends State<SvgaView> with TickerProviderStateMixin {
   }
 
   void _release() {
+    _stopSound();
     _generation++;
     _loadFailed = false;
     _ctl?.dispose();
@@ -413,6 +484,7 @@ class _SvgaViewState extends State<SvgaView> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _release();
     super.dispose();
   }
