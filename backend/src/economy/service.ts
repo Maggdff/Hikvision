@@ -135,13 +135,13 @@ export class EconomyService {
   }
 
   /** منحة ترويجية يصدرها مشرف النظام. تُسجَّل في الدفتر: مدين حساب الترويج، دائن محفظة المستخدم. */
-  async grant(adminUid: string, uid: string, amount: number, reason: string, key: string): Promise<{ balance: number; replayed: boolean }> {
+  async grant(adminUid: string, uid: string, amount: number, reason: string, key: string, transaction?: pg.PoolClient): Promise<{ balance: number; replayed: boolean }> {
     if (!Number.isInteger(amount) || amount < 1 || amount > MAX_GRANT) throw badRequest('invalid_amount');
     const why = reason.trim();
     if (why.length < 3 || why.length > 200) throw badRequest('invalid_reason');
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(key)) throw badRequest('invalid_key');
 
-    return this.tx(async (c) => {
+    const apply = async (c: pg.PoolClient) => {
       const wallet = await this.lockWallet(c, uid);
       const idem = `grant:${key}`;
       const existing = await c.query('SELECT id FROM ledger_transactions WHERE idempotency_key = $1', [idem]);
@@ -156,7 +156,8 @@ export class EconomyService {
       await c.query(`INSERT INTO ledger_entries(transaction_id, account_id, direction, amount) VALUES ($1,$2,'debit',$3)`, [id, promo, amount]);
       await c.query(`INSERT INTO ledger_entries(transaction_id, account_id, direction, amount) VALUES ($1,$2,'credit',$3)`, [id, wallet, amount]);
       return { balance: await this.balanceOf(c, wallet), replayed: false };
-    });
+    };
+    return transaction ? apply(transaction) : this.tx(apply);
   }
 
   async sendGift(uid: string, roomId: string, giftId: string, recipientUid: string, key: string): Promise<SendGiftResult> {

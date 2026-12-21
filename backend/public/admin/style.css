@@ -1,0 +1,292 @@
+dialog :is(img,video,audio){max-width:100%;max-height:230px}
+dialog label+button{font-size:13px;margin-bottom:12px}
+body.dark,
+body.dark dialog,
+body.dark article,
+body.dark .tile,
+body.dark input,
+body.dark select,
+body.dark table {
+  background: #182137;
+  color: #ecf1ff;
+  border-color: #3a4765;
+}
+body.dark small,
+body.dark .tile b,
+body.dark #notice {
+  color: #b8d6ff;
+}
+body.dark #gate {
+  background: #212949;
+}
+.scroll {
+  overflow: auto;
+  max-height: 68vh;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: white;
+  font-size: 14px;
+}
+td,
+th {
+  text-align: right;
+  padding: 12px;
+  white-space: nowrap;
+  border-bottom: 1px solid #8999bb44;
+}
+td {
+  max-width: 360px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+th {
+  position: sticky;
+  top: 0;
+  background: #343469;
+  color: white;
+}
+td button {
+  white-space: nowrap;
+  margin: 3px;
+}
+.tools select {
+  width: auto;
+}
+aside {
+  max-height: 100vh;
+  overflow: auto;
+}
+#mode {
+  margin-top: 10px;
+  font-size: 13px;
+}
+progress {
+  accent-color: #7357d4;
+  width: 55%;
+}
+@media (max-width: 720px) {
+  #panel aside {
+    max-height: none;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    16px/1.65 Tahoma,
+    Arial,
+    sans-serif;
+  background: #f4f6fb;
+  color: #16213a;
+}
+[hidden] {
+  display: none !important;
+}
+#gate {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  max-width: 900px;
+  margin: 12vh auto;
+  background: white;
+  border-radius: 26px;
+  overflow: hidden;
+  box-shadow: 0 30px 90px #1b24421c;
+}
+.identity,
+aside {
+  background: radial-gradient(ellipse at 5% 10%, #473e92, transparent 70%), #151937;
+  color: white;
+}
+.identity,
+#login {
+  padding: clamp(24px, 5vw, 60px);
+}
+strong {
+  display: block;
+  font: bold 26px Arial;
+  letter-spacing: -1px;
+  color: #9ff6dc;
+  text-align: right;
+}
+svg {
+  margin-top: 32px;
+  stroke: #93f7dc;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+h1,
+h2,
+p {
+  margin: 0 0 16px;
+}
+label {
+  display: block;
+  margin-bottom: 15px;
+  font-size: 14px;
+  font-weight: bold;
+}
+input,
+button,
+select {
+  font: inherit;
+  border-radius: 10px;
+  padding: 10px 16px;
+}
+input,
+select {
+  width: 100%;
+  margin-top: 5px;
+  background: #fafbff;
+  border: 1px solid #dce1ea;
+  color: inherit;
+}
+input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+  accent-color: #5746c7;
+}
+button {
+  border: 0;
+  background: #5545bf;
+  color: white;
+  cursor: pointer;
+}
+button:hover {
+  filter: brightness(1.12);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+#login button {
+  width: 100%;
+  margin: 10px 0;
+}
+output,
+#notice {
+  color: #ac3543;
+  display: block;
+}
+#panel {
+  display: grid;
+  grid-template-columns: 236px 1fr;
+  min-height: 100vh;
+}
+aside {
+  padding: 28px 18px;
+}
+nav {
+  display: grid;
+  gap: 5px;
+  margin: 32px 0;
+}
+nav button,
+#logout {
+  background: transparent;
+  text-align: right;
+  color: #d8dbf1;
+}
+nav button[aria-current='true'] {
+  background: #ffffff21;
+  color: #9ff6dc;
+}
+#workspace {
+  padding: 4vw;
+  min-width: 0;
+}
+header,
+article,
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+header h1,
+article div,
+.tools input {
+  flex: 1;
+  margin: 0;
+  min-width: 150px;
+  overflow-wrap: anywhere;
+}
+article,
+.tile,
+dialog {
+  border: 1px solid #e1e5f1;
+  background: white;
+  border-radius: 16px;
+  padding: 20px;
+  color: inherit;
+}
+small {
+  display: block;
+  color: #586681;
+  white-space: pre-line;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+}
+.tile {
+  text-align: right;
+  border-top: 4px solid #7564d8;
+}
+.tile b {
+  display: block;
+  font: 700 34px Arial;
+  margin-top: 18px;
+  color: #43379a;
+}
+dialog {
+  width: min(470px, 95vw);
+  padding: 28px;
+}
+dialog::backdrop {
+  background: #10172e99;
+}
+.secondary {
+  background: #e9eafa;
+  color: #40328c;
+  margin-inline: 6px;
+}
+@media (max-width: 720px) {
+  #gate,
+  #panel {
+    display: block;
+    margin: 0;
+    border-radius: 0;
+  }
+  svg {
+    display: none;
+  }
+  .identity h1 {
+    margin-top: 20px;
+  }
+  nav {
+    display: flex;
+    overflow: auto;
+    margin: 10px 0;
+  }
+  nav button {
+    white-space: nowrap;
+  }
+  aside {
+    padding: 14px;
+  }
+  #logout {
+    position: absolute;
+    left: 10px;
+    top: 6px;
+  }
+  h1 {
+    font-size: 24px;
+  }
+}

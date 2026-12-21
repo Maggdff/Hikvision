@@ -1,8 +1,10 @@
 import Fastify from 'fastify';
+import {readFileSync} from 'node:fs';
 import { RoomServiceClient } from 'livekit-server-sdk';
 import { GooglePlayVerifier } from './economy/diamonds.js';
 import pg from 'pg';
 import { buildApp } from './create-app.js';
+import { parseRoles } from './console.js';
 import { FirebaseTokenVerifier } from './auth.js';
 import { migrate } from './db/migrate.js';
 import { SupabaseStore } from './photos/service.js';
@@ -17,22 +19,40 @@ function required(name: string): string {
 }
 
 // كل الأسرار من متغيرات البيئة فقط (Secret Manager / GitHub Secrets)، لا شيء داخل الكود
-const databaseUrl = required('DATABASE_URL');
+const consolePreview = process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF !== 'migration/vercel-staging';
+const databaseUrl = consolePreview ? process.env.CONSOLE_TEST_DATABASE_URL : required('DATABASE_URL');
+const configured = !!databaseUrl && (!consolePreview || databaseUrl !== process.env.DATABASE_URL);
 
 // تشغيل الـ Migrations عند الإقلاع اختياري (RUN_MIGRATIONS=true)؛ القفل يمنع تعارض النسخ
-if (process.env.RUN_MIGRATIONS === 'true') {
+if (configured && databaseUrl && (consolePreview ? process.env.CONSOLE_TEST_MIGRATE : process.env.RUN_MIGRATIONS) === 'true') {
   const applied = await migrate(databaseUrl);
   console.log(applied.length ? `migrations applied: ${applied.join(', ')}` : 'migrations up to date');
 }
 
-const pool = new pg.Pool({ connectionString: databaseUrl, max: Number(process.env.DB_POOL_MAX ?? 10), connectionTimeoutMillis: 5000 });
+const pool = new pg.Pool({ connectionString: configured ? databaseUrl : 'postgres://localhost:1/unconfigured', max: Number(process.env.DB_POOL_MAX ?? 10), connectionTimeoutMillis: 5000 });
 const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
+app.get('/admin', async (_req,reply)=>reply.redirect('/admin/index.html'));
+app.get('/admin/index.html',async (_req,reply)=>reply.type('text/html; charset=utf-8').send(readFileSync('public/admin/index.html')));
+app.get('/admin/style.css',async (_req,reply)=>reply.type('text/css').send(readFileSync('public/admin/style.css')));
+app.get('/admin/panel.js',async (_req,reply)=>reply.type('text/javascript').send(readFileSync('public/admin/panel.js')));
+app.get('/admin/tools.js',async (_req,reply)=>reply.type('text/javascript').send(readFileSync('public/admin/tools.js')));
+app.get('/api/config', async (_req,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const key=process.env.FIREBASE_WEB_API_KEY?.trim();
+  if(!configured)return reply.status(503).send({error:'database_not_configured'});
+  if(!/^AIza[\w-]{35}$/.test(key??''))return reply.status(503).send({error:'firebase_config'});
+  return {key};
+});
+if(!configured){
+  app.get('/health',async (_req,reply)=>reply.status(503).send({status:'database_not_configured'}));
+  app.all('/v1/*',async (_req,reply)=>reply.status(503).send({error:'database_not_configured'}));
+}else{
 const migrationPreview = process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'migration/vercel-staging';
 const realVoice = new LiveKitProvider(required('LIVEKIT_URL'), required('LIVEKIT_API_KEY'), required('LIVEKIT_API_SECRET'));
-const stageRoom = (id: string) => `voiceup-staging-${id}`;
+const stageRoom = (id: string) => (consolePreview?'voiceup-console-':'voiceup-staging-')+id;
 // The copied database may still contain room IDs used by Railway. Namespace
 // every LiveKit operation on the preview so it cannot close live rooms.
-const voice: VoiceProvider = migrationPreview ? {
+const voice: VoiceProvider = migrationPreview || consolePreview ? {
   publicUrl: realVoice.publicUrl,
   issueToken: (p) => realVoice.issueToken({ ...p, roomId: stageRoom(p.roomId) }),
   setCanPublish: (id, uid, canPublish) => realVoice.setCanPublish(stageRoom(id), uid, canPublish),
@@ -45,10 +65,10 @@ const realStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
   : undefined;
 // Keep legacy public read URLs, but new test objects live in a separate
 // prefix. Reject any preview write outside it and never delete legacy objects.
-const previewMediaPrefix = 'voiceup-staging/';
+const previewMediaPrefix = consolePreview?'voiceup-console/':'voiceup-staging/';
 const isPreviewObject = (path: string) => path.startsWith(previewMediaPrefix)
   && !path.split('/').some((part) => part === '..' || part === '.');
-const photoStore: ObjectStore | undefined = migrationPreview && realStore ? {
+const photoStore: ObjectStore | undefined = (migrationPreview || consolePreview) && realStore ? {
   pathForWrite: (path) => previewMediaPrefix + path,
   publicUrl: (path) => realStore.publicUrl(path),
   put: async (path, bytes, mime) => {
@@ -64,8 +84,10 @@ buildApp({
   assetsBaseUrl: process.env.ASSETS_BASE_URL ?? '',
   photoStore,
   presenceSweepMs: Number(process.env.PRESENCE_SWEEP_MS ?? 20000),
-  playVerifier: GooglePlayVerifier.fromEnv(),
+  playVerifier: consolePreview ? undefined : GooglePlayVerifier.fromEnv(),
   adminUids: (process.env.ADMIN_UIDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+  consoleRoles: parseRoles(process.env.CONSOLE_ROLES),
+  requireAdminMfa: true,
 }, app);
 
 // Read-only runtime checks, only on the isolated migration preview. No user data
@@ -129,6 +151,7 @@ if (migrationPreview) {
   });
 }
 
+}
 // Cloud Run يرسل SIGTERM قبل الإيقاف: أنهِ الطلبات الجارية ثم أغلق الاتصالات
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, async () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
-import { buildApp } from '../src/app.js';
+import { buildApp } from '../src/create-app.js';
 import { RoomService } from '../src/rooms/service.js';
 import { ExtrasService } from '../src/extras/service.js';
 import { HttpError } from '../src/errors.js';
