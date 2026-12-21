@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { previewDatabase } from './preview-db.js';
 import {consoleAssets} from './console-assets.js';
 import { RoomServiceClient } from 'livekit-server-sdk';
 import { GooglePlayVerifier } from './economy/diamonds.js';
@@ -20,8 +21,8 @@ function required(name: string): string {
 
 // كل الأسرار من متغيرات البيئة فقط (Secret Manager / GitHub Secrets)، لا شيء داخل الكود
 const consolePreview = process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF !== 'migration/vercel-staging';
-const databaseUrl = consolePreview ? process.env.CONSOLE_TEST_DATABASE_URL : required('DATABASE_URL');
-const configured = !!databaseUrl && (!consolePreview || databaseUrl !== process.env.DATABASE_URL);
+const databaseUrl = consolePreview ? previewDatabase(process.env) : required('DATABASE_URL');
+const configured = !!databaseUrl;
 
 // تشغيل الـ Migrations عند الإقلاع اختياري (RUN_MIGRATIONS=true)؛ القفل يمنع تعارض النسخ
 if (configured && databaseUrl && (consolePreview ? process.env.CONSOLE_TEST_MIGRATE : process.env.RUN_MIGRATIONS) === 'true') {
