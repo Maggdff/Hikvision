@@ -1,5 +1,5 @@
 import Fastify from 'fastify';
-import {readFileSync} from 'node:fs';
+import {consoleAssets} from './console-assets.js';
 import { RoomServiceClient } from 'livekit-server-sdk';
 import { GooglePlayVerifier } from './economy/diamonds.js';
 import pg from 'pg';
@@ -32,10 +32,10 @@ if (configured && databaseUrl && (consolePreview ? process.env.CONSOLE_TEST_MIGR
 const pool = new pg.Pool({ connectionString: configured ? databaseUrl : 'postgres://localhost:1/unconfigured', max: Number(process.env.DB_POOL_MAX ?? 10), connectionTimeoutMillis: 5000 });
 const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
 app.get('/admin', async (_req,reply)=>reply.redirect('/admin/index.html'));
-app.get('/admin/index.html',async (_req,reply)=>reply.type('text/html; charset=utf-8').send(readFileSync('public/admin/index.html')));
-app.get('/admin/style.css',async (_req,reply)=>reply.type('text/css').send(readFileSync('public/admin/style.css')));
-app.get('/admin/panel.js',async (_req,reply)=>reply.type('text/javascript').send(readFileSync('public/admin/panel.js')));
-app.get('/admin/tools.js',async (_req,reply)=>reply.type('text/javascript').send(readFileSync('public/admin/tools.js')));
+for(const [file,source] of Object.entries(consoleAssets)){
+  const type=file.endsWith('.html')?'text/html':file.endsWith('.css')?'text/css':'text/javascript';
+  app.get('/admin/'+file,async (_req,reply)=>reply.type(type+'; charset=utf-8').send(source));
+}
 app.get('/api/config', async (_req,reply)=>{
   reply.header('Cache-Control','no-store');
   const key=process.env.FIREBASE_WEB_API_KEY?.trim();
