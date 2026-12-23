@@ -12,6 +12,8 @@ import '../core/vip_styles.dart';
 import 'admin_catalog_screen.dart';
 import 'admin_banners_screen.dart';
 import 'admin_room_notices_screen.dart';
+import 'authenticator_screen.dart';
+import 'login_methods.dart';
 import 'room_reports.dart';
 import 'edit_profile_screen.dart';
 import 'games_hub_screen.dart';
@@ -44,6 +46,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   LevelInfo? wealth, charm;
   String? frame;
   bool isAdmin = false;
+  bool _openingAuthenticator = false;
   bool canManageBanners = false;
   String? error;
   bool loading = true;
@@ -116,6 +119,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
       toast(context, 'تمت إضافة 50,000 عملة تجريبية');
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
+    }
+  }
+
+  Future<void> _configureAuthenticator() async {
+    if (_openingAuthenticator) return;
+    _openingAuthenticator = true;
+    try {
+      await setUpAuthenticator(context);
+    } finally {
+      _openingAuthenticator = false;
     }
   }
 
@@ -392,7 +405,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   _row(Icons.celebration_rounded, const Color(0xFFEC4899), 'الفعاليات', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EventsScreen(isAdmin: isAdmin)))),
                   _divider,
                   _row(Icons.power_settings_new_rounded, Colors.redAccent, 'تسجيل الخروج', onTap: _signOut),
+                  _divider,
+                  _row(Icons.link_rounded, Y.sub, 'طرق تسجيل الدخول',
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LinkedLoginMethodsScreen()))),
                   if (isAdmin) ...[
+                    _divider,
+                    _row(Icons.verified_user_outlined, Y.sub, 'التحقق الثنائي للإدارة',
+                      onTap: _configureAuthenticator),
                     _divider,
                     _row(Icons.flag_outlined, Y.sub, 'بلاغات الغرف', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RoomReportQueue()))),
                     _divider,
