@@ -91,7 +91,9 @@ export async function enforceConsole(
   const admin = route.startsWith('/v1/admin/');
   if (admin) {
     const resource = route.split('/')[3];
-    const section = resource === 'console' ? (req.params as { section?: string }).section : legacy[resource];
+    const section = resource === 'console' ? (req.params as { section?: string }).section
+      : resource === 'grants' && deps.allowStagingTestCoins && role === 'owner' ? 'ledger'
+      : legacy[resource];
     const allowed =
       role &&
       (!deps.requireAdminMfa || identity.mfa) &&
