@@ -18,6 +18,8 @@ describe.skipIf(!url)('console', () => {
     voice: { closeRoom: async () => {} } as unknown as VoiceProvider,
     verifier: { verify: async (uid) => ({ uid, name: 'Sample', mfa: uid !== 'weak', signedAt: 1234567890 }) },
     requireAdminMfa: true,
+    adminUids: ['owner', 'weak', 'manager'],
+    bannerAdminUid: 'owner',
     consoleRoles: {
       owner: 'owner',
       weak: 'owner',
@@ -51,6 +53,23 @@ describe.skipIf(!url)('console', () => {
   it('requires staff + second factor', async () => {
     for (const u of ['member', 'weak']) expect((await call(u, 'admin/session')).statusCode).toBe(403);
     expect((await call('owner', 'admin/grants', {}, 'POST')).statusCode).toBe(403);
+  });
+  it('maps mobile content management to existing staff roles and preserves owner and MFA checks', async () => {
+    for (const route of ['admin/banners', 'admin/room-notices']) {
+      expect((await call('owner', route)).statusCode).toBe(200);
+      expect((await call('weak', route)).json().error).toBe('staff_access_denied');
+      expect((await call('manager', route)).json().error).toBe('admin_only');
+      expect((await call('moderator', route)).json().error).toBe('staff_access_denied');
+    }
+    expect((await call('owner', 'admin/store-sections/frames', {
+      nameAr: 'الإطارات', kind: 'avatar', active: true, sortOrder: 10,
+    })).statusCode).toBe(204);
+    expect((await call('manager', 'admin/gift-sections/small', {
+      nameAr: 'خفيفة', active: true, sortOrder: 10,
+    })).statusCode).toBe(204);
+    expect((await call('moderator', 'admin/gift-sections/small', {
+      nameAr: 'خفيفة', active: true, sortOrder: 10,
+    })).json().error).toBe('staff_access_denied');
   });
   const all =
     'rooms pk sanctions ledger packages purchases giftsLog rounds audit requests agencies contracts tickets banners analytics users games words deletions activity usage popular revenue sessions alerts monthly hosts online'.split(
