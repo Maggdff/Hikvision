@@ -107,8 +107,17 @@ d('rooms API (Postgres)', () => {
       const denied = await call('uid-m', 'DELETE', `/rooms/${id}/messages`);
       expect(denied.statusCode).toBe(403);
       expect(denied.json().error).toBe('staff_only');
-      expect((await call('uid-o', 'DELETE', `/rooms/${id}/messages`)).statusCode).toBe(200);
-      expect((await call('uid-o', 'GET', `/rooms/${id}/messages`)).json().messages).toHaveLength(0);
+      const cleared = await call('uid-o', 'DELETE', `/rooms/${id}/messages`);
+      expect(cleared.statusCode).toBe(200);
+      expect(cleared.json().message).toMatchObject({ uid: 'uid-o', meta: { chatCleared: true, actorRole: 'owner' } });
+      const visible = (await call('uid-m', 'GET', `/rooms/${id}/messages`)).json().messages;
+      expect(visible.filter((message: { kind: string }) => message.kind === 'text')).toEqual([cleared.json().message]);
+      expect((await call('uid-o', 'PUT', `/rooms/${id}/moderators/uid-m`)).statusCode).toBe(204);
+      const byModerator = await call('uid-m', 'DELETE', `/rooms/${id}/messages`);
+      expect(byModerator.statusCode).toBe(200);
+      expect(byModerator.json().message).toMatchObject({ uid: 'uid-m', meta: { chatCleared: true, actorRole: 'moderator' } });
+      const sinceOwner = await call('uid-o', 'GET', `/rooms/${id}/messages?after=${cleared.json().message.id}`);
+      expect(sinceOwner.json().messages).toEqual([byModerator.json().message]);
 
       // القفل: المالك فقط، وكلمة صحيحة من 6 أرقام
       expect((await call('uid-m', 'PUT', `/rooms/${id}/password`, { password: '123456' })).statusCode).toBe(403);

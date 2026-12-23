@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -58,6 +59,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   final List<ChatMessage> messages = [];
   int lastMsgId = 0;
+  int _chatClearedThrough = 0;
+  late final StreamSubscription<List<int>> _chatClears;
   int? myEntryMessageId;
   bool loadedHistory = false;
   Timer? stateTimer, msgTimer, clock, beatTimer;
@@ -95,6 +98,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       music = RoomMusicPlayer();
     }
     voice.addListener(_onVoice);
+    _chatClears = voice.chatClears.listen((data) {
+      final message = jsonDecode(utf8.decode(data));
+      if (message is Map) _applyChatClear(ChatMessage.fromJson(message));
+    });
     WidgetsBinding.instance.addObserver(this);
     _join();
   }
@@ -139,6 +146,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     _noticeTimer?.cancel();
     clock?.cancel();
     voice.removeListener(_onVoice);
+    unawaited(_chatClears.cancel());
     if (keep && state != null) {
       // «احتفظ»: تنتقل الجلسة إلى الغرفة المصغّرة ولا يُقطع الصوت ولا الموسيقى
       ActiveRoom.i.adopt(id: widget.roomId, roomTitle: widget.title, pass: widget.password, v: voice, m: music);
@@ -234,6 +242,30 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _applyChatClear(ChatMessage message) {
+    if (!mounted || message.meta?['chatCleared'] != true ||
+        message.id <= _chatClearedThrough) {
+      return;
+    }
+    setState(() {
+      _chatClearedThrough = message.id;
+      messages.removeWhere((m) => m.kind == 'text' && m.id <= message.id);
+      messages.add(message);
+      messages.sort((a, b) => a.id.compareTo(b.id));
+      emojiBy.clear();
+    });
+    unawaited(Profiles.get(message.uid).then((_) {
+      if (mounted) setState(() {});
+    }));
+    _scrollToChatEnd();
+  }
+
+  void _scrollToChatEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
+    });
+  }
+
   Future<void> _pollMessages() async {
     if (pollingMessages || _movingNotice) return;
     pollingMessages = true;
@@ -245,10 +277,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       final fresh = (r['messages'] as List).map((e) => ChatMessage.fromJson(e as Map)).toList();
       loadedHistory = true;
       if (fresh.isEmpty || !mounted) return;
+      for (final m in fresh) {
+        if (m.meta?['chatCleared'] == true) _applyChatClear(m);
+      }
       VipStyles.prefetch(fresh.map((m) => m.uid)).then((_) { if (mounted) setState(() {}); });
       for (final m in fresh) {
         if (m.uid != 'mystery') Profiles.get(m.uid);
         if (m.id > lastMsgId) lastMsgId = m.id;
+        if (m.kind == 'text' && m.id <= _chatClearedThrough) continue;
         if (m.kind == 'text' && !firstLoad && (kRoomEmojis.contains(m.body.trim()) || kVipEmojis.contains(m.body.trim()))) {
           final u = m.uid;
           emojiBy[u] = m.body.trim();
@@ -283,10 +319,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         }
       }
       if (fresh.any((m) => m.kind == 'entry' && m.uid != me) && !VipPrefs.hideEntries.value) Sfx.play('enter');
-      setState(() => messages.addAll(fresh));
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
+      if (!mounted) return;
+      setState(() {
+        messages.addAll(fresh.where((m) => m.kind != 'text' || m.id > _chatClearedThrough));
+        messages.sort((a, b) => a.id.compareTo(b.id));
       });
+      _scrollToChatEnd();
     } catch (_) {
     } finally {
       pollingMessages = false;
@@ -766,6 +804,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         child: _MenuSheet(
           roomId: widget.roomId, state: s, musicMuted: music.muted,
           onChanged: () { _refreshState(); },
+          onChatCleared: _applyChatClear,
           onClosed: () { Navigator.pop(ctx); Navigator.pop(context); },
           onMusic: () { Navigator.pop(ctx); _openMusic(); },
           onTheme: () { Navigator.pop(ctx); _openThemes(); },
@@ -1131,7 +1170,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               width: av, height: av,
               child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
                 _wave(s.ownerUid, speaking.contains(s.ownerUid), av, Avatar(name: hostName, key2: s.ownerUid, size: av, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame, frameUrl: VipStyles.peek(s.ownerUid)?.frameUrl)),
-                const Positioned(top: -10, child: Icn(Ic.crown, size: 18, color: C.amber, sw: 1.8)),
                 if (emojiBy[s.ownerUid] != null)
                   Positioned(top: 8, child: IgnorePointer(child: AnimatedEmoji(key: ValueKey('h${emojiBy[s.ownerUid]}'), emoji: emojiBy[s.ownerUid]!, size: 40, burst: true))),
                 if (muted.contains(s.ownerUid) || (s.ownerUid == me && !voice.micOn))
@@ -1204,7 +1242,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                 )
               : Center(child: SizedBox(width: av, height: av, child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
                   _wave(seat.uid, speaking.contains(seat.uid), av, Avatar(name: Profiles.peek(seat.uid)?.name ?? '', key2: seat.uid, size: av, ring: speaking.contains(seat.uid), frame: seat.frame, frameUrl: VipStyles.peek(seat.uid)?.frameUrl)),
-                  if (seat.uid == s.ownerUid) const Positioned(top: -12, child: Icn(Ic.crown, size: 16, color: C.amber, sw: 1.8)),
                   if (emojiBy[seat.uid] != null)
                     Positioned(top: -6, child: IgnorePointer(child: AnimatedEmoji(key: ValueKey('${seat.uid}${emojiBy[seat.uid]}'), emoji: emojiBy[seat.uid]!, size: 34, burst: true))),
                   if (muted.contains(seat.uid) || (seat.uid == me && !voice.micOn))
@@ -1273,6 +1310,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   Widget _msg(ChatMessage m) {
     final name = Profiles.peek(m.uid)?.name ?? '';
+    if (m.meta?['chatCleared'] == true) {
+      return Center(
+        child: Text(name.isEmpty ? m.body : 'قام $name بمسح الدردشة',
+          textAlign: TextAlign.center, style: plex(12, color: C.muted)),
+      );
+    }
     if (m.kind == 'gift') {
       final nm = m.meta?['nameAr'] ?? '';
       return Center(
@@ -1394,9 +1437,11 @@ class _MenuSheet extends StatefulWidget {
   final String roomId;
   final RoomState state;
   final VoidCallback onChanged, onClosed, onMusic, onTheme, onMuteMusic, onScoreboard, onPk, onMode, onPassword, onApproval;
+  final ValueChanged<ChatMessage> onChatCleared;
   final bool musicMuted;
   const _MenuSheet({
     required this.roomId, required this.state, required this.onChanged, required this.onClosed,
+    required this.onChatCleared,
     required this.onMusic, required this.onTheme, required this.onMuteMusic, required this.musicMuted,
     required this.onScoreboard, required this.onPk, required this.onMode, required this.onPassword, required this.onApproval,
   });
@@ -1407,6 +1452,7 @@ class _MenuSheet extends StatefulWidget {
 class _MenuSheetState extends State<_MenuSheet> {
   final me = FirebaseAuth.instance.currentUser!.uid;
   List<Map>? requests;
+  bool _clearingChat = false;
 
   bool get isHost => widget.state.ownerUid == me;
 
@@ -1440,15 +1486,20 @@ class _MenuSheetState extends State<_MenuSheet> {
   bool get isStaff => widget.state.myRole == 'owner' || widget.state.myRole == 'moderator';
 
   Future<void> _clearChat() async {
+    if (_clearingChat) return;
+    _clearingChat = true;
     try {
-      await Api.i.delete('/rooms/${widget.roomId}/messages');
-      widget.onChanged();
+      final result = await Api.i.delete('/rooms/${widget.roomId}/messages') as Map;
+      if (result['message'] case final Map message) {
+        widget.onChatCleared(ChatMessage.fromJson(message));
+      }
       if (mounted) {
-        toast(context, 'تم مسح الدردشة');
         Navigator.pop(context);
       }
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
+    } finally {
+      _clearingChat = false;
     }
   }
 

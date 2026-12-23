@@ -440,11 +440,23 @@ export class RoomService {
   }
 
   /** مسح الدردشة: للمضيف والمشرفين. تُحذف رسائل النص فقط، وتبقى إشعارات الهدايا في الدفتر. */
-  async clearChat(actor: string, roomId: string): Promise<{ ok: true }> {
-    await this.openRoom(this.pool, roomId);
-    await this.requireStaff(this.pool, roomId, actor);
-    await this.pool.query(`DELETE FROM room_messages WHERE room_id = $1 AND kind = 'text'`, [roomId]);
-    return { ok: true };
+  async clearChat(actor: string, roomId: string): Promise<{ ok: true; message: ChatMessage }> {
+    const message = await this.tx(async (c): Promise<ChatMessage> => {
+      await this.openRoom(c, roomId, true);
+      const role = await this.requireStaff(c, roomId, actor);
+      await c.query(`DELETE FROM room_messages WHERE room_id = $1 AND kind = 'text'`, [roomId]);
+      const body = role === 'owner' ? 'قام المضيف بمسح الدردشة' : 'قام المشرف بمسح الدردشة';
+      const meta = { chatCleared: true, actorRole: role };
+      const result = await c.query(
+        'INSERT INTO room_messages(room_id, uid, body, meta) VALUES ($1,$2,$3,$4) RETURNING id, created_at',
+        [roomId, actor, body, meta],
+      );
+      return { id: Number(result.rows[0].id), uid: actor, body, kind: 'text', meta,
+        createdAt: (result.rows[0].created_at as Date).toISOString() };
+    });
+    const notify = this.voice.notifyChatCleared;
+    if (notify) await this.sync(() => notify.call(this.voice, roomId, message));
+    return { ok: true, message };
   }
 
   /** قفل/فتح الغرفة بكلمة سر من 6 أرقام (المضيف فقط). تغيير الكلمة يُبطل إذن من دخلوا قبلها. */
@@ -585,11 +597,14 @@ export class RoomService {
       [roomId, uid],
     );
     if (recent.rows[0].n >= 5) throw tooManyRequests('rate_limited');
-    const r = await this.pool.query(
-      'INSERT INTO room_messages(room_id, uid, body) VALUES ($1,$2,$3) RETURNING id, created_at',
-      [roomId, uid, text],
-    );
-    return { id: Number(r.rows[0].id), uid, body: text, kind: 'text', meta: {}, createdAt: (r.rows[0].created_at as Date).toISOString() };
+    return this.tx(async (c): Promise<ChatMessage> => {
+      await this.openRoom(c, roomId, true);
+      const r = await c.query(
+        'INSERT INTO room_messages(room_id, uid, body) VALUES ($1,$2,$3) RETURNING id, created_at',
+        [roomId, uid, text],
+      );
+      return { id: Number(r.rows[0].id), uid, body: text, kind: 'text', meta: {}, createdAt: (r.rows[0].created_at as Date).toISOString() };
+    });
   }
 
   /** after=null: آخر 50 رسالة. after=n: ما بعد المعرّف n بترتيب تصاعدي (حتى 100). */

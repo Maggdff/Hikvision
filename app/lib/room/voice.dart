@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 
@@ -6,6 +8,9 @@ class VoiceSession extends ChangeNotifier {
   static final _sessions = <VoiceSession>{};
   static bool get inRoom => _sessions.isNotEmpty;
   lk.Room? _room;
+  lk.EventsListener<lk.RoomEvent>? _roomEvents;
+  final _chatClears = StreamController<List<int>>.broadcast();
+  Stream<List<int>> get chatClears => _chatClears.stream;
   bool connected = false;
   String? error;
 
@@ -16,6 +21,13 @@ class VoiceSession extends ChangeNotifier {
       _room = room;
       _sessions.add(this);
       room.addListener(notifyListeners);
+      _roomEvents = room.createListener()
+        ..on<lk.DataReceivedEvent>((event) {
+          if (event.participant == null && event.topic == 'room-chat-cleared' &&
+              !_chatClears.isClosed) {
+            _chatClears.add(event.data);
+          }
+        });
       await room.connect(url, token);
       if (_room != room) return;
       connected = true;
@@ -65,15 +77,24 @@ class VoiceSession extends ChangeNotifier {
 
   Future<void> disconnect() async {
     final r = _room;
+    final events = _roomEvents;
+    _roomEvents = null;
     _sessions.remove(this);
     r?.removeListener(notifyListeners);
     _room = null;
     connected = false;
+    await events?.dispose();
     try {
       await r?.disconnect();
     } catch (_) {}
     try {
       await r?.dispose();
     } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    unawaited(_chatClears.close());
+    super.dispose();
   }
 }

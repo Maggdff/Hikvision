@@ -447,7 +447,7 @@ class _BannerEditorState extends State<_BannerEditor> {
               OutlinedButton(
                   onPressed: _saving ? null : _preview,
                   child: Text(
-                      _external ? 'فتح الرابط في المتصفح' : 'معاينة المحتوى',
+                      _external ? 'معاينة الصفحة داخل التطبيق' : 'معاينة المحتوى',
                       style: plex(15))),
               const SizedBox(height: 8),
               FilledButton(
