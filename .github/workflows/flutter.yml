@@ -1,3 +1,4 @@
+
 name: Flutter CI
 
 on:
@@ -11,31 +12,36 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
+
     env:
       VOICEUP_API_URL: ${{ (github.head_ref == 'migration/vercel-staging' || github.ref_name == 'migration/vercel-staging') && 'https://voiceup-api-staging-git-migr-ee3930-maggdalosimi-9637s-projects.vercel.app' || vars.VOICEUP_API_URL }}
+
     defaults:
       run:
         working-directory: app
+
     steps:
       - uses: actions/checkout@v4
 
-          - uses: actions/setup-java@v4
+      # إعداد Java
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # تخزين مكتبات Gradle مؤقتاً
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
-      # الإصدار مثبّت هنا؛ غيّره ليطابق flutter --version عندك
+      # إعداد Flutter
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.27.4'
           channel: stable
           cache: true
 
-      # يولّد هيكل android/ بنفس الباكيج com.voiceup.app ( يوجد توقيع أو إصدار مخصص هنا
+      # إنشاء هيكل Android وإضافة الصلاحيات
       - name: Create Android scaffold
         run: |
           flutter create . --org com.voiceup --project-name app --platforms android
@@ -49,7 +55,7 @@ jobs:
           open(p,'w',encoding='utf-8').write(s)
           PY
 
-      # record_android يتطلب minSdk 23 بينما يولّد flutter create القيمة 21؛ نرفعها هنا
+      # رفع minSdk إلى 23
       - name: Set minSdk 23
         run: |
           python3 - <<'PY'
@@ -68,7 +74,7 @@ jobs:
               raise SystemExit('no app build.gradle found')
           PY
 
-      # livekit_client وغيرها تُترجم بـ compileSdk 30 فيفشل AAPT (android:attr/lStar يحتاج 31+)؛ نرفع كل المكتبات إلى 35
+      # رفع compileSdk إلى 35 للمكتبات
       - name: Force compileSdk 35 for plugins
         run: |
           python3 - <<'PY'
@@ -109,7 +115,7 @@ jobs:
               raise SystemExit('no root android/build.gradle found')
           PY
 
-      # مفتاح debug ثابت من سر GitHub لتبقى بصمة SHA-1 نفسها المسجلة في Firebase
+      # استعادة مفتاح التوقيع الثابت
       - name: Restore debug keystore
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
@@ -119,7 +125,7 @@ jobs:
             echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
           fi
 
-      # إعدادات Firebase العامة تُستخرج من سر GOOGLE_SERVICES_JSON وتمرَّر وقت البناء
+      # قراءة إعدادات Firebase
       - name: Read Firebase config
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -136,6 +142,7 @@ jobs:
           PY
           fi
 
+      # التحقق من إعدادات Vercel
       - name: Verify Vercel staging configuration
         if: github.head_ref == 'migration/vercel-staging' || github.ref_name == 'migration/vercel-staging'
         run: |
@@ -143,17 +150,50 @@ jobs:
           test "$VOICEUP_API_URL" = 'https://voiceup-api-staging-git-migr-ee3930-maggdalosimi-9637s-projects.vercel.app'
           curl --fail --silent --show-error --max-time 30 "$VOICEUP_API_URL/readyz" | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["status"] == "ready" and all(d["checks"].values())'
 
-      - run: flutter pub get
-      - run: flutter analyze --no-fatal-infos
-      - run: flutter test
+      # تحميل مكتبات Flutter
+      - name: Flutter pub get
+        run: flutter pub get
 
-      # نسخة release لمعمارية arm64-v8a فقط (أغلب الهواتف الحديثة): R8 + حذف الرموز
+      # فحص الأكواد
+      - name: Flutter analyze
+        run: flutter analyze --no-fatal-infos
+
+      # تشغيل الاختبارات
+      - name: Flutter test
+        run: flutter test
+
+      # بناء APK مع إعادة المحاولة تلقائياً
       - name: Build release APK (arm64-v8a)
         run: |
-          flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/symbols \
-            --dart-define=VOICEUP_API_URL="$VOICEUP_API_URL" $FB_DEFINES
-          ls -la build/app/outputs/flutter-apk/*.apk | awk '{printf "%s  %.1f MB\n", $NF, $5/1048576}'
+          for attempt in 1 2 3; do
+            echo "========================================"
+            echo "Build attempt $attempt of 3"
+            echo "========================================"
 
+            if flutter build apk --release \
+              --target-platform android-arm64 \
+              --obfuscate \
+              --split-debug-info=build/symbols \
+              --dart-define=VOICEUP_API_URL="$VOICEUP_API_URL" \
+              $FB_DEFINES; then
+
+              echo "APK build completed successfully."
+
+              ls -la build/app/outputs/flutter-apk/*.apk | awk '{printf "%s  %.1f MB\n", $NF, $5/1048576}'
+
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed. Retrying in 120 seconds..."
+              sleep 120
+            fi
+          done
+
+          echo "Build failed after 3 attempts."
+          exit 1
+
+      # رفع ملف APK
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ (github.head_ref == 'migration/vercel-staging' || github.ref_name == 'migration/vercel-staging') && 'voiceup-flutter-vercel-arm64-apk' || 'voiceup-arm64-release-apk' }}
