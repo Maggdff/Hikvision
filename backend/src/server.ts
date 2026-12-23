@@ -293,7 +293,6 @@ if (!configured) {
 
       // MFA configuration
       requireAdminMfa,
-      allowStagingTestCoins: migrationPreview,
     },
     app,
   );
