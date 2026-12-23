@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -59,8 +58,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   final List<ChatMessage> messages = [];
   int lastMsgId = 0;
-  int _chatClearedThrough = 0;
-  late final StreamSubscription<List<int>> _chatClears;
   int? myEntryMessageId;
   bool loadedHistory = false;
   Timer? stateTimer, msgTimer, clock, beatTimer;
@@ -98,10 +95,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       music = RoomMusicPlayer();
     }
     voice.addListener(_onVoice);
-    _chatClears = voice.chatClears.listen((data) {
-      final message = jsonDecode(utf8.decode(data));
-      if (message is Map) _applyChatClear(ChatMessage.fromJson(message));
-    });
     WidgetsBinding.instance.addObserver(this);
     _join();
   }
@@ -146,7 +139,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     _noticeTimer?.cancel();
     clock?.cancel();
     voice.removeListener(_onVoice);
-    unawaited(_chatClears.cancel());
     if (keep && state != null) {
       // «احتفظ»: تنتقل الجلسة إلى الغرفة المصغّرة ولا يُقطع الصوت ولا الموسيقى
       ActiveRoom.i.adopt(id: widget.roomId, roomTitle: widget.title, pass: widget.password, v: voice, m: music);
@@ -242,30 +234,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
-  void _applyChatClear(ChatMessage message) {
-    if (!mounted || message.meta?['chatCleared'] != true ||
-        message.id <= _chatClearedThrough) {
-      return;
-    }
-    setState(() {
-      _chatClearedThrough = message.id;
-      messages.removeWhere((m) => m.kind == 'text' && m.id <= message.id);
-      messages.add(message);
-      messages.sort((a, b) => a.id.compareTo(b.id));
-      emojiBy.clear();
-    });
-    unawaited(Profiles.get(message.uid).then((_) {
-      if (mounted) setState(() {});
-    }));
-    _scrollToChatEnd();
-  }
-
-  void _scrollToChatEnd() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
-    });
-  }
-
   Future<void> _pollMessages() async {
     if (pollingMessages || _movingNotice) return;
     pollingMessages = true;
@@ -277,14 +245,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       final fresh = (r['messages'] as List).map((e) => ChatMessage.fromJson(e as Map)).toList();
       loadedHistory = true;
       if (fresh.isEmpty || !mounted) return;
-      for (final m in fresh) {
-        if (m.meta?['chatCleared'] == true) _applyChatClear(m);
-      }
       VipStyles.prefetch(fresh.map((m) => m.uid)).then((_) { if (mounted) setState(() {}); });
       for (final m in fresh) {
         if (m.uid != 'mystery') Profiles.get(m.uid);
         if (m.id > lastMsgId) lastMsgId = m.id;
-        if (m.kind == 'text' && m.id <= _chatClearedThrough) continue;
         if (m.kind == 'text' && !firstLoad && (kRoomEmojis.contains(m.body.trim()) || kVipEmojis.contains(m.body.trim()))) {
           final u = m.uid;
           emojiBy[u] = m.body.trim();
@@ -319,12 +283,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         }
       }
       if (fresh.any((m) => m.kind == 'entry' && m.uid != me) && !VipPrefs.hideEntries.value) Sfx.play('enter');
-      if (!mounted) return;
-      setState(() {
-        messages.addAll(fresh.where((m) => m.kind != 'text' || m.id > _chatClearedThrough));
-        messages.sort((a, b) => a.id.compareTo(b.id));
+      setState(() => messages.addAll(fresh));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
       });
-      _scrollToChatEnd();
     } catch (_) {
     } finally {
       pollingMessages = false;
@@ -804,7 +766,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         child: _MenuSheet(
           roomId: widget.roomId, state: s, musicMuted: music.muted,
           onChanged: () { _refreshState(); },
-          onChatCleared: _applyChatClear,
           onClosed: () { Navigator.pop(ctx); Navigator.pop(context); },
           onMusic: () { Navigator.pop(ctx); _openMusic(); },
           onTheme: () { Navigator.pop(ctx); _openThemes(); },
@@ -991,7 +952,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           width: 40, height: 40,
           alignment: Alignment.center,
           decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.line)),
-          child: const Icon(Icons.more_horiz_rounded, size: 22, color: C.cream),
+          child: const Icn(Ic.more, size: 22, color: C.cream),
         ),
       );
 
@@ -1071,7 +1032,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           const SizedBox(width: 8),
           GestureDetector(
             onTap: () => setState(() => VipPrefs.hideEntries.value = !VipPrefs.hideEntries.value),
-            child: _chipBox(Icon(VipPrefs.hideEntries.value ? Icons.visibility_off_outlined : Icons.auto_awesome, size: 14, color: C.muted)),
+            child: _chipBox(Icn(VipPrefs.hideEntries.value ? Ic.eyeOff : Ic.star, size: 14, color: C.muted)),
           ),
           const SizedBox(width: 8),
           GestureDetector(onTap: _openGiftLog, child: _chipBox(Row(children: [const Icn(Ic.gift, size: 13, color: C.muted), const SizedBox(width: 5), Text('سجل', style: plex(11.5, color: C.muted))]))),
@@ -1118,7 +1079,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             child: Container(
               width: 46, height: 46,
               decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .16)),
-              child: const Icon(Icons.sports_esports_rounded, color: Colors.white, size: 26),
+              child: const Icn(Ic.game, color: Colors.white, size: 26),
             ),
           ),
         ]),
@@ -1170,6 +1131,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               width: av, height: av,
               child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
                 _wave(s.ownerUid, speaking.contains(s.ownerUid), av, Avatar(name: hostName, key2: s.ownerUid, size: av, ring: speaking.contains(s.ownerUid), frame: s.ownerFrame, frameUrl: VipStyles.peek(s.ownerUid)?.frameUrl)),
+                const Positioned(top: -10, child: Icn(Ic.crown, size: 18, color: C.amber, sw: 1.8)),
                 if (emojiBy[s.ownerUid] != null)
                   Positioned(top: 8, child: IgnorePointer(child: AnimatedEmoji(key: ValueKey('h${emojiBy[s.ownerUid]}'), emoji: emojiBy[s.ownerUid]!, size: 40, burst: true))),
                 if (muted.contains(s.ownerUid) || (s.ownerUid == me && !voice.micOn))
@@ -1242,6 +1204,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                 )
               : Center(child: SizedBox(width: av, height: av, child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
                   _wave(seat.uid, speaking.contains(seat.uid), av, Avatar(name: Profiles.peek(seat.uid)?.name ?? '', key2: seat.uid, size: av, ring: speaking.contains(seat.uid), frame: seat.frame, frameUrl: VipStyles.peek(seat.uid)?.frameUrl)),
+                  if (seat.uid == s.ownerUid) const Positioned(top: -12, child: Icn(Ic.crown, size: 16, color: C.amber, sw: 1.8)),
                   if (emojiBy[seat.uid] != null)
                     Positioned(top: -6, child: IgnorePointer(child: AnimatedEmoji(key: ValueKey('${seat.uid}${emojiBy[seat.uid]}'), emoji: emojiBy[seat.uid]!, size: 34, burst: true))),
                   if (muted.contains(seat.uid) || (seat.uid == me && !voice.micOn))
@@ -1310,12 +1273,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   Widget _msg(ChatMessage m) {
     final name = Profiles.peek(m.uid)?.name ?? '';
-    if (m.meta?['chatCleared'] == true) {
-      return Center(
-        child: Text(name.isEmpty ? m.body : 'قام $name بمسح الدردشة',
-          textAlign: TextAlign.center, style: plex(12, color: C.muted)),
-      );
-    }
     if (m.kind == 'gift') {
       final nm = m.meta?['nameAr'] ?? '';
       return Center(
@@ -1389,7 +1346,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               )),
                 GestureDetector(
                   onTap: _openEmoji,
-                  child: const Icon(Icons.emoji_emotions_outlined, size: 22, color: C.muted),
+                  child: const Icn(Ic.emoji, size: 22, color: C.muted),
                 ),
               ]),
             ),
@@ -1417,7 +1374,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               margin: const EdgeInsetsDirectional.only(end: 8),
               alignment: Alignment.center,
               decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), shape: BoxShape.circle),
-              child: const Icon(Icons.mail_outline_rounded, size: 22, color: Colors.white),
+              child: const Icn(Ic.mail, size: 22, color: Colors.white),
             ),
           ),
           GestureDetector(
@@ -1437,11 +1394,9 @@ class _MenuSheet extends StatefulWidget {
   final String roomId;
   final RoomState state;
   final VoidCallback onChanged, onClosed, onMusic, onTheme, onMuteMusic, onScoreboard, onPk, onMode, onPassword, onApproval;
-  final ValueChanged<ChatMessage> onChatCleared;
   final bool musicMuted;
   const _MenuSheet({
     required this.roomId, required this.state, required this.onChanged, required this.onClosed,
-    required this.onChatCleared,
     required this.onMusic, required this.onTheme, required this.onMuteMusic, required this.musicMuted,
     required this.onScoreboard, required this.onPk, required this.onMode, required this.onPassword, required this.onApproval,
   });
@@ -1452,7 +1407,6 @@ class _MenuSheet extends StatefulWidget {
 class _MenuSheetState extends State<_MenuSheet> {
   final me = FirebaseAuth.instance.currentUser!.uid;
   List<Map>? requests;
-  bool _clearingChat = false;
 
   bool get isHost => widget.state.ownerUid == me;
 
@@ -1486,20 +1440,15 @@ class _MenuSheetState extends State<_MenuSheet> {
   bool get isStaff => widget.state.myRole == 'owner' || widget.state.myRole == 'moderator';
 
   Future<void> _clearChat() async {
-    if (_clearingChat) return;
-    _clearingChat = true;
     try {
-      final result = await Api.i.delete('/rooms/${widget.roomId}/messages') as Map;
-      if (result['message'] case final Map message) {
-        widget.onChatCleared(ChatMessage.fromJson(message));
-      }
+      await Api.i.delete('/rooms/${widget.roomId}/messages');
+      widget.onChanged();
       if (mounted) {
+        toast(context, 'تم مسح الدردشة');
         Navigator.pop(context);
       }
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
-    } finally {
-      _clearingChat = false;
     }
   }
 
@@ -1517,7 +1466,7 @@ class _MenuSheetState extends State<_MenuSheet> {
   }
 
   /// زر دائري بأيقونة ونص تحته (شبكة 5 أعمدة)؛ `on` يلوّنه كهرمانياً للدلالة على أن الخيار مفعّل.
-  Widget _tile(IconData icon, String label, VoidCallback onTap, {bool on = false}) => GestureDetector(
+  Widget _tile(String iconPath, String label, VoidCallback onTap, {bool on = false}) => GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1528,7 +1477,7 @@ class _MenuSheetState extends State<_MenuSheet> {
               color: on ? C.amber.withValues(alpha: .16) : C.surface2,
               border: on ? Border.all(color: C.amber.withValues(alpha: .6)) : null,
             ),
-            child: Icon(icon, size: 26, color: on ? C.amber : C.cream),
+            child: Center(child: Icn(iconPath, size: 26, color: on ? C.amber : C.cream)),
           ),
           const SizedBox(height: 6),
           Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: plex(11.5, w: FontWeight.w500, color: on ? C.amber : C.cream, height: 1.25)),
@@ -1546,7 +1495,7 @@ class _MenuSheetState extends State<_MenuSheet> {
     ]);
   }
 
-  Widget _wideBtn(String label, IconData icon, VoidCallback onTap, {Color color = C.cream}) => GestureDetector(
+  Widget _wideBtn(String label, String iconPath, VoidCallback onTap, {Color color = C.cream}) => GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
@@ -1554,7 +1503,7 @@ class _MenuSheetState extends State<_MenuSheet> {
           alignment: Alignment.center,
           decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 20, color: color),
+            Icn(iconPath, size: 20, color: color),
             const SizedBox(width: 8),
             Text(label, style: plex(13.5, w: FontWeight.w600, color: color)),
           ]),
@@ -1587,7 +1536,7 @@ class _MenuSheetState extends State<_MenuSheet> {
             ],
             _section('أدوات أساسية', [
               if (st.mySeat != null && !isHost)
-                _tile(Icons.south_rounded, 'النزول من المقعد', () async {
+                _tile(Ic.leave, 'النزول من المقعد', () async {
                   try {
                     await Api.i.post('/rooms/${widget.roomId}/seat/leave');
                     widget.onChanged();
@@ -1596,32 +1545,32 @@ class _MenuSheetState extends State<_MenuSheet> {
                     if (mounted) toast(context, e.message);
                   }
                 }),
-              if (isStaff) _tile(Icons.music_note_rounded, 'الموسيقى', widget.onMusic),
+              if (isStaff) _tile(Ic.music, 'الموسيقى', widget.onMusic),
               if (st.music != null)
-                _tile(widget.musicMuted ? Icons.volume_up_rounded : Icons.volume_off_rounded, widget.musicMuted ? 'تشغيل الموسيقى' : 'كتم الموسيقى', widget.onMuteMusic, on: widget.musicMuted),
-              if (isHost) _tile(Icons.palette_outlined, 'سمة الغرفة', widget.onTheme),
-              if (isStaff) _tile(Icons.delete_sweep_outlined, 'مسح الدردشة', _clearChat),
+                _tile(widget.musicMuted ? Ic.volumeOn : Ic.volumeOff, widget.musicMuted ? 'تشغيل الموسيقى' : 'كتم الموسيقى', widget.onMuteMusic, on: widget.musicMuted),
+              if (isHost) _tile(Ic.palette, 'سمة الغرفة', widget.onTheme),
+              if (isStaff) _tile(Ic.trash, 'مسح الدردشة', _clearChat),
               if (isStaff)
-                _tile(st.chatLocked ? Icons.speaker_notes_off_outlined : Icons.chat_bubble_outline_rounded, st.chatLocked ? 'فتح الدردشة' : 'قفل الدردشة', () => _setLock('chat', !st.chatLocked), on: st.chatLocked),
+                _tile(st.chatLocked ? Ic.chat : Ic.chat, st.chatLocked ? 'فتح الدردشة' : 'قفل الدردشة', () => _setLock('chat', !st.chatLocked), on: st.chatLocked),
               if (isStaff)
-                _tile(st.entryLocked ? Icons.person_add_disabled_outlined : Icons.person_add_alt_1_outlined, st.entryLocked ? 'فتح الدخول' : 'قفل الدخول', () => _setLock('entry', !st.entryLocked), on: st.entryLocked),
-              if (isStaff) _tile(Icons.how_to_reg_outlined, 'الصعود بموافقة', widget.onApproval, on: st.seatApproval),
-              if (isHost) _tile(Icons.weekend_outlined, 'وضع الميكروفون · ${st.maxSeats}', widget.onMode),
-              if (isHost) _tile(st.isPrivate ? Icons.lock_rounded : Icons.lock_open_rounded, st.isPrivate ? 'الغرفة مقفلة' : 'قفل الغرفة', widget.onPassword, on: st.isPrivate),
+                _tile(st.entryLocked ? Ic.lock : Ic.user, st.entryLocked ? 'فتح الدخول' : 'قفل الدخول', () => _setLock('entry', !st.entryLocked), on: st.entryLocked),
+              if (isStaff) _tile(Ic.shield, 'الصعود بموافقة', widget.onApproval, on: st.seatApproval),
+              if (isHost) _tile(Ic.seat, 'وضع الميكروفون · ${st.maxSeats}', widget.onMode),
+              if (isHost) _tile(st.isPrivate ? Ic.lock : Ic.unlock, st.isPrivate ? 'الغرفة مقفلة' : 'قفل الغرفة', widget.onPassword, on: st.isPrivate),
             ]),
             const SizedBox(height: 14),
             _section('طرق التفاعل', [
-              _tile(Icons.sports_esports_rounded, 'الألعاب', () { Navigator.pop(context); Navigator.push(context, MaterialPageRoute(builder: (_) => GameScreen(roomId: widget.roomId))); }),
-              _tile(Icons.leaderboard_rounded, 'لوحة النتيجة', widget.onScoreboard),
-              if (isHost && st.pk == null) _tile(Icons.bolt_rounded, 'تحدّي PK', widget.onPk),
+              _tile(Ic.game, 'الألعاب', () { Navigator.pop(context); Navigator.push(context, MaterialPageRoute(builder: (_) => GameScreen(roomId: widget.roomId))); }),
+              _tile(Ic.trophy, 'لوحة النتيجة', widget.onScoreboard),
+              if (isHost && st.pk == null) _tile(Ic.bolt, 'تحدّي PK', widget.onPk),
             ]),
             const SizedBox(height: 18),
             Row(children: [
-              Expanded(child: _wideBtn('مغادرة الغرفة', Icons.exit_to_app_rounded, widget.onClosed)),
+              Expanded(child: _wideBtn('مغادرة الغرفة', Ic.leave, widget.onClosed)),
               if (isHost) ...[
                 const SizedBox(width: 10),
                 Expanded(
-                  child: _wideBtn('إغلاق الغرفة', Icons.power_settings_new_rounded, () async {
+                  child: _wideBtn('إغلاق الغرفة', Ic.power, () async {
                     try {
                       await Api.i.post('/rooms/${widget.roomId}/close');
                       widget.onClosed();

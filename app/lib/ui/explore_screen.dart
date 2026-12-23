@@ -82,11 +82,18 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final on = kind == i;
     return GestureDetector(
       onTap: () { if (kind != i) { setState(() => kind = i); _load(); } },
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
         margin: const EdgeInsetsDirectional.only(end: 8),
-        decoration: BoxDecoration(color: on ? Y.mint : Y.card, borderRadius: BorderRadius.circular(18)),
-        child: Text(label, style: plex(13, w: FontWeight.w500, color: on ? Colors.white : Y.sub)),
+        decoration: BoxDecoration(
+          gradient: on ? const LinearGradient(colors: [Y.mint, Y.teal]) : null,
+          color: on ? null : Y.card,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: on ? Colors.transparent : Y.line),
+          boxShadow: on ? [BoxShadow(color: Y.mint.withValues(alpha: .35), blurRadius: 10, offset: const Offset(0, 3))] : null,
+        ),
+        child: Text(label, style: plex(13, w: FontWeight.w600, color: on ? Colors.white : Y.sub)),
       ),
     );
   }
@@ -102,9 +109,14 @@ class _ExploreScreenState extends State<ExploreScreen> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18),
           child: Container(
-            height: 44,
+            height: 46,
             padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(22)),
+            decoration: BoxDecoration(
+              color: Y.card,
+              borderRadius: BorderRadius.circular(23),
+              border: Border.all(color: Y.line),
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .04), blurRadius: 10, offset: const Offset(0, 3))],
+            ),
             child: Row(children: [
               const Icn(Ic.search, size: 18, color: Y.muted),
               const SizedBox(width: 8),
@@ -126,20 +138,27 @@ class _ExploreScreenState extends State<ExploreScreen> {
           child: GestureDetector(
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GamesHubScreen())),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                color: Y.card,
+                borderRadius: BorderRadius.circular(20),
+                gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF0E9F78), Color(0xFF1DB9C3)]),
+                boxShadow: [BoxShadow(color: Y.mint.withValues(alpha: .32), blurRadius: 14, offset: const Offset(0, 5))],
               ),
               child: Row(children: [
+                Container(
+                  width: 42, height: 42,
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: .18), borderRadius: BorderRadius.circular(13)),
+                  child: const Center(child: Icn(Ic.game, size: 22, color: Colors.white)),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('الألعاب', style: kufi(16, color: Y.mintDark)),
+                    Text('صالة الألعاب', style: kufi(16.5, color: Colors.white)),
                     const SizedBox(height: 2),
-                    Text('القط الجشع وUNO والشطرنج وعجلة الحظ — للجميع', style: plex(12, color: Y.muted)),
+                    Text('القط الجشع وUNO والشطرنج وعجلة الحظ — للجميع', style: plex(12, color: Colors.white.withValues(alpha: .88))),
                   ]),
                 ),
-                const Icon(Icons.chevron_left_rounded, color: Y.mintDark),
+                const Icon(Icons.chevron_left_rounded, color: Colors.white),
               ]),
             ),
           ),
@@ -166,13 +185,27 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             itemBuilder: (_, i) {
                               final e = entries![i];
                               final name = Profiles.peek(e.uid)?.name ?? '';
+                              final rankColor = i == 0 ? Y.gold : i == 1 ? const Color(0xFF94A3B8) : i == 2 ? const Color(0xFFD97706) : Y.muted;
                               return GestureDetector(
                                 behavior: HitTestBehavior.opaque,
                                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicProfileScreen(uid: e.uid))),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 8),
+                                child: Container(
+                                  margin: const EdgeInsets.symmetric(vertical: 5),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: Y.card,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: i < 3 ? rankColor.withValues(alpha: .35) : Y.line),
+                                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: i < 3 ? .05 : .02), blurRadius: 8, offset: const Offset(0, 2))],
+                                  ),
                                   child: Row(children: [
-                                    SizedBox(width: 26, child: Text('${i + 1}', style: kufi(16, color: i < 3 ? Y.gold : Y.muted))),
+                                    SizedBox(
+                                      width: 28,
+                                      child: i == 0
+                                          ? const Center(child: Icn(Ic.crown, size: 18, color: Y.gold))
+                                          : Center(child: Text('${i + 1}', style: kufi(15.5, color: rankColor))),
+                                    ),
+                                    const SizedBox(width: 4),
                                     Avatar(name: name, key2: e.uid, size: 44),
                                     const SizedBox(width: 12),
                                     Expanded(child: Text(name, style: plex(14.5, w: FontWeight.w600, color: Y.ink), maxLines: 1, overflow: TextOverflow.ellipsis)),

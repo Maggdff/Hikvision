@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api.dart';
 import '../core/colors.dart';
+import '../core/icons.dart';
 import '../core/profiles.dart';
 import 'cat/art.dart';
 import 'cat_table_screen.dart';
@@ -116,20 +117,25 @@ class _GamesHubScreenState extends State<GamesHubScreen> with WidgetsBindingObse
           ]),
           actions: [
             const GraphicsButton(),
-            IconButton(tooltip:'سجل المنافسة',icon:const Icon(Icons.emoji_events_rounded,color:Color(0xffa76711)),onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ArenaScreen()))),
+            IconButton(tooltip:'سجل المنافسة',icon:const Icn(Ic.trophy,size:22,color:Color(0xffa76711)),onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ArenaScreen()))),
           ],
         ),
         body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 28), children: [
           Container(
-            padding:const EdgeInsets.symmetric(horizontal:18,vertical:17),
-            decoration:BoxDecoration(borderRadius:BorderRadius.circular(22),gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xff172b48),Color(0xff35285c)])),
+            padding:const EdgeInsets.symmetric(horizontal:18,vertical:18),
+            decoration:BoxDecoration(
+              borderRadius:BorderRadius.circular(24),
+              gradient:const LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xff142847),Color(0xff2c225a),Color(0xff42225e)]),
+              border: Border.all(color: Colors.white.withValues(alpha: .12)),
+              boxShadow: [BoxShadow(color: const Color(0xff2c225a).withValues(alpha: .35), blurRadius: 18, offset: const Offset(0, 8))],
+            ),
             child:Row(children:[
              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text('مباراة سريعة',style:kufi(20,color:Colors.white)),
+              Text('مباراة سريعة',style:kufi(21,color:Colors.white)),
               Text('اختر لعبتك وسنبحث عن طاولة متاحة',style:plex(13,color:Colors.white70)),
               const SizedBox(height:14),
-              FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xffffcf75),foregroundColor:const Color(0xff2a1900)),
-                onPressed:_matching?null:_quick,icon:const Icon(Icons.bolt_rounded),label:Text(_matching?'جارٍ البحث':'العب الآن')),
+              FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xffffcf75),foregroundColor:const Color(0xff2a1900),elevation:4),
+                onPressed:_matching?null:_quick,icon:const Icn(Ic.bolt,size:18,color:Color(0xff2a1900)),label:Text(_matching?'جارٍ البحث':'العب الآن')),
              ])),
              const SizedBox(width:8),SizedBox.square(dimension:86,child:_art('chess')),
             ])),

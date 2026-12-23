@@ -117,9 +117,13 @@ class _HomeScreenState extends State<HomeScreen>
           Text(label, style: kufi(on ? 25 : 19, w: on ? FontWeight.w800 : FontWeight.w500, color: on ? Y.ink : Y.muted, height: 1.25)),
           const SizedBox(height: 2),
           AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            width: on ? 16 : 0, height: 4,
-            decoration: BoxDecoration(color: Y.ink, borderRadius: BorderRadius.circular(2)),
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            width: on ? 24 : 0, height: 4,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [Y.mint, Y.teal]),
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
         ]),
       ),
@@ -128,31 +132,44 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _chip(String label, bool on, VoidCallback onTap) => GestureDetector(
         onTap: onTap,
-        child: Container(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
           margin: const EdgeInsetsDirectional.only(end: 8),
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          height: 34,
+          height: 36,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: on ? Y.mint : Y.card,
-            borderRadius: BorderRadius.circular(17),
-            border: Border.all(color: on ? Y.mint : Y.line),
+            gradient: on ? const LinearGradient(colors: [Y.mint, Y.teal]) : null,
+            color: on ? null : Y.card,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: on ? Colors.transparent : Y.line),
+            boxShadow: on
+                ? [BoxShadow(color: Y.mint.withValues(alpha: .35), blurRadius: 10, offset: const Offset(0, 3))]
+                : [BoxShadow(color: Colors.black.withValues(alpha: .03), blurRadius: 6, offset: const Offset(0, 2))],
           ),
-          child: Text(label, style: plex(13, w: FontWeight.w600, color: on ? Y.onMint : Y.sub)),
+          child: Text(label, style: plex(13, w: FontWeight.w600, color: on ? Colors.white : Y.sub)),
         ),
       );
 
-  Widget _iconBtn(IconData i, VoidCallback onTap, {bool filled = false}) => GestureDetector(
+  Widget _iconBtn(IconData i, VoidCallback onTap, {bool filled = false, String? iconPath}) => GestureDetector(
         onTap: onTap,
         child: Container(
           width: 42, height: 42,
           margin: const EdgeInsetsDirectional.only(start: 10),
           decoration: BoxDecoration(
-            color: filled ? Y.mint : Colors.white.withValues(alpha: .7),
+            gradient: filled ? const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Y.mint, Y.teal]) : null,
+            color: filled ? null : Colors.white.withValues(alpha: .85),
             borderRadius: BorderRadius.circular(14),
-            boxShadow: filled ? [BoxShadow(color: Y.mint.withValues(alpha: .45), blurRadius: 10, offset: const Offset(0, 4))] : null,
+            border: filled ? null : Border.all(color: Y.line),
+            boxShadow: filled
+                ? [BoxShadow(color: Y.mint.withValues(alpha: .42), blurRadius: 12, offset: const Offset(0, 4))]
+                : [BoxShadow(color: Colors.black.withValues(alpha: .05), blurRadius: 8, offset: const Offset(0, 2))],
           ),
-          child: Icon(i, size: 24, color: filled ? Colors.white : Y.ink),
+          child: Center(
+            child: iconPath != null
+                ? Icn(iconPath, size: 21, color: filled ? Colors.white : Y.ink)
+                : Icon(i, size: 24, color: filled ? Colors.white : Y.ink),
+          ),
         ),
       );
 
@@ -480,8 +497,8 @@ class _RoomCard extends StatelessWidget {
                 top: 10, start: 10,
                 child: Container(
                   width: 28, height: 28,
-                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: .35), shape: BoxShape.circle),
-                  child: const Icon(Icons.lock_rounded, size: 16, color: Colors.white),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: .42), shape: BoxShape.circle, border: Border.all(color: Colors.white24)),
+                  child: const Center(child: Icn(Ic.lock, size: 14, color: Colors.white)),
                 ),
               ),
             // الجالسون على الميكروفون: صور صغيرة متراكبة
@@ -495,9 +512,9 @@ class _RoomCard extends StatelessWidget {
                 top: 10, end: 10,
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: .45), borderRadius: BorderRadius.circular(10)),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: .48), borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white24)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.sports_esports_rounded, size: 15, color: Colors.white),
+                    const Icn(Ic.game, size: 14, color: Colors.white),
                     const SizedBox(width: 4),
                     Text(_gameName(room.gameKind!), style: plex(10.5, w: FontWeight.w700, color: Colors.white)),
                   ]),

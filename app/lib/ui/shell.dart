@@ -78,12 +78,17 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, VisiblePolli
                   ),
               ]),
               const SizedBox(height: 5),
-              // مؤشر التبويب النشط
+              // مؤشر التبويب النشط المتدرج
               AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                width: sel ? 18 : 0,
-                height: 3,
-                decoration: BoxDecoration(color: Y.mint, borderRadius: BorderRadius.circular(2)),
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                width: sel ? 22 : 0,
+                height: 3.5,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(colors: [Y.mint, Y.teal]),
+                  borderRadius: BorderRadius.circular(2),
+                  boxShadow: sel ? [BoxShadow(color: Y.mint.withValues(alpha: .45), blurRadius: 6, offset: const Offset(0, 1))] : null,
+                ),
               ),
             ]),
           ),
@@ -101,24 +106,40 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, VisiblePolli
       behavior: HitTestBehavior.opaque,
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => RoomScreen(roomId: r.roomId!, title: r.title ?? '', password: r.password))),
       child: Container(
-        height: 52,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: const BoxDecoration(color: Y.card, border: Border(top: BorderSide(color: Y.line))),
+        height: 56,
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFF102A24), Color(0xFF173A31)]),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Y.mint.withValues(alpha: .35)),
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .18), blurRadius: 14, offset: const Offset(0, 5))],
+        ),
         child: Row(children: [
-          const Icn(Ic.headset, size: 20, color: Y.mintDark),
+          Container(
+            width: 34, height: 34,
+            decoration: BoxDecoration(color: Y.mint.withValues(alpha: .2), shape: BoxShape.circle),
+            child: const Center(child: Icn(Ic.headset, size: 18, color: Y.mint)),
+          ),
           const SizedBox(width: 10),
-          Expanded(child: Text(r.title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(13.5, w: FontWeight.w500, color: Y.ink))),
+          Expanded(child: Text(r.title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(13.5, w: FontWeight.w600, color: Colors.white))),
           if (v != null && v.connected)
             GestureDetector(
               onTap: () => v.setMic(!v.micOn),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Icn(v.micOn ? Ic.mic : Ic.micOff, size: 20, color: v.micOn ? Y.ink : Y.muted),
+              child: Container(
+                width: 34, height: 34,
+                margin: const EdgeInsetsDirectional.only(end: 8),
+                decoration: BoxDecoration(color: v.micOn ? Colors.white.withValues(alpha: .14) : C.red.withValues(alpha: .25), shape: BoxShape.circle),
+                child: Center(child: Icn(v.micOn ? Ic.mic : Ic.micOff, size: 18, color: v.micOn ? Colors.white : C.red)),
               ),
             ),
           GestureDetector(
             onTap: () => r.leave(),
-            child: const Padding(padding: EdgeInsets.only(right: 6, left: 6), child: Icn(Ic.power, size: 19, color: C.red)),
+            child: Container(
+              width: 34, height: 34,
+              decoration: BoxDecoration(color: C.red.withValues(alpha: .18), shape: BoxShape.circle),
+              child: const Center(child: Icn(Ic.power, size: 17, color: C.red)),
+            ),
           ),
         ]),
       ),
@@ -139,13 +160,18 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, VisiblePolli
         ListenableBuilder(listenable: ActiveRoom.i, builder: (_, __) => _miniBar()),
       ]),
       bottomNavigationBar: Container(
-        height: 64 + bottom,
-        padding: EdgeInsets.fromLTRB(6, 0, 6, bottom),
-        decoration: const BoxDecoration(color: Y.card, border: Border(top: BorderSide(color: Y.line))),
+        height: 68 + bottom,
+        padding: EdgeInsets.fromLTRB(8, 4, 8, bottom),
+        decoration: BoxDecoration(
+          color: Y.card,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+          border: const Border(top: BorderSide(color: Y.line)),
+          boxShadow: [BoxShadow(color: const Color(0xFF0E2A22).withValues(alpha: .07), blurRadius: 20, offset: const Offset(0, -6))],
+        ),
         child: Row(children: [
           _item(0, Icons.home_rounded, Icons.home_outlined, 'الرئيسية', art: 'live'),
-          _item(1, Icons.explore_rounded, Icons.explore_outlined, 'استكشاف'),
-          _item(2, Icons.sports_esports_rounded, Icons.sports_esports_outlined, 'الألعاب'),
+          _item(1, Icons.explore_rounded, Icons.explore_outlined, 'استكشاف', art: 'explore'),
+          _item(2, Icons.sports_esports_rounded, Icons.sports_esports_outlined, 'الألعاب', art: 'games'),
           _item(3, Icons.chat_bubble_rounded, Icons.chat_bubble_outline_rounded, 'الرسائل', badge: unread, art: 'chat'),
           _item(4, Icons.person_rounded, Icons.person_outline_rounded, 'أنا', art: 'me'),
         ]),
