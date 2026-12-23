@@ -104,7 +104,13 @@ export async function enforceConsole(
       target.id ?? target.key ?? target.level,
       allowed ? null : 403,
     ]);
-    if (!allowed) throw forbidden('staff_access_denied');
+    if (!allowed) {
+      const reason = !role ? 'no_staff_role'
+        : deps.requireAdminMfa && !identity.mfa ? 'mfa_required'
+        : 'section_denied';
+      req.log.warn({ route, section, role, reason }, 'Staff access denied');
+      throw forbidden('staff_access_denied');
+    }
     if (identity.signedAt != null) {
       const session = await pool.query(
         `INSERT INTO console_sessions(uid,signed_at) VALUES($1,$2)
