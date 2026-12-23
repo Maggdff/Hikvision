@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/colors.dart';
 import 'core/config.dart';
 import 'ui/auth_screen.dart';
+import 'ui/account_profile_gate.dart';
 import 'ui/shell.dart';
 import 'ui/tabletop/view.dart';
 import 'ui/widgets.dart';
@@ -64,7 +65,10 @@ class VoiceUpApp extends StatelessWidget {
                 if (snap.connectionState == ConnectionState.waiting) {
                   return const Scaffold(body: Loading());
                 }
-                return snap.data == null ? const AuthScreen() : const Shell();
+                final user = snap.data;
+                return user == null
+                    ? const AuthScreen()
+                    : AccountProfileGate(key: ValueKey(user.uid), uid: user.uid, child: const Shell());
               },
             ),
     );

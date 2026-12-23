@@ -128,17 +128,22 @@ jobs:
       # قراءة إعدادات Firebase
       - name: Read Firebase config
         env:
+          VOICEUP_PHONE_SIGN_IN: ${{ vars.VOICEUP_PHONE_SIGN_IN }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             echo "$GOOGLE_SERVICES_JSON" | base64 -d > /tmp/gs.json
             python3 - <<'PY' >> "$GITHUB_ENV"
           import json
+          import os
           d=json.load(open('/tmp/gs.json'))
           c=[x for x in d['client'] if x['client_info']['android_client_info']['package_name']=='com.voiceup.app'][0]
           o=d['project_info']
-          print('FB_DEFINES=--dart-define=FB_API_KEY=%s --dart-define=FB_APP_ID=%s --dart-define=FB_SENDER_ID=%s --dart-define=FB_PROJECT_ID=%s --dart-define=FB_STORAGE_BUCKET=%s' % (
-            c['api_key'][0]['current_key'], c['client_info']['mobilesdk_app_id'], o['project_number'], o['project_id'], o.get('storage_bucket','')))
+          google_client = next((item['client_id'] for item in c.get('oauth_client', [])
+                                if item.get('client_type') == 3), '')
+          phone_enabled = str(os.environ.get('VOICEUP_PHONE_SIGN_IN') == 'true').lower()
+          print('FB_DEFINES=--dart-define=FB_API_KEY=%s --dart-define=FB_APP_ID=%s --dart-define=FB_SENDER_ID=%s --dart-define=FB_PROJECT_ID=%s --dart-define=FB_STORAGE_BUCKET=%s --dart-define=GOOGLE_OAUTH_WEB_CLIENT_ID=%s --dart-define=VOICEUP_PHONE_SIGN_IN=%s' % (
+            c['api_key'][0]['current_key'], c['client_info']['mobilesdk_app_id'], o['project_number'], o['project_id'], o.get('storage_bucket',''), google_client, phone_enabled))
           PY
           fi
 
