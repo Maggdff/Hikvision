@@ -20,6 +20,8 @@ class ApiException implements Exception {
       case 'wrong_password': return 'كلمة مرور الغرفة غير صحيحة';
       case 'banned': return 'تم حظرك من هذه الغرفة';
       case 'already_owned': return 'تملك هذا الإطار بالفعل';
+      case 'ring_not_available': return 'تفعيل خاتم CP يتطلب امتلاك الخاتم ووجود ارتباط مقبول';
+      case 'effect_not_owned': return 'هذا التأثير غير متاح ضمن مقتنياتك';
       case 'frame_not_owned': return 'لا تملك هذا الإطار';
       case 'frame_not_found': return 'الإطار غير موجود';
       case 'chat_locked': return 'الدردشة مقفلة من المضيف';

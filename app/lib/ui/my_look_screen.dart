@@ -38,7 +38,7 @@ class _MyLookScreenState extends State<MyLookScreen> {
 
   Future<void> _load() async {
     try {
-      final f = await Api.i.get('/store/frames') as Map;
+      final f = await Api.i.get('/store/catalog') as Map;
       final v = await Api.i.get('/vip') as Map;
       if (!mounted) return;
       final mine = v['mine'] as Map?;
@@ -48,7 +48,7 @@ class _MyLookScreenState extends State<MyLookScreen> {
         if (l['level'] == lvl) row = l;
       }
       setState(() {
-        frames = (f['frames'] as List).map((e) => FrameItem.fromJson(e as Map)).where((x) => x.owned).toList();
+        frames = (f['items'] as List).map((e) => FrameItem.fromJson(e as Map)).where((x) => x.owned).toList();
         perkCatalog = (v['perkCatalog'] as List).cast<Map>();
         vipLevel = lvl;
         myPerks = row == null ? [] : (row['perks'] as List).cast<Map>();
@@ -65,7 +65,11 @@ class _MyLookScreenState extends State<MyLookScreen> {
     if (busyId != null) return;
     setState(() => busyId = f.id);
     try {
-      await Api.i.put('/me/frame', body: {'frameId': f.equipped ? null : f.id});
+      if (f.kind == 'avatar') {
+        await Api.i.put('/me/frame', body: {'frameId': f.equipped ? null : f.id});
+      } else {
+        await Api.i.put('/me/store-effects/${f.kind}', body: {'itemId': f.equipped ? null : f.id});
+      }
       await _load();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
@@ -110,7 +114,7 @@ class _MyLookScreenState extends State<MyLookScreen> {
   Widget _framesTab() {
     final fr = frames!;
     final auto = vipFrameUrl != null && _mine('premium_profile') != null;
-    if (fr.isEmpty && !auto) return _empty('لا تملك إطارات بعد. اشترِ من المتجر أو فعّل VIP.', 'اذهب إلى المتجر', _goStore);
+    if (fr.isEmpty && !auto) return _empty('لا تملك منتجات بعد. اشترِ من المتجر أو فعّل VIP.', 'اذهب إلى المتجر', _goStore);
     return ListView(padding: const EdgeInsets.all(16), children: [
       if (auto) ...[
         Text('إطار VIP (تلقائي)', style: plex(15, w: FontWeight.w700, color: Y.ink)),
@@ -128,7 +132,7 @@ class _MyLookScreenState extends State<MyLookScreen> {
         const SizedBox(height: 18),
       ],
       if (fr.isNotEmpty) ...[
-        Text('إطاراتي', style: plex(15, w: FontWeight.w700, color: Y.ink)),
+        Text('مقتنياتي', style: plex(15, w: FontWeight.w700, color: Y.ink)),
         const SizedBox(height: 10),
         Wrap(spacing: 10, runSpacing: 10, children: [
           for (final f in fr)
@@ -148,6 +152,8 @@ class _MyLookScreenState extends State<MyLookScreen> {
                 const SizedBox(height: 8),
                 Text(f.nameAr, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: plex(12, color: Y.ink)),
+                Text(storeEffectNames[f.kind] ?? '', maxLines: 1,
+                    overflow: TextOverflow.ellipsis, style: plex(10, color: Y.muted)),
                 TextButton(
                   onPressed: busyId == null ? () => _toggle(f) : null,
                   child: busyId == f.id
@@ -224,7 +230,7 @@ class _MyLookScreenState extends State<MyLookScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tabs = <String>['إطاراتي', for (final p in perkCatalog) (p['title'] as String).replaceAll('{v}', '').replaceAll('*', '').trim(), 'المؤثرات الصوتية'];
+    final tabs = <String>['مقتنياتي', for (final p in perkCatalog) (p['title'] as String).replaceAll('{v}', '').replaceAll('*', '').trim(), 'المؤثرات الصوتية'];
     final n = tabs.length;
     if (tab >= n) tab = 0;
     Widget content() {

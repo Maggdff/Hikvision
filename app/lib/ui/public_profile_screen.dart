@@ -15,6 +15,7 @@ import 'moments_screen.dart';
 import 'family_screen.dart';
 import 'growth_screens.dart';
 import 'widgets.dart';
+import 'store_effects.dart';
 
 /// ملف مستخدم آخر: بيانات حقيقية فقط (Firestore للاسم والنبذة والدولة، والخادم للمستويات والمتابعة).
 class PublicProfileScreen extends StatefulWidget {
@@ -35,6 +36,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   bool iFollow = false, loading = true, busy = false;
   LevelInfo? wealth, charm;
   List<String> photos = [];
+  List<StoreEffect> _storeEffects = [];
   String? error;
 
   @override
@@ -85,6 +87,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         following = (so['followingCount'] as num).toInt();
         iFollow = (so['iFollow'] ?? false) as bool;
         frame = so['frame'] as String?;
+        _storeEffects = StoreEffect.decode(so['effects']);
         loading = false;
       });
     } on ApiException catch (e) {
@@ -177,12 +180,16 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   /// وتنتهي بحافة بيضاء مستديرة تبدأ منها اللوحة السفلية.
   Widget _cover(double h) {
     final vs = VipStyles.peek(widget.uid);
+    final card = _storeEffects.where((e) => e.kind == 'card').firstOrNull?.url;
+    final badges = _storeEffects.where((e) => e.kind == 'ring' || e.kind == 'title');
     final hideCountry = vs != null && vs.has('hide_country');
     final cname = !hideCountry && country != null ? kCountries[country] : null;
     return SizedBox(
       height: h,
       child: Stack(fit: StackFit.expand, children: [
-        if (photos.isNotEmpty)
+        if (card != null)
+          StoreCardBackdrop(url: card)
+        else if (photos.isNotEmpty)
           Image.network(photos.first, fit: BoxFit.cover, cacheWidth: 1000, errorBuilder: (_, __, ___) => const DecoratedBox(decoration: BoxDecoration(gradient: Y.pageGradient)))
         else
           const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF19D3A2), Color(0xFF1DB9C3)]))),
@@ -203,6 +210,12 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
             Row(children: [
               Flexible(child: Text(name, style: kufi(27, color: vs?.nameColor ?? Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis)),
             ]),
+            if (badges.isNotEmpty) ...[
+              const SizedBox(height: 5),
+              Wrap(spacing: 6, runSpacing: 4, children: [
+                for (final effect in badges) StoreEffectBadge(effect: effect),
+              ]),
+            ],
             const SizedBox(height: 6),
             Row(children: [
               _chip(Row(mainAxisSize: MainAxisSize.min, children: [

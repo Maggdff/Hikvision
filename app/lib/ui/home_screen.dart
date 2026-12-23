@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -7,11 +6,12 @@ import '../core/icons.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'explore_screen.dart';
-import 'games_hub_screen.dart';
+import 'advertisement_web.dart';
+import 'home_banner_carousel.dart';
 import 'room_backgrounds.dart';
 import 'room_screen.dart';
 import 'widgets.dart';
+import 'visible_polling.dart';
 
 const _countries = <MapEntry<String, String>>[
   MapEntry('YE', 'اليمن'),
@@ -26,7 +26,8 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with WidgetsBindingObserver, VisiblePolling<HomeScreen> {
   int tab = 0; // 0 شعبي، 1 متعلق (المتابَعون)، 2 المجاورون (دولتي)
   String? chip; // رمز الدولة أو null = رائج
   bool searching = false;
@@ -36,6 +37,22 @@ class _HomeScreenState extends State<HomeScreen> {
   String? error;
   bool loading = true;
   int _loadGeneration = 0;
+  int _bannerGeneration = 0;
+
+  @override
+  Duration get refreshInterval => const Duration(seconds: 45);
+
+  @override
+  Future<void> refreshVisible() async {
+    final generation = ++_bannerGeneration;
+    try {
+      final data = await Api.i.get('/banners') as Map;
+      final list = (data['banners'] as List).cast<Map>().map(PromoBanner.fromJson).toList();
+      if (mounted && generation == _bannerGeneration) setState(() => banners = list);
+    } on ApiException catch (_) {
+      // Keep the most recent published banners during a transient failure.
+    }
+  }
 
   @override
   void initState() {
@@ -68,15 +85,8 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       final r = await Api.i.get(path) as Map;
       final list = (r['rooms'] as List).map((e) => RoomSummary.fromJson(e as Map)).toList();
-      List<PromoBanner> bs = banners;
-      if (selectedTab == 0 && selectedChip == null) {
-        try {
-          final b = await Api.i.get('/banners') as Map;
-          bs = (b['banners'] as List).map((e) => PromoBanner.fromJson(e as Map)).toList();
-        } catch (_) {}
-      }
       if (!mounted || generation != _loadGeneration) return;
-      setState(() { rooms = list; banners = bs; loading = false; });
+      setState(() { rooms = list; loading = false; });
     } on ApiException catch (e) {
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
@@ -308,7 +318,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: RefreshIndicator(
               color: Y.mint,
               backgroundColor: Y.card,
-              onRefresh: _load,
+              onRefresh: () async { await Future.wait([_load(), refreshVisible()]); },
               child: _body(shown),
             ),
           ),
@@ -318,32 +328,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _body(List<RoomSummary> shown) {
-    if (loading) return const Center(child: CircularProgressIndicator(color: Y.mint));
-    if (error != null) {
-      return ListView(children: [
-        SizedBox(
-          height: 300,
-          child: Center(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(error!, textAlign: TextAlign.center, style: plex(14, color: Y.sub)),
-              const SizedBox(height: 14),
-              GestureDetector(
-                onTap: _load,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
-                  decoration: BoxDecoration(color: Y.mint, borderRadius: BorderRadius.circular(16)),
-                  child: Text('إعادة المحاولة', style: plex(13.5, w: FontWeight.w700, color: Y.onMint)),
-                ),
-              ),
-            ]),
-          ),
-        ),
-      ]);
-    }
     final side = (MediaQuery.of(context).size.width - 32 - 12) / 2;
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), children: [
-      if (tab == 0 && banners.isNotEmpty && !searching) _BannerCarousel(banners: banners, builder: _banner),
-      if (tab == 0 && !searching) _shortcuts(),
+    return ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), children: [
+      if (tab == 0 && !searching && banners.isNotEmpty) _homeBanners(),
       if (tab == 0 && !searching) ...[
         SizedBox(
           height: 34,
@@ -354,7 +341,22 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 14),
       ],
-      if (shown.isEmpty)
+      if (loading)
+        const SizedBox(height: 180, child: Center(child: CircularProgressIndicator(color: Y.mint)))
+      else if (error case final message?)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 32),
+          child: Column(children: [
+            Text(message, textAlign: TextAlign.center, style: plex(14, color: Y.sub)),
+            const SizedBox(height: 10),
+            FilledButton(
+              onPressed: _load,
+              style: FilledButton.styleFrom(backgroundColor: Y.mint, foregroundColor: Y.onMint),
+              child: Text('إعادة المحاولة', style: plex(13.5, w: FontWeight.w700, color: Y.onMint)),
+            ),
+          ]),
+        )
+      else if (shown.isEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 80),
           child: Column(children: [
@@ -376,78 +378,28 @@ class _HomeScreenState extends State<HomeScreen> {
     ]);
   }
 
-  Widget _shortcut(IconData icon, String label, VoidCallback onTap) => Expanded(
-        child: GestureDetector(
-          onTap: onTap,
-          child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 4),
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(color: Colors.white.withValues(alpha: .75), borderRadius: BorderRadius.circular(16)),
-            child: Column(children: [
-              Icon(icon, size: 24, color: Y.ink),
-              const SizedBox(height: 4),
-              Text(label, style: plex(12, w: FontWeight.w600, color: Y.ink)),
-            ]),
+  Widget _homeBanners() {
+    return HomeBannerCarousel(
+      key: ValueKey(banners.map((banner) => banner.id).join(',')),
+      slides: [
+        for (final banner in banners)
+          HomeBannerSlide(
+            title: banner.title,
+            subtitle: banner.subtitle,
+            image: banner.asset,
+            imageUrl: banner.imageUrl,
+            background: const Color(0xFF231722),
+            onTap: () => openAdvertisementWeb(
+              context,
+              banner.targetUrl == null
+                  ? hostedAdvertisementUri(banner.id)
+                  : advertisementHttpsUri(banner.targetUrl),
+            ),
           ),
-        ),
-      );
-
-  Widget _shortcuts() => Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: Row(children: [
-          _shortcut(Icons.sports_esports_rounded, 'الألعاب', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GamesHubScreen()))),
-          _shortcut(Icons.emoji_events_rounded, 'المتصدرون', () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: Scaffold(backgroundColor: C.ink, appBar: AppBar(backgroundColor: C.ink, elevation: 0, iconTheme: const IconThemeData(color: C.cream), title: Text('المتصدرون', style: kufi(18))), body: const ExploreScreen()))))),
-          _shortcut(Icons.campaign_rounded, 'فعاليات', _openEvents),
-        ]),
-      );
-
-  void _openEvents() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: C.surface,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (_) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('الفعاليات', style: kufi(17)),
-            const SizedBox(height: 10),
-            if (banners.isEmpty)
-              Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text('لا توجد فعاليات الآن', style: plex(13, color: C.muted)))
-            else
-              Flexible(child: ListView(shrinkWrap: true, children: [for (final b in banners) _banner(b)])),
-          ]),
-        ),
-      ),
+      ],
     );
   }
 
-  Widget _banner(PromoBanner b) => Container(
-        height: 120,
-        margin: const EdgeInsets.only(bottom: 14),
-        clipBehavior: Clip.antiAlias,
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
-          gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF19D3A2), Color(0xFF1DB9C3)]),
-          boxShadow: [BoxShadow(color: Y.mint.withValues(alpha: .35), blurRadius: 16, offset: const Offset(0, 6))],
-        ),
-        child: Stack(clipBehavior: Clip.none, children: [
-          PositionedDirectional(
-            bottom: -36, end: -30,
-            child: Opacity(opacity: .28, child: const Icn(Ic.crown, size: 118, color: Colors.white, sw: 1.2)),
-          ),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(b.title, style: kufi(21, w: FontWeight.w800, color: Colors.white, height: 1.35)),
-            if (b.subtitle != null) ...[
-              const SizedBox(height: 6),
-              Text(b.subtitle!, style: plex(12.5, w: FontWeight.w500, color: Colors.white.withValues(alpha: .92))),
-            ],
-          ]),
-        ]),
-      );
 }
 
 class _RoomCard extends StatelessWidget {
@@ -633,68 +585,6 @@ class _FacesState extends State<_Faces> {
         ]),
       ),
     );
-  }
-}
-
-
-/// لافتات الرئيسية: تتبدّل تلقائياً كل 5 ثوانٍ مع نقاط، وتسحب باليد.
-class _BannerCarousel extends StatefulWidget {
-  final List<PromoBanner> banners;
-  final Widget Function(PromoBanner) builder;
-  const _BannerCarousel({required this.banners, required this.builder});
-  @override
-  State<_BannerCarousel> createState() => _BannerCarouselState();
-}
-
-class _BannerCarouselState extends State<_BannerCarousel> {
-  final ctl = PageController();
-  Timer? t;
-  int page = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    t = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!mounted || widget.banners.length < 2 || !ctl.hasClients) return;
-      ctl.animateToPage((page + 1) % widget.banners.length, duration: const Duration(milliseconds: 450), curve: Curves.easeOut);
-    });
-  }
-
-  @override
-  void dispose() {
-    t?.cancel();
-    ctl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final n = widget.banners.length;
-    return Column(children: [
-      SizedBox(
-        height: 134,
-        child: PageView.builder(
-          controller: ctl,
-          itemCount: n,
-          onPageChanged: (i) => setState(() => page = i),
-          itemBuilder: (_, i) => widget.builder(widget.banners[i]),
-        ),
-      ),
-      if (n > 1)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            for (var i = 0; i < n; i++)
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 250),
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: i == page ? 18 : 6,
-                height: 6,
-                decoration: BoxDecoration(color: i == page ? Y.ink : Y.ink.withValues(alpha: .25), borderRadius: BorderRadius.circular(3)),
-              ),
-          ]),
-        ),
-    ]);
   }
 }
 

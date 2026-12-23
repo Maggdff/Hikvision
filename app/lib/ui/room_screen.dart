@@ -24,6 +24,8 @@ import 'vip_effects.dart';
 import 'gift_banner.dart';
 import 'games_hub_screen.dart';
 import 'messages_screen.dart';
+import 'room_notice_banner.dart';
+import 'svga.dart';
 import 'pk_bar.dart';
 import 'room_info_sheet.dart';
 import 'room_contrib_sheet.dart';
@@ -52,6 +54,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   RoomState? state;
   String? error;
   bool joining = true, following = false;
+  final Map<(String, String), StoreEffect> _storeEffects = {};
+
   final List<ChatMessage> messages = [];
   int lastMsgId = 0;
   int? myEntryMessageId;
@@ -62,6 +66,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   Gift? effect;
   final pendingEffects = Queue<Gift>();
   int effectSequence = 0;
+  final _noticeQueue = <RoomNotice>[];
+  final _seenNotices = <String>{};
+  RoomNotice? _activeNotice;
+  Timer? _noticeTimer;
+  bool _confirmingNotice = false, _movingNotice = false, _leftForNotice = false;
   bool pollingMessages = false;
   final carQueue = <({int id, String url})>[];
   ({int id, String url})? carNow;
@@ -101,6 +110,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   /// نبضة حضور: تُبقي مقعدي/غرفتي حيّة على الخادم، وتكتشف الإزالة بعد انقطاع الإنترنت.
   Future<void> _beat() async {
+    if (_movingNotice) return;
     try {
       final r = await Api.i.post('/rooms/${widget.roomId}/presence') as Map;
       final seat = r['seat'] as int?;
@@ -126,6 +136,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     beatTimer?.cancel();
     stateTimer?.cancel();
     msgTimer?.cancel();
+    _noticeTimer?.cancel();
     clock?.cancel();
     voice.removeListener(_onVoice);
     if (keep && state != null) {
@@ -133,7 +144,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       ActiveRoom.i.adopt(id: widget.roomId, roomTitle: widget.title, pass: widget.password, v: voice, m: music);
     } else {
       // مغادرة كاملة: حرّر المقعد/الحضور على الخادم بأفضل جهد (إن فشل ينظّفه الخادم بعد مهلة الحضور)
-      unawaited(Api.i.post('/rooms/${widget.roomId}/leave').then<void>((_) {}, onError: (_) {}));
+      if (!_leftForNotice) {
+        unawaited(Api.i.post('/rooms/${widget.roomId}/leave').then<void>((_) {}, onError: (_) {}));
+      }
       music.dispose();
       voice.disconnect();
       voice.dispose();
@@ -166,19 +179,30 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _refreshState() async {
+    if (_movingNotice) return;
     try {
-      final s = RoomState.fromJson(await Api.i.get('/rooms/${widget.roomId}') as Map);
+      final response = await Api.i.get('/rooms/${widget.roomId}') as Map;
+      if (!mounted || _movingNotice) return;
+      final s = RoomState.fromJson(response);
+      final effects = StoreEffect.decode(response['effects']);
       for (final seat in s.seats) {
         Profiles.get(seat.uid).then((_) => mounted ? setState(() {}) : null);
         if (seat.frame != null) Catalog.refreshIfMissing(frameId: seat.frame);
       }
       Profiles.get(s.ownerUid).then((_) => mounted ? setState(() {}) : null);
       VipStyles.prefetch([me, s.ownerUid, ...s.seats.map((e) => e.uid)]).then((_) => mounted ? setState(() {}) : null);
-      if (mounted) setState(() => state = s);
+      if (mounted) {
+        setState(() {
+          state = s;
+          _storeEffects
+            ..clear()
+            ..addEntries(effects.map((e) => MapEntry((e.uid, e.kind), e)));
+        });
+      }
       music.apply(s.music, s.receivedAt);
     } on ApiException catch (e) {
       if (e.status == 404 || e.status == 403) {
-        if (mounted) {
+        if (mounted && !_movingNotice) {
           toast(context, 'أُغلقت الغرفة');
           Navigator.pop(context);
         }
@@ -211,12 +235,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _pollMessages() async {
-    if (pollingMessages) return;
+    if (pollingMessages || _movingNotice) return;
     pollingMessages = true;
     try {
       final firstLoad = !loadedHistory;
       final query = firstLoad ? '' : '?after=$lastMsgId';
       final r = await Api.i.get('/rooms/${widget.roomId}/messages$query') as Map;
+      if (mounted) _acceptNotices(r['notices']);
       final fresh = (r['messages'] as List).map((e) => ChatMessage.fromJson(e as Map)).toList();
       loadedHistory = true;
       if (fresh.isEmpty || !mounted) return;
@@ -230,7 +255,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           Timer(const Duration(milliseconds: 2800), () { if (mounted && emojiBy[u] == m.body.trim()) setState(() => emojiBy.remove(u)); });
         }
         if (m.kind == 'entry' && m.meta?['mystery'] != true && (!firstLoad || m.id == myEntryMessageId) && (m.uid == me || !VipPrefs.hideEntries.value || m.meta?['noHide'] == true)) {
-          final cu = vipCarUrl(m.meta);
+          final cu = (m.meta?['entryEffectUrl'] as String?) ?? vipCarUrl(m.meta);
           if (cu != null && carQueue.length < 20) { carQueue.add((id: m.id, url: cu)); _nextCar(); }
         }
         if (m.kind == 'gift' && !firstLoad) {
@@ -265,6 +290,82 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     } catch (_) {
     } finally {
       pollingMessages = false;
+    }
+  }
+
+  void _acceptNotices(Object? raw) {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (raw is! List || _movingNotice || ModalRoute.isCurrentOf(context) != true ||
+        (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
+      return;
+    }
+    for (final row in raw.whereType<Map>()) {
+      final notice = RoomNotice.fromJson(row);
+      if (!_seenNotices.add(notice.id)) continue;
+      if (_seenNotices.length > 160) _seenNotices.remove(_seenNotices.first);
+      _noticeQueue.add(notice);
+    }
+    if (_noticeQueue.length > 6) _noticeQueue.removeRange(0, _noticeQueue.length - 6);
+    if (_activeNotice == null && _noticeQueue.isNotEmpty) _nextNotice();
+  }
+
+  void _nextNotice() {
+    if (!mounted) return;
+    final next = _noticeQueue.isEmpty || _movingNotice ? null : _noticeQueue.removeAt(0);
+    setState(() => _activeNotice = next);
+    if (next == null) return;
+    unawaited(Future.wait([
+      Profiles.get(next.uid),
+      if (next.recipientUid case final recipient?) Profiles.get(recipient),
+    ]).then((_) {
+      if (mounted && identical(_activeNotice, next)) setState(() {});
+    }));
+    _noticeTimer = Timer(const Duration(seconds: 6), _nextNotice);
+  }
+
+  Future<void> _goToNotice(RoomNotice notice) async {
+    if (_confirmingNotice || _movingNotice || notice.roomId == widget.roomId) return;
+    _confirmingNotice = true;
+    try {
+      final confirmed = await confirmRoomNoticeJump(
+        context, target: notice.roomTitle, isOwner: state?.ownerUid == me,
+      );
+      if (!confirmed || !mounted || ModalRoute.isCurrentOf(context) != true) return;
+
+      final path = '/rooms/${notice.roomId}/notice-destination';
+      final destination = await Api.i.get(path) as Map;
+      if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+      final title = destination['title'] as String;
+      String? password;
+      if (destination['requiresPassword'] == true) {
+        password = await roomNoticePassword(context, title: title);
+        if (password == null || !mounted || ModalRoute.isCurrentOf(context) != true) return;
+        await Api.i.post(path, body: {'password': password});
+        if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+      }
+
+      setState(() => _movingNotice = true);
+      await Api.i.post('/rooms/${widget.roomId}/leave');
+      if (!mounted) return;
+      _leftForNotice = true;
+      keep = false;
+      beatTimer?.cancel();
+      stateTimer?.cancel();
+      msgTimer?.cancel();
+      _noticeTimer?.cancel();
+      await Future.wait([voice.disconnect(), music.setMuted(true)]);
+      if (!mounted) return;
+      Navigator.pushReplacement<void, void>(context, MaterialPageRoute(
+        builder: (_) => RoomScreen(roomId: notice.roomId, title: title, password: password),
+      ));
+    } on ApiException catch (exception) {
+      if (!mounted) return;
+      setState(() => _movingNotice = false);
+      toast(context, exception.status == 404
+          ? 'الغرفة المقصودة لم تعد متاحة'
+          : exception.message);
+    } finally {
+      _confirmingNotice = false;
     }
   }
 
@@ -738,7 +839,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final kbLift = (mq.viewInsets.bottom - mq.padding.bottom).clamp(0.0, double.infinity);
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, result) { if (!didPop) _minimize(); },
+      onPopInvokedWithResult: (didPop, result) { if (!didPop && !_movingNotice) _minimize(); },
       child: Scaffold(
       backgroundColor: C.ink,
       // لا نُصغّر الجسم عند ظهور لوحة المفاتيح، وإلا أُعيد قياس طبقات الحركات (SVGA والسيارات والخلفية) فتتشوّه؛
@@ -772,6 +873,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                 onDone: () => _finishBanner(slot),
                               )),
                             ),
+                        if (_activeNotice case final notice?)
+                          Positioned(
+                            top: 62,
+                            left: 10,
+                            right: 10,
+                            child: RoomNoticeBanner(
+                              key: ValueKey(notice.id),
+                              notice: notice,
+                              onTap: notice.roomId == widget.roomId ? null : () => _goToNotice(notice),
+                            ),
+                          ),
+                        if (_movingNotice) ...[
+                          const Positioned.fill(child: ModalBarrier(dismissible: false, color: Colors.black45)),
+                          const Center(child: CircularProgressIndicator(color: C.amber)),
+                        ],
                       ]),
         ),
       ]),
@@ -1116,15 +1232,41 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }
 
   Widget _wave(String uid, bool on, double size, Widget child) {
-    final st = VipStyles.peek(uid);
-    if (st == null || !st.has('mic_wave')) return child;
-    return MicWave(active: on, color: kVipPalettes[(st.level - 1).clamp(0, 11)].glow, size: size, child: child);
+    final mic = _storeEffects[(uid, 'mic')]?.url;
+    final wave = on ? _storeEffects[(uid, 'wave')]?.url : null;
+    final vip = VipStyles.peek(uid);
+    final portrait = wave == null && vip != null && vip.has('mic_wave')
+        ? MicWave(active: on, color: kVipPalettes[(vip.level - 1).clamp(0, 11)].glow, size: size, child: child)
+        : child;
+    if (mic == null && wave == null) return portrait;
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(clipBehavior: Clip.none, children: [
+        if (wave != null)
+          Positioned.fill(
+            left: -size * 0.4, right: -size * 0.4, top: -size * 0.4, bottom: -size * 0.4,
+            child: IgnorePointer(child: SvgaView(url: wave)),
+          ),
+        Positioned.fill(child: portrait),
+        if (mic != null)
+          Positioned.fill(
+            left: -size * 0.22, right: -size * 0.22, top: -size * 0.22, bottom: -size * 0.22,
+            child: IgnorePointer(child: SvgaView(url: mic)),
+          ),
+      ]),
+    );
   }
 
-  Widget _nameLine(String uid, String name) {
+  Widget _nameLine(String uid, String name, {String? messageTitle}) {
     final st = VipStyles.peek(uid);
+    final title = _storeEffects[(uid, 'title')]?.name ?? messageTitle;
     return Row(mainAxisSize: MainAxisSize.min, children: [
       if (st != null && st.has('vip_icon')) ...[VipTag(st.level), const SizedBox(width: 5)],
+      if (title != null)
+        Flexible(child: Padding(
+          padding: const EdgeInsetsDirectional.only(end: 5),
+          child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(11, color: C.amber, w: FontWeight.w700)),
+        )),
       Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(11, w: st?.nameColor != null ? FontWeight.w700 : FontWeight.w400, color: st?.nameColor ?? C.muted))),
     ]);
   }
@@ -1149,13 +1291,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
     if (kRoomEmojis.contains(m.body.trim()) || kVipEmojis.contains(m.body.trim())) {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _nameLine(m.uid, name),
+        _nameLine(m.uid, name, messageTitle: m.meta?['storeTitle'] as String?),
         const SizedBox(height: 3),
         AnimatedEmoji(emoji: m.body.trim(), size: 34),
       ]);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _nameLine(m.uid, name),
+      _nameLine(m.uid, name, messageTitle: m.meta?['storeTitle'] as String?),
       const SizedBox(height: 3),
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),

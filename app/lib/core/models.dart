@@ -124,7 +124,7 @@ class JoinInfo {
 }
 
 class Gift {
-  final String id, nameAr, nameEn, tier;
+  final String id, nameAr, nameEn, tier, sectionId;
   final int priceCoins;
   final String? iconUrl, effectUrl;
   final int? minVip;
@@ -136,6 +136,7 @@ class Gift {
         nameAr = j['nameAr'] as String,
         nameEn = (j['nameEn'] ?? '') as String,
         tier = (j['tier'] ?? 'small') as String,
+        sectionId = (j['sectionId'] ?? j['tier'] ?? 'small') as String,
         priceCoins = (j['priceCoins'] as num).toInt();
 }
 
@@ -159,11 +160,26 @@ class LevelInfo {
 }
 
 class PromoBanner {
-  final String title;
-  final String? subtitle;
-  PromoBanner.fromJson(Map j)
-      : title = j['title'] as String,
-        subtitle = j['subtitle'] as String?;
+  PromoBanner.fromJson(Map json)
+      : id = (json['id'] as num).toInt(),
+        title = json['title'] as String,
+        subtitle = json['subtitle'] as String?,
+        art = json['art'] as String? ?? 'events',
+        imageUrl = json['imageUrl'] as String?,
+        targetUrl = json['targetUrl'] as String?,
+        pageTitle = json['pageTitle'] as String? ?? json['title'] as String,
+        pageBody = json['pageBody'] as String? ?? '',
+        pageImageUrl = json['pageImageUrl'] as String?;
+
+  final int id;
+  final String title, art, pageTitle, pageBody;
+  final String? subtitle, imageUrl, pageImageUrl, targetUrl;
+
+  String get asset => switch (art) {
+    'games' => 'assets/home_banners/games.webp',
+    'leaders' => 'assets/home_banners/leaders.webp',
+    _ => 'assets/home_banners/events.webp',
+  };
 }
 
 String compactNumber(int n) {
@@ -189,15 +205,56 @@ String groupedNumber(int n) {
 }
 
 class FrameItem {
-  final String id, nameAr;
+  final String id, nameAr, sectionId, kind;
   final int priceCoins;
-  final bool owned, equipped;
+  final bool owned, equipped, listed;
   final String? assetUrl;
   FrameItem.fromJson(Map j)
       : assetUrl = j['assetUrl'] as String?,
         id = j['id'] as String,
         nameAr = j['nameAr'] as String,
+        sectionId = j['sectionId'] as String? ?? 'frames',
+        kind = j['kind'] as String? ?? 'avatar',
+        listed = j['listed'] as bool? ?? true,
         priceCoins = (j['priceCoins'] as num).toInt(),
         owned = (j['owned'] ?? false) as bool,
         equipped = (j['equipped'] ?? false) as bool;
+}
+
+
+const storeEffectNames = <String, String>{
+  'home': 'الرئيسية',
+  'avatar': 'الإطارات',
+  'mic': 'إطار المايك',
+  'wave': 'موجات الكلام',
+  'entry': 'تأثيرات الدخول',
+  'card': 'خلفية بطاقة',
+  'ring': 'خواتم CP',
+  'title': 'لقب ملوّن',
+};
+
+class StoreSection {
+  StoreSection.fromJson(Map json)
+      : id = json['id'] as String,
+        name = json['nameAr'] as String,
+        kind = json['kind'] as String? ?? 'gift',
+        iconUrl = json['iconUrl'] as String?;
+
+  final String id, name, kind;
+  final String? iconUrl;
+}
+
+class StoreEffect {
+  StoreEffect.fromJson(Map json)
+      : uid = json['uid'] as String,
+        kind = json['kind'] as String,
+        name = json['nameAr'] as String,
+        url = json['assetUrl'] as String?;
+
+  final String uid, kind, name;
+  final String? url;
+
+  static List<StoreEffect> decode(Object? json) {
+    return json is List ? json.whereType<Map>().map(StoreEffect.fromJson).toList() : [];
+  }
 }

@@ -1,3 +1,4 @@
+import { recordWinNotice } from '../rooms/notices.js';
 import type pg from 'pg';
 import { badRequest, conflict, forbidden, notFound, tooManyRequests } from '../errors.js';
 import type { GameEngine } from './engine.js';
@@ -124,6 +125,9 @@ export class GameService {
       const amt = Math.abs(net);
       await c.query(`INSERT INTO ledger_entries(transaction_id, account_id, direction, amount) VALUES ($1,$2,'debit',$3)`, [t.rows[0].id, from, amt]);
       await c.query(`INSERT INTO ledger_entries(transaction_id, account_id, direction, amount) VALUES ($1,$2,'credit',$3)`, [t.rows[0].id, to, amt]);
+      if (net > 0 && !g.private_peer) {
+        await recordWinNotice(c, {key: 'game:' + String(t.rows[0].id), uid: st.uid, roomId: g.room_id, amount: net});
+      }
     }
   }
 

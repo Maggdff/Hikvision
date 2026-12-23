@@ -4,6 +4,7 @@ import '../core/api.dart';
 import '../core/catalog.dart';
 import '../core/colors.dart';
 import '../core/icons.dart';
+import '../core/models.dart' show storeEffectNames;
 import 'widgets.dart';
 
 /// إدارة المحتوى (للمشرفين فقط): الهدايا والإطارات والسمات والموسيقى — الأسماء والأسعار والترتيب والتفعيل ومسارات الأصول.
@@ -16,7 +17,7 @@ class AdminCatalogScreen extends StatefulWidget {
 
 class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
   List<Map>? gifts, frames;
-  List<Map> themes = [], tracks = [];
+  List<Map> themes = [], tracks = [], sections = [], giftSections = [];
   String base = '';
   String? error;
 
@@ -35,6 +36,8 @@ class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
         frames = (r['frames'] as List).cast<Map>();
         themes = ((r['themes'] ?? []) as List).cast<Map>();
         tracks = ((r['tracks'] ?? []) as List).cast<Map>();
+        sections = ((r['storeSections'] ?? []) as List).cast<Map>();
+        giftSections = ((r['giftSections'] ?? []) as List).cast<Map>();
         base = (r['assetsBaseUrl'] ?? '') as String;
         error = null;
       });
@@ -57,6 +60,14 @@ class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
     var active = (item?['active'] as bool?) ?? true;
 
     InputDecoration dec(String h) => InputDecoration(labelText: h, labelStyle: plex(12, color: C.muted), isDense: true);
+    var sectionId = item?['sectionId'] as String? ?? (isGift ? tier : 'frames');
+    final currentKind = sections.where((s) => s['id'] == sectionId).firstOrNull?['kind'];
+    final available = isGift ? giftSections : sections.where((s) => s['kind'] != 'home' &&
+        (isNew || s['kind'] == currentKind)).toList();
+    if (!available.any((s) => s['id'] == sectionId) && available.isNotEmpty) {
+      sectionId = available.first['id'] as String;
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
@@ -64,7 +75,7 @@ class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
         child: StatefulBuilder(
           builder: (ctx, setD) => AlertDialog(
             backgroundColor: C.surface,
-            title: Text(isNew ? (isGift ? 'هدية جديدة' : 'إطار جديد') : 'تعديل', style: kufi(16)),
+            title: Text(isNew ? (isGift ? 'هدية جديدة' : 'منتج متجر جديد') : 'تعديل', style: kufi(16)),
             content: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 if (isNew) TextField(controller: id, style: plex(13), decoration: dec('المعرّف (a-z و 0-9 و _)')),
@@ -87,7 +98,21 @@ class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
                   ),
                   TextField(controller: icon, style: plex(13), decoration: dec('مسار الأيقونة (مثل gifts/crown.webp)')),
                 ],
-                TextField(controller: effect, style: plex(13), decoration: dec(isGift ? 'مسار تأثير SVGA (مثل gifts/crown.svga)' : 'مسار إطار SVGA (مثل frames/vip7.svga)')),
+                if (available.isNotEmpty)
+                  DropdownButtonFormField<String>(
+                    value: available.any((s) => s['id'] == sectionId) ? sectionId : null,
+                    isExpanded: true,
+                    dropdownColor: C.surface2,
+                    decoration: dec(isGift ? 'قسم الهدية' : 'قسم المتجر'),
+                    items: [
+                      for (final section in available)
+                        DropdownMenuItem(value: section['id'] as String, child: Text(section['nameAr'] as String)),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setD(() => sectionId = value);
+                    },
+                  ),
+                TextField(controller: effect, style: plex(13), decoration: dec(isGift ? 'مسار تأثير SVGA (مثل gifts/crown.svga)' : 'مسار المنتج SVGA (مثل frames/vip7.svga)')),
                 SwitchListTile(
                   value: active,
                   onChanged: (v) => setD(() => active = v),
@@ -116,7 +141,7 @@ class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
     String? nz(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
     final body = <String, Object?>{
       'nameAr': ar.text.trim(), 'nameEn': en.text.trim(), 'priceCoins': p, 'sortOrder': so, 'active': active,
-      if (isGift) ...{'tier': tier, 'iconPath': nz(icon), 'effectPath': nz(effect)} else 'assetPath': nz(effect),
+      if (isGift) ...{'tier': tier, 'iconPath': nz(icon), 'effectPath': nz(effect), 'sectionId': sectionId} else ...{'assetPath': nz(effect), 'sectionId': sectionId},
     };
     try {
       await Api.i.put('/admin/${isGift ? 'gifts' : 'frames'}/$itemId', body: body);
@@ -196,6 +221,127 @@ class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
     }
   }
 
+  Future<void> _editCatalogSection({required bool isGift, Map? item}) async {
+    final isNew = item == null;
+    final id = TextEditingController(text: item?['id'] as String?);
+    final name = TextEditingController(text: item?['nameAr'] as String?);
+    final icon = TextEditingController(text: item?['iconPath'] as String?);
+    final sort = TextEditingController(text: '${item?['sortOrder'] ?? 0}');
+    var kind = item?['kind'] as String? ?? 'avatar';
+    var active = item?['active'] as bool? ?? true;
+    Map<String, Object?>? result;
+    final route = DialogRoute<Map<String, Object?>>(
+        context: context,
+        builder: (dialog) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: StatefulBuilder(builder: (context, refresh) {
+            return AlertDialog(
+              title: Text(isNew ? 'إضافة قسم' : 'تعديل القسم'),
+              content: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (isNew)
+                    TextField(controller: id, decoration: const InputDecoration(labelText: 'معرّف القسم بالإنجليزية')),
+                  TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم القسم')),
+                  TextField(
+                    controller: icon,
+                    decoration: const InputDecoration(
+                      labelText: 'مسار الأيقونة أو رابط HTTPS',
+                      helperText: 'اتركه فارغاً لاستخدام الأيقونة الافتراضية',
+                    ),
+                  ),
+                  TextField(
+                    controller: sort,
+                    keyboardType: const TextInputType.numberWithOptions(signed: true),
+                    decoration: const InputDecoration(labelText: 'الترتيب'),
+                  ),
+                  if (!isGift)
+                  DropdownButtonFormField<String>(
+                    value: kind,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'نوع التأثير'),
+                    items: [
+                      for (final entry in storeEffectNames.entries)
+                        if (!isNew || entry.key != 'home')
+                          DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+                    ],
+                    onChanged: !isNew ? null : (value) {
+                      if (value != null) refresh(() => kind = value);
+                    },
+                  ),
+                  SwitchListTile(
+                    title: Text(isGift ? 'إظهار القسم في الهدايا' : 'إظهار القسم في المتجر'),
+                    value: active,
+                    onChanged: (value) => refresh(() => active = value),
+                  ),
+                ]),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialog, <String, Object?>{
+                    'id': id.text.trim(),
+                    'nameAr': name.text.trim(),
+                    'iconPath': icon.text.trim(),
+                    'sortOrder': int.tryParse(sort.text.trim()),
+                    'kind': kind,
+                    'active': active,
+                    'createOnly': isNew,
+                  }),
+                  child: const Text('حفظ'),
+                ),
+              ],
+            );
+          }),
+        ),
+    );
+    try {
+      result = await Navigator.of(context).push(route);
+    } finally {
+      await route.completed;
+      id.dispose();
+      name.dispose();
+      icon.dispose();
+      sort.dispose();
+    }
+    if (result == null || !mounted) return;
+    final sectionId = result.remove('id') as String;
+    if (!RegExp(r'^[a-z0-9_]{2,32}$').hasMatch(sectionId) ||
+        (result['nameAr'] as String).isEmpty || result['sortOrder'] == null) {
+      toast(context, 'تحقق من معرّف القسم واسمه وترتيبه');
+      return;
+    }
+    try {
+      await Api.i.put('/admin/${isGift ? 'gift-sections' : 'store-sections'}/$sectionId', body: result);
+      if (!mounted) return;
+      toast(context, 'تم حفظ القسم');
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, _msg(e));
+    }
+  }
+
+  Widget _catalogSections({required bool isGift}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(children: [
+        Expanded(child: Text(isGift ? 'أقسام الهدايا' : 'أقسام المتجر', style: kufi(15))),
+        IconButton(
+          tooltip: 'إضافة قسم',
+          onPressed: () => _editCatalogSection(isGift: isGift),
+          icon: const Icon(Icons.add_rounded, color: C.amber),
+        ),
+      ]),
+      for (final section in isGift ? giftSections : sections)
+        ListTile(
+          title: Text(section['nameAr'] as String, style: plex(14)),
+          subtitle: Text(section['active'] == true ? 'ظاهر' : 'مخفي', style: plex(12)),
+          trailing: const Icon(Icons.edit_outlined, size: 18),
+          onTap: () => _editCatalogSection(isGift: isGift, item: section),
+        ),
+      const SizedBox(height: 16),
+    ],
+  );
+
   Widget _mediaSection(String title, bool isTheme, List<Map> items) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text(title, style: kufi(15))),
@@ -226,6 +372,11 @@ class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
   String _msg(ApiException e) {
     switch (e.code) {
       case 'invalid_path': return 'المسار غير صالح: حروف إنجليزية وأرقام و / و . و _ و - فقط، أو رابط https كامل';
+      case 'section_exists': return 'معرّف القسم مستخدم بالفعل';
+      case 'invalid_gift_section': return 'اختر قسماً صالحاً للهدية';
+      case 'invalid_store_section': return 'اختر قسماً متاحاً للمنتج';
+      case 'invalid_store_asset': return 'أضف مسار ملف SVGA صالح لهذا المنتج';
+      case 'invalid_store_kind': return 'نوع المنتج ثابت بعد إضافته';
       case 'invalid_id': return 'المعرّف غير صالح';
       case 'missing_fields': return 'الاسمان والسعر مطلوبة للعنصر الجديد';
       case 'invalid_price': return 'السعر يجب أن يكون عدداً صحيحاً موجباً';
@@ -318,8 +469,10 @@ class _AdminCatalogScreenState extends State<AdminCatalogScreen> {
                           )
                         else
                           Padding(padding: const EdgeInsets.only(bottom: 14), child: Text('أساس الروابط: $base', style: plex(11.5, color: C.muted))),
+                        _catalogSections(isGift: true),
                         _section('الهدايا', true, gifts!),
-                        _section('الإطارات', false, frames!),
+                        _catalogSections(isGift: false),
+                        _section('منتجات المتجر', false, frames!),
                         _mediaSection('سمات الغرف', true, themes),
                         _mediaSection('مكتبة الموسيقى', false, tracks),
                       ]),

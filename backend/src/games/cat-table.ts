@@ -1,3 +1,4 @@
+import { recordWinNotice } from '../rooms/notices.js';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { badRequest, conflict } from '../errors.js';
@@ -83,11 +84,17 @@ export class CatTableService {
     const house = await this.houseId(c);
     for (const r of open.rows) {
       const rid = Number(r.round_id), item = Number(r.item);
-      const wins = await c.query('SELECT uid, amount FROM cat_bets WHERE round_id = $1 AND item = $2 ORDER BY uid', [rid, item]);
+      const wins = await c.query(
+        `SELECT uid, SUM(amount) AS stake, SUM(amount) FILTER (WHERE item=$2) AS amount
+         FROM cat_bets WHERE round_id=$1 GROUP BY uid HAVING bool_or(item=$2) ORDER BY uid`, [rid, item]);
       for (const w of wins.rows) {
         const payout = Number(w.amount) * ITEMS[item]!.m;
         const wid = await this.wallet(c, w.uid as string);
         await this.move(c, `cat:${rid}:${w.uid}:payout`, house, wid, payout, { kind: 'cat', round: rid, uid: w.uid, item, payout });
+        const net = payout - Number(w.stake);
+        if (net > 0 && nowMs - (rid * CYCLE_MS + BET_MS) < 120_000) {
+          await recordWinNotice(c, {key: `cat:${rid}:${w.uid}`, uid: w.uid, roomId: null, amount: net});
+        }
       }
       await c.query('UPDATE cat_rounds SET settled = true WHERE round_id = $1', [rid]);
     }

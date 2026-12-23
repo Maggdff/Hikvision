@@ -10,6 +10,8 @@ import '../core/models.dart';
 import '../core/profiles.dart';
 import '../core/vip_styles.dart';
 import 'admin_catalog_screen.dart';
+import 'admin_banners_screen.dart';
+import 'admin_room_notices_screen.dart';
 import 'room_reports.dart';
 import 'edit_profile_screen.dart';
 import 'games_hub_screen.dart';
@@ -42,6 +44,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   LevelInfo? wealth, charm;
   String? frame;
   bool isAdmin = false;
+  bool canManageBanners = false;
   String? error;
   bool loading = true;
   bool _loaded = false; // أول تحميل فقط يعرض مؤشر التحميل؛ التحديثات اللاحقة تبقي المحتوى ثابتاً بلا وميض
@@ -82,6 +85,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         following = (so['followingCount'] as num).toInt();
         frame = me['frame'] as String?;
         isAdmin = (me['isAdmin'] ?? false) as bool;
+        canManageBanners = me['canManageBanners'] as bool? ?? isAdmin;
         loading = false;
         _loaded = true;
       });
@@ -394,6 +398,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     _divider,
                     _row(Icons.card_giftcard_rounded, Y.gold, 'عملات تجريبية (50,000)', onTap: _testCoins),
                     _divider,
+                    if (canManageBanners) ...[
+                      _row(Icons.campaign_outlined, Y.sub, 'إدارة الإعلانات',
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminBannersScreen()))),
+                      _divider,
+                      _row(Icons.notifications_active_outlined, Y.sub, 'إشعارات الغرف',
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminRoomNoticesScreen()))),
+                      _divider,
+                    ],
                     _row(Icons.tune_rounded, Y.sub, 'إدارة المحتوى (هدايا، إطارات، سمات، موسيقى)', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminCatalogScreen()))),
                   ],
                 ]),

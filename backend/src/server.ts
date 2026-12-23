@@ -281,6 +281,8 @@ if (!configured) {
         .map((s) => s.trim())
         .filter(Boolean),
 
+      bannerAdminUid: process.env.BANNER_ADMIN_UID?.trim() || undefined,
+
       // Administrator roles
       consoleRoles: parseRoles(
         process.env.CONSOLE_ROLES,

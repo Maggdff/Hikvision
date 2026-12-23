@@ -112,11 +112,11 @@ export class RoomService {
 
   private async openRoom(q: pg.Pool | pg.PoolClient, roomId: string, lock = false) {
     const r = await q.query(
-      `SELECT id, owner_uid, max_seats, (password_hash IS NOT NULL) AS is_private FROM rooms WHERE id = $1 AND status = 'open' ${lock ? 'FOR UPDATE' : ''}`,
+      `SELECT id, owner_uid, title, max_seats, entry_locked, (password_hash IS NOT NULL) AS is_private FROM rooms WHERE id = $1 AND status = 'open' ${lock ? 'FOR UPDATE' : ''}`,
       [roomId],
     );
     if (!r.rows[0]) throw notFound('room_not_found');
-    return r.rows[0] as { id: string; owner_uid: string; max_seats: number; is_private: boolean };
+    return r.rows[0] as { id: string; owner_uid: string; title: string; max_seats: number; entry_locked: boolean; is_private: boolean };
   }
 
   private async assertNotBanned(q: pg.Pool | pg.PoolClient, roomId: string, uid: string) {
@@ -493,15 +493,25 @@ export class RoomService {
 
   // ---------- الانضمام ----------
 
-  async join(uid: string, roomId: string, password: string | null = null) {
+  private async admit(uid: string, roomId: string, password?: string | null) {
     const room = await this.openRoom(this.pool, roomId);
     await this.assertNotBanned(this.pool, roomId, uid);
     const role = await this.roleOf(this.pool, roomId, uid);
-    if (room.is_private && role !== 'owner') await this.checkPassword(roomId, uid, password);
-    if (role === 'member' && !(await this.hasAccess(this.pool, roomId, uid))) {
-      const lk = await this.pool.query('SELECT entry_locked FROM rooms WHERE id = $1', [roomId]);
-      if (lk.rows[0]?.entry_locked) throw forbidden('room_closed_to_new');
+    if (room.entry_locked && role === 'member' && !(await this.hasAccess(this.pool, roomId, uid))) {
+      throw forbidden('room_closed_to_new');
     }
+    const requiresPassword = room.is_private && role !== 'owner';
+    if (requiresPassword && password !== undefined) await this.checkPassword(roomId, uid, password);
+    return { room, role, requiresPassword };
+  }
+
+  async noticeDestination(uid: string, roomId: string, password?: string | null) {
+    const { room, requiresPassword } = await this.admit(uid, roomId, password);
+    return { id: room.id, title: room.title, requiresPassword };
+  }
+
+  async join(uid: string, roomId: string, password: string | null = null) {
+    const { role } = await this.admit(uid, roomId, password);
     await this.pool.query(
       'INSERT INTO room_access(room_id, uid) VALUES ($1,$2) ON CONFLICT DO NOTHING',
       [roomId, uid],
@@ -521,11 +531,14 @@ export class RoomService {
       const mode = await this.entryMode(uid);
       const mystery = mode === 'mystery' && (await this.perk(uid, 'elite_stealth'));
       const car = mystery || mode === 'invisible' ? null : await this.entryCar(uid);
-      if (mode !== 'invisible' && (mystery || car || (await this.perk(uid, 'entry_effects')))) {
+      const custom = mystery || mode === 'invisible' ? null : (await this.pool.query(
+        `SELECT f.asset_path, f.updated_at FROM user_store_effects e JOIN frames f ON f.id=e.item_id
+         WHERE e.uid=$1 AND e.kind='entry' AND f.active AND f.asset_path IS NOT NULL`, [uid])).rows[0];
+      if (mode !== 'invisible' && (mystery || car || custom || (await this.perk(uid, 'entry_effects')))) {
         const noHide = await this.perk(uid, 'no_hide_entry');
         const entry = await this.pool.query(
           `INSERT INTO room_messages(room_id, uid, body, kind, meta) VALUES ($1,$2,$3,'entry',$4) RETURNING id`,
-          [roomId, mystery ? 'mystery' : uid, mystery ? 'دخل رجل غامض الغرفة للتو' : 'دخل الغرفة', JSON.stringify({ mystery, noHide, carUrl: car?.carUrl ?? null, carPreset: car?.carPreset ?? null })],
+          [roomId, mystery ? 'mystery' : uid, mystery ? 'دخل رجل غامض الغرفة للتو' : 'دخل الغرفة', JSON.stringify({ mystery, noHide, carUrl: car?.carUrl ?? null, carPreset: car?.carPreset ?? null, entryAssetPath: custom?.asset_path, entryUpdatedAt: custom?.updated_at })],
         );
         entryMessageId = Number(entry.rows[0].id);
       }
