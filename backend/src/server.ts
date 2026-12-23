@@ -348,7 +348,14 @@ if (!configured) {
               to_regclass('public.gifts') IS NOT NULL AND
               to_regclass('public.ledger_entries') IS NOT NULL AND
               to_regclass('public.dm_messages') IS NOT NULL AND
-              to_regclass('public.user_photos') IS NOT NULL
+              to_regclass('public.user_photos') IS NOT NULL AND
+              to_regclass('public.private_connections') IS NOT NULL AND
+              to_regclass('public.store_sections') IS NOT NULL AND
+              to_regclass('public.gift_sections') IS NOT NULL AND
+              to_regclass('public.room_notice_rules') IS NOT NULL AND
+              EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = 'public' AND table_name = 'banners'
+                         AND column_name = 'target_url')
             AS ok
           `);
 

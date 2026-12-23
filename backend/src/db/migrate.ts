@@ -20,7 +20,10 @@ export async function migrate(connectionString: string): Promise<string[]> {
       `CREATE TABLE IF NOT EXISTS schema_migrations (
          name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
     );
-    const embedded = process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'feature/voiceup-console';
+    const previewBranch = process.env.VERCEL_GIT_COMMIT_REF;
+    // Vercel's function bundle can omit the loose SQL files.
+    const embedded = process.env.VERCEL_ENV === 'preview' &&
+      (previewBranch === 'feature/voiceup-console' || previewBranch === 'migration/vercel-staging');
     const files = embedded ? Object.keys(bundled).sort() : (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
     for (const file of files) {
       const done = await client.query('SELECT 1 FROM schema_migrations WHERE name = $1', [file]);
