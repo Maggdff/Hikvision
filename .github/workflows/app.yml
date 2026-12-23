@@ -85,6 +85,23 @@ jobs:
           open(p, 'w', encoding='utf-8').write(s)
           PY
 
+      - name: Update Android Gradle plugin for WebView
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          for path in (Path('android/settings.gradle.kts'), Path('android/settings.gradle')):
+              if path.is_file():
+                  config = path.read_text(encoding='utf-8')
+                  config = re.sub(
+                      r"(com\.android\.application[\x22\x27]\)?\s+version\s+[\x22\x27])8\.1\.0(?=[\x22\x27])",
+                      r"\g<1>8.1.4",
+                      config,
+                  )
+                  path.write_text(config, encoding='utf-8')
+          PY
+
       - name: Set minSdk 23
         run: |
           python3 - <<'PY'
