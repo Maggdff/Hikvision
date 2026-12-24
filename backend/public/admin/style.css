@@ -5,6 +5,7 @@ body.dark dialog,
 body.dark article,
 body.dark .tile,
 body.dark input,
+body.dark textarea,
 body.dark select,
 body.dark table {
   background: #182137;
@@ -130,6 +131,7 @@ label {
   font-weight: bold;
 }
 input,
+textarea,
 button,
 select {
   font: inherit;
@@ -137,6 +139,7 @@ select {
   padding: 10px 16px;
 }
 input,
+textarea,
 select {
   width: 100%;
   margin-top: 5px;
@@ -290,3 +293,12 @@ dialog::backdrop {
     font-size: 24px;
   }
 }
+
+textarea { resize: vertical; }
+dialog { max-height: 90vh; overflow: auto; }
+dialog details { display: block; margin-bottom: 18px; }
+dialog summary { color: #634ec7; cursor: pointer; font-weight: bold; }
+body.dark summary { color: #b8d6ff; }
+dialog details div { padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog details img { display: block; border-radius: 12px; }
+dialog input[type='file'] { max-width: 100%; }

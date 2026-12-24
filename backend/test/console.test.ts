@@ -16,13 +16,16 @@ describe.skipIf(!url)('console', () => {
   const app = buildApp({
     pool,
     voice: { closeRoom: async () => {} } as unknown as VoiceProvider,
-    verifier: { verify: async (uid) => ({ uid, name: 'Sample', mfa: uid !== 'weak', signedAt: 1234567890 }) },
-    requireAdminMfa: true,
-    adminUids: ['owner', 'weak', 'manager'],
-    bannerAdminUid: 'owner',
+    verifier: {
+      verify: async (uid) => ({
+        uid: uid === 'owner-password' ? 'owner' : uid,
+        signInProvider: uid === 'owner-password' ? 'password' : 'google.com',
+        name: 'Sample',
+        signedAt: 1234567890,
+      }),
+    },
     consoleRoles: {
       owner: 'owner',
-      weak: 'owner',
       manager: 'manager',
       accountant: 'accountant',
       moderator: 'moderator',
@@ -50,26 +53,17 @@ describe.skipIf(!url)('console', () => {
     await app.close();
     await pool.end();
   });
-  it('requires staff + second factor', async () => {
-    for (const u of ['member', 'weak']) expect((await call(u, 'admin/session')).statusCode).toBe(403);
-    expect((await call('owner', 'admin/grants', {}, 'POST')).statusCode).toBe(403);
-  });
-  it('maps mobile content management to existing staff roles and preserves owner and MFA checks', async () => {
-    for (const route of ['admin/banners', 'admin/room-notices']) {
-      expect((await call('owner', route)).statusCode).toBe(200);
-      expect((await call('weak', route)).json().error).toBe('staff_access_denied');
-      expect((await call('manager', route)).json().error).toBe('admin_only');
-      expect((await call('moderator', route)).json().error).toBe('staff_access_denied');
+  it('accepts verified staff and rejects members and direct grants', async () => {
+    expect((await call('member', 'admin/session')).statusCode).toBe(403);
+    expect((await call('owner-password', 'admin/session')).statusCode).toBe(403);
+    const session = await call('owner', 'admin/session');
+    expect(session.statusCode).toBe(200);
+    expect(session.json().sections).toEqual(expect.arrayContaining(['banners', 'notices', 'giftSections', 'storeSections']));
+    for (const path of ['banners', 'room-notices']) {
+      expect((await call('manager', 'admin/' + path)).statusCode).toBe(200);
+      expect((await call('support', 'admin/' + path)).statusCode).toBe(403);
     }
-    expect((await call('owner', 'admin/store-sections/frames', {
-      nameAr: 'الإطارات', kind: 'avatar', active: true, sortOrder: 10,
-    })).statusCode).toBe(204);
-    expect((await call('manager', 'admin/gift-sections/small', {
-      nameAr: 'خفيفة', active: true, sortOrder: 10,
-    })).statusCode).toBe(204);
-    expect((await call('moderator', 'admin/gift-sections/small', {
-      nameAr: 'خفيفة', active: true, sortOrder: 10,
-    })).json().error).toBe('staff_access_denied');
+    expect((await call('owner', 'admin/grants', {}, 'POST')).statusCode).toBe(403);
   });
   const all =
     'rooms pk sanctions ledger packages purchases giftsLog rounds audit requests agencies contracts tickets banners analytics users games words deletions activity usage popular revenue sessions alerts monthly hosts online'.split(
@@ -94,6 +88,32 @@ describe.skipIf(!url)('console', () => {
       }
     });
   }
+  it('reports database readiness without exposing identities', async () => {
+    const result = await app.inject({ method: 'GET', url: '/health/public-ids' });
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toEqual({ status: 'ok' });
+  });
+  it('only the owner can assign a free ID, with immediate profile refresh and an audit trail', async () => {
+    const path = 'admin/console/users/member';
+    const { publicId: current, roomPublicId } = (await call('member', 'me')).json();
+    const other = (await call('other', 'me')).json();
+    const free = (await pool.query('SELECT n FROM generate_series(111111,111150) n EXCEPT SELECT public_id FROM public_ids LIMIT 1')).rows[0].n;
+    const data = { action: 'assignPublicId', current, publicId: free };
+    for (const role of ['member', 'manager', 'support', 'accountant', 'moderator'])
+      expect((await call(role, path, data)).statusCode).toBe(403);
+    for (const publicId of [0, 99999, 1000000, 111111.5, current])
+      expect((await call('owner', path, { ...data, publicId })).statusCode).toBe(400);
+    for (const publicId of [roomPublicId, other.publicId, other.roomPublicId])
+      expect((await call('owner', path, { ...data, publicId })).statusCode).toBe(409);
+    const saved = await call('owner', path, data);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await call('member', 'me')).json()).toMatchObject({ publicId: free, roomPublicId });
+    expect((await call('other', 'users/member/social')).json().publicId).toBe(free);
+    expect((await call('owner', 'admin/console/users?q=' + free)).json().rows).toContainEqual(
+      expect.objectContaining({ uid: 'member', public_id: free }));
+    expect((await call('owner', path, data)).statusCode).toBe(409);
+    expect((await pool.query("SELECT target FROM console_audit WHERE action='assignPublicId'")).rowCount).toBe(1);
+  });
   it('posts once under competing approvals', async () => {
     const path = 'admin/console/requests/' + randomUUID();
     const body = { action: 'request', recipient: 'member', amount: 77, reason: 'test promotion' };
@@ -138,9 +158,17 @@ describe.skipIf(!url)('console', () => {
     expect((await call('manager', put + 'contracts/new', body)).statusCode).toBe(400);
     expect((await call('manager', put + 'contracts/new', { ...body, pct: 12.75 })).statusCode).toBe(200);
     expect(
-      (await call('manager', put + 'banners/new', { title: 'Test', active: true, sortOrder: 1 })).statusCode,
+      (await call('manager', put + 'banners/new', {
+        title: 'Test', subtitle: 'Banner details', active: true, sortOrder: 1,
+      })).statusCode,
     ).toBe(200);
-    expect((await call('member', 'banners')).body).toContain('Test');
+    const banner = (await call('member', 'banners')).json().banners
+      .find((entry: { title: string }) => entry.title === 'Test');
+    expect(banner).toMatchObject({ id: expect.any(Number), subtitle: 'Banner details' });
+    expect((await call('member', 'banners/' + banner.id)).json()).toMatchObject({
+      pageTitle: 'Test',
+      pageBody: 'Banner details',
+    });
   });
   it('enforces and revokes account ban', async () => {
     const base = 'admin/console/sanctions/';

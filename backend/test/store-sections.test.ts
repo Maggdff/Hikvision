@@ -54,9 +54,11 @@ describe.skipIf(!url)('store sections and equipped effects', () => {
 
     const product = { nameAr: 'زينة المايك', nameEn: 'Mic Trim', priceCoins: 100, assetPath: 'effects/mic.svga', sectionId: 'mic_collection' };
     expect((await api(admin, 'PUT', '/admin/frames/custom_mic', product)).statusCode).toBe(204);
+    expect((await api(admin, 'PUT', '/admin/frames/custom_mic', { ...product, createOnly: true, priceCoins: 999 })).statusCode).toBe(409);
+    expect((await api(admin, 'PUT', '/admin/frames/custom_mic', { minVip: 13, priceCoins: 999 })).statusCode).toBe(400);
     expect((await api(admin, 'PUT', '/admin/frames/custom_mic', { sectionId: 'frames' })).statusCode).toBe(400);
     expect((await api(buyer, 'GET', '/store/catalog')).json().items).toContainEqual(expect.objectContaining({
-      id: 'custom_mic', sectionId: 'mic_collection', kind: 'mic', listed: true,
+      id: 'custom_mic', sectionId: 'mic_collection', kind: 'mic', priceCoins: 100, listed: true,
     }));
     expect((await api(admin, 'PUT', endpoint, { ...setup, nameAr: 'مايك مميز', active: false, iconPath: '', createOnly: false })).statusCode).toBe(204);
     catalog = (await api(buyer, 'GET', '/store/catalog')).json();

@@ -20,12 +20,14 @@ import { ExtrasService } from './extras/service.js';
 import { PhotoService, type ObjectStore } from './photos/service.js';
 import { RoomService } from './rooms/service.js';
 import { RoomReports } from './rooms/reports.js';
+import { uploadSvga } from './photos/svga.js';
 import { RoomNotices } from './rooms/notices.js';
 import { registerConsole, type Role, enforceConsole } from './console.js';
 import { PkService } from './rooms/pk.js';
 import type { VoiceProvider } from './voice.js';
 
 export interface AppDeps {
+  allowStagingTestCoins?: boolean;
   pool: pg.Pool;
   verifier: TokenVerifier;
   voice: VoiceProvider;
@@ -33,8 +35,6 @@ export interface AppDeps {
   adminUids?: string[];
   bannerAdminUid?: string;
   consoleRoles?: Record<string, Role>;
-  requireAdminMfa?: boolean;
-  allowStagingTestCoins?: boolean;
   /** أساس روابط أصول الهدايا/الإطارات (Cloudflare R2/CDN)، مثل https://cdn.example.com */
   assetsBaseUrl?: string;
   /** تخزين صور الملف (Supabase). غير مضبوط = ميزة الصور معطلة (503). */
@@ -48,6 +48,8 @@ export interface AppDeps {
 declare module 'fastify' {
   interface FastifyRequest {
     uid: string;
+    publicId: number;
+    roomPublicId: number;
     staffRole?: Role;
   }
 }
@@ -91,6 +93,20 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
   });
 
   if (!deps) return app;
+
+  app.get('/health/public-ids', async (_req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      const result = await deps.pool.query(`SELECT
+        EXISTS (SELECT 1 FROM schema_migrations WHERE name='048_public_ids.sql')
+        AND to_regprocedure('reserve_public_id(text,text)') IS NOT NULL
+        AND room_public_id(NULL::text) IS NULL
+        AND has_table_privilege('public_ids','UPDATE') AND has_table_privilege('public_ids','INSERT')
+        AND has_table_privilege('console_audit','INSERT') AS ok`);
+      if (result.rows[0]?.ok) return { status: 'ok' };
+    } catch { /* Never expose connection or schema details. */ }
+    return reply.status(503).send({ status: 'unavailable' });
+  });
 
   const links = new Connections(deps.pool, deps.voice);
   const rooms = new RoomService(deps.pool, deps.voice, (e) => app.log.error({ err: e }, 'voice sync failed'));
@@ -150,7 +166,7 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
     app.addContentTypeParser(t, { parseAs: 'buffer', bodyLimit: 1_550_000 }, (_req, body, done) => done(null, body));
   }
   const catalog = new CatalogService(deps.pool, deps.assetsBaseUrl ?? '');
-  const notices = new RoomNotices(deps.pool, (path, at) => catalog.url(path, at), deps.photoStore);
+  const notices = new RoomNotices(deps.pool, (path, at) => catalog.url(path, at));
   const banners = new BannerService(deps.pool, (path, at) => catalog.url(path, at));
   app.get<{ Params: { id: string } }>('/ads/:id', async (req, reply) => {
     reply.header('cache-control', 'no-store');
@@ -167,11 +183,14 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
   const canManageBanners = (uid: string) =>
     admins.has(uid) && (!deps.bannerAdminUid || deps.bannerAdminUid === uid);
   const requireBannerAdmin = (uid: string) => {
-    if (!canManageBanners(uid)) throw forbidden('admin_only');
+    if (!deps.consoleRoles && !canManageBanners(uid)) throw forbidden('admin_only');
   };
 
   // كل مسارات /v1 تتطلب Firebase ID Token صالحاً
   app.register(async (api) => {
+    const ids = new Map<string, { publicId: number; roomPublicId: number }>();
+    api.decorateRequest('publicId', 0);
+    api.decorateRequest('roomPublicId', 0);
     api.decorateRequest('uid', '');
     api.addHook('preHandler', async (req: FastifyRequest) => {
       const h = req.headers.authorization;
@@ -179,6 +198,24 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       const identity = await deps.verifier.verify(h.slice(7)).catch(() => { throw new HttpError(401, 'unauthenticated'); });
       req.uid = identity.uid;
       if (deps.consoleRoles) await enforceConsole(req, identity, deps);
+      // A special ID can be assigned on another server. Refresh it on every profile read.
+      const profile = req.routeOptions.url === '/v1/me' || req.routeOptions.url === '/v1/users/:uid/social';
+      let pair = profile ? undefined : ids.get(req.uid);
+      if (!pair) {
+        // Both reservations commit together. Only verified identities can allocate IDs.
+        try {
+          const result = await deps.pool.query<{ publicId: number; roomPublicId: number }>(
+            `SELECT reserve_public_id($1,'user') AS "publicId", reserve_public_id($1,'room') AS "roomPublicId"`, [req.uid]);
+          pair = result.rows[0]!;
+        } catch (error) {
+          if ((error as { code?: string }).code === 'P6001') throw new HttpError(503, 'public_ids_exhausted');
+          throw error;
+        }
+        if (ids.size >= 10000) ids.delete(ids.keys().next().value!);
+        ids.set(req.uid, pair);
+      }
+      req.publicId = pair.publicId;
+      req.roomPublicId = pair.roomPublicId;
     });
 
     if (deps.consoleRoles) registerConsole(api, deps, rooms, tracks, economy);
@@ -260,7 +297,7 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       adminOnly(req.uid);
       const body = (req.body ?? {}) as Record<string, unknown>;
       await catalog.upsertGift(req.params.id, body);
-      await catalog.setMinVip('gifts', req.params.id, body.minVip);
+      await catalog.setGiftMinVip(req.params.id, body.minVip);
       purgeCdn(deps.assetsBaseUrl ?? '', [body.iconPath, body.effectPath]);
       return reply.status(204).send();
     });
@@ -283,11 +320,14 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       await catalog.upsertStoreSection(req.params.id, (req.body ?? {}) as Record<string, unknown>);
       return reply.status(204).send();
     });
+    api.post('/admin/frames/upload', { bodyLimit: 4_000_000 }, async (req, reply) => {
+      adminOnly(req.uid);
+      return reply.status(201).send(await uploadSvga(deps.photoStore, req.body, 'store'));
+    });
     api.put<{ Params: { id: string } }>('/admin/frames/:id', async (req, reply) => {
       adminOnly(req.uid);
       const body = (req.body ?? {}) as Record<string, unknown>;
       await catalog.upsertFrame(req.params.id, body);
-      await catalog.setMinVip('frames', req.params.id, body.minVip);
       purgeCdn(deps.assetsBaseUrl ?? '', [body.assetPath]);
       return reply.status(204).send();
     });
@@ -373,7 +413,9 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
     api.get<{ Params: { uid: string } }>('/users/:uid/social', async (req) => {
       const target = uidParam(req.params.uid);
       const c = await social.counts(target);
-      return { followers: c.followers, followingCount: c.following, iFollow: await social.isFollowing(req.uid, target), frame: await economy.frameOf(target), effects: await catalog.equippedEffects([target]) };
+      const publicId = target === req.uid ? req.publicId : (await deps.pool.query(
+        "SELECT public_id FROM public_ids WHERE owner_uid=$1 AND kind='user'", [target])).rows[0]?.public_id ?? null;
+      return { publicId, followers: c.followers, followingCount: c.following, iFollow: await social.isFollowing(req.uid, target), frame: await economy.frameOf(target), effects: await catalog.equippedEffects([target]) };
     });
     // إحصاءات الملف: زوّار، أصدقاء (متابعة متبادلة)، متابَعون، معجبون. زيارة ملف غيرك تُسجَّل مرة لكل زائر.
     api.get<{ Params: { uid: string } }>('/users/:uid/stats', async (req) => {
@@ -414,7 +456,7 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       await economy.equipFrame(req.uid, b.frameId as string | null);
       return reply.status(204).send();
     });
-    api.get('/me', async (req) => ({ uid: req.uid, isAdmin: admins.has(req.uid), canManageBanners: canManageBanners(req.uid), frame: await economy.frameOf(req.uid), vip: (await vip.mine(req.uid))?.level ?? null }));
+    api.get('/me', async (req) => ({ uid: req.uid, publicId: req.publicId, roomPublicId: req.roomPublicId, isAdmin: admins.has(req.uid), canManageBanners: canManageBanners(req.uid), frame: await economy.frameOf(req.uid), vip: (await vip.mine(req.uid))?.level ?? null }));
 
     api.get<{ Querystring: { kind?: string } }>('/leaderboard', async (req) => {
       const kind = req.query.kind === 'wealth' ? 'wealth' : req.query.kind === 'charm' ? 'charm' : null;
@@ -627,7 +669,7 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
     });
     api.post('/admin/room-notices/upload', { bodyLimit: 4_000_000 }, async (req, reply) => {
       requireBannerAdmin(req.uid);
-      return reply.status(201).send(await notices.upload(req.body));
+      return reply.status(201).send(await uploadSvga(deps.photoStore, req.body, 'room-notices'));
     });
     api.post('/admin/room-notices/rules', async (req, reply) => {
       requireBannerAdmin(req.uid);
