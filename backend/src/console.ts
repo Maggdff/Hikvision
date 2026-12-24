@@ -466,7 +466,10 @@ export function registerConsole(
         num(b.sortOrder, -1000, 1000),
       ];
       if (id === 'new')
-        await db.query('INSERT INTO banners(title,subtitle,active,sort_order) VALUES($1,$2,$3,$4)', values);
+        await db.query(
+          'INSERT INTO banners(title,subtitle,active,sort_order,page_title,page_body) VALUES($1,$2,$3,$4,$1,$2)',
+          values,
+        );
       else if (
         !(
           await db.query('UPDATE banners SET title=$1,subtitle=$2,active=$3,sort_order=$4 WHERE id=$5', [

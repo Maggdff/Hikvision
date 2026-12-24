@@ -119,9 +119,17 @@ describe.skipIf(!url)('console', () => {
     expect((await call('manager', put + 'contracts/new', body)).statusCode).toBe(400);
     expect((await call('manager', put + 'contracts/new', { ...body, pct: 12.75 })).statusCode).toBe(200);
     expect(
-      (await call('manager', put + 'banners/new', { title: 'Test', active: true, sortOrder: 1 })).statusCode,
+      (await call('manager', put + 'banners/new', {
+        title: 'Test', subtitle: 'Banner details', active: true, sortOrder: 1,
+      })).statusCode,
     ).toBe(200);
-    expect((await call('member', 'banners')).body).toContain('Test');
+    const banner = (await call('member', 'banners')).json().banners
+      .find((entry: { title: string }) => entry.title === 'Test');
+    expect(banner).toMatchObject({ id: expect.any(Number), subtitle: 'Banner details' });
+    expect((await call('member', 'banners/' + banner.id)).json()).toMatchObject({
+      pageTitle: 'Test',
+      pageBody: 'Banner details',
+    });
   });
   it('enforces and revokes account ban', async () => {
     const base = 'admin/console/sanctions/';

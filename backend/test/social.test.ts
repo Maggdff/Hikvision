@@ -46,9 +46,9 @@ d('social: follows, followed-rooms feed, banners (Postgres)', () => {
     expect((await call('uid-a', 'PUT', '/follows/uid-b')).statusCode).toBe(204);
     expect((await call('uid-c', 'PUT', '/follows/uid-b')).statusCode).toBe(204);
     const b = (await call('uid-a', 'GET', '/users/uid-b/social')).json();
-    expect(b).toEqual({ followers: 2, followingCount: 0, iFollow: true, frame: null });
+    expect(b).toEqual({ followers: 2, followingCount: 0, iFollow: true, frame: null, effects: [] });
     const a = (await call('uid-b', 'GET', '/users/uid-a/social')).json();
-    expect(a).toEqual({ followers: 0, followingCount: 1, iFollow: false, frame: null });
+    expect(a).toEqual({ followers: 0, followingCount: 1, iFollow: false, frame: null, effects: [] });
   });
 
   it('cannot follow yourself; unfollow removes', async () => {
@@ -75,14 +75,17 @@ d('social: follows, followed-rooms feed, banners (Postgres)', () => {
     expect((await call('uid-nobody', 'GET', '/rooms?scope=following')).json().rooms).toEqual([]);
   });
 
-  it('banners: empty by default, only active ones inside their window are listed', async () => {
+  it('banners: empty with no rows, only active ones inside their window are listed', async () => {
     expect((await call('uid-a', 'GET', '/banners')).json().banners).toEqual([]);
-    await pool.query(`INSERT INTO banners(title, subtitle, sort_order) VALUES ('فعالة', 'تفاصيل', 1)`);
-    await pool.query(`INSERT INTO banners(title, active) VALUES ('معطلة', false)`);
-    await pool.query(`INSERT INTO banners(title, ends_at) VALUES ('منتهية', now() - interval '1 day')`);
-    await pool.query(`INSERT INTO banners(title, starts_at) VALUES ('لم تبدأ', now() + interval '1 day')`);
+    await pool.query(`INSERT INTO banners(title, page_title, subtitle, sort_order) VALUES ('فعالة', 'فعالة', 'تفاصيل', 1)`);
+    await pool.query(`INSERT INTO banners(title, page_title, active) VALUES ('معطلة', 'معطلة', false)`);
+    await pool.query(`INSERT INTO banners(title, page_title, ends_at) VALUES ('منتهية', 'منتهية', now() - interval '1 day')`);
+    await pool.query(`INSERT INTO banners(title, page_title, starts_at) VALUES ('لم تبدأ', 'لم تبدأ', now() + interval '1 day')`);
     const b = (await call('uid-a', 'GET', '/banners')).json().banners;
-    expect(b).toEqual([{ id: expect.any(Number), title: 'فعالة', subtitle: 'تفاصيل' }]);
+    expect(b).toEqual([{
+      id: expect.any(Number), title: 'فعالة', subtitle: 'تفاصيل',
+      art: 'events', imageUrl: null, targetUrl: null,
+    }]);
   });
   it('accepts empty JSON on follow/unfollow and rejects malformed JSON on send', async () => {
     const send = (uid: string, method: 'PUT' | 'DELETE' | 'POST', path: string) =>
