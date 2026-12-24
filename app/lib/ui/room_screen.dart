@@ -989,7 +989,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                       Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: kufi(14)),
                       const SizedBox(height: 2),
                       Row(children: [
-                        Text('ID ${s.id.replaceAll('-', '').substring(0, 6).toUpperCase()}', style: plex(10.5, color: C.muted)),
+                        Text('ID ${s.publicId ?? '—'}', style: plex(10.5, color: C.muted)),
                         const SizedBox(width: 10),
                         const Icn(Ic.user, size: 12, color: C.muted),
                         const SizedBox(width: 4),

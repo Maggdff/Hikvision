@@ -2,7 +2,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'authenticator_screen.dart';
 import 'login_methods.dart';
 import 'widgets.dart';
 
@@ -32,12 +31,6 @@ class _AuthScreenState extends State<AuthScreen> {
     });
     try {
       await action();
-    } on FirebaseAuthMultiFactorException catch (e) {
-      try {
-        if (mounted) await resolveAuthenticatorSignIn(context, e.resolver);
-      } on FirebaseAuthException catch (factorError) {
-        if (mounted) setState(() => error = loginError(factorError));
-      }
     } on FirebaseAuthException catch (e) {
       if (mounted) setState(() => error = loginError(e));
     } on PlatformException catch (e) {
@@ -51,19 +44,6 @@ class _AuthScreenState extends State<AuthScreen> {
     await verifyPhone(context, (credential) async {
       await FirebaseAuth.instance.signInWithCredential(credential);
     });
-  }
-
-  Future<void> _existingAccount() async {
-    final fields = await showDialog<(String, String)>(
-      context: context,
-      builder: (_) => const _LegacyLoginDialog(),
-    );
-    if (fields != null) {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: fields.$1,
-        password: fields.$2,
-      );
-    }
   }
 
   @override
@@ -191,13 +171,6 @@ class _AuthScreenState extends State<AuthScreen> {
                                 style:
                                     plex(13, color: const Color(0xFFA12C3E))),
                           if (busy) const LinearProgressIndicator(color: mint),
-                          TextButton(
-                            onPressed:
-                                busy ? null : () => _start(_existingAccount),
-                            child: Text('لدي حساب سابق بالبريد',
-                                style:
-                                    plex(14, w: FontWeight.w600, color: muted)),
-                          ),
                         ],
                       ),
                     ),
@@ -207,57 +180,5 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
           ),
         ),
-      );
-}
-
-class _LegacyLoginDialog extends StatefulWidget {
-  const _LegacyLoginDialog();
-
-  @override
-  State<_LegacyLoginDialog> createState() => _LegacyLoginDialogState();
-}
-
-class _LegacyLoginDialogState extends State<_LegacyLoginDialog> {
-  final email = TextEditingController();
-  final password = TextEditingController();
-
-  @override
-  void dispose() {
-    email.dispose();
-    password.dispose();
-    super.dispose();
-  }
-
-  void submit() {
-    if (email.text.trim().isEmpty || password.text.isEmpty) return;
-    Navigator.pop(context, (email.text.trim(), password.text));
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: const Text('دخول حساب سابق'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('بعد الدخول، اربط طريقة جديدة من ملفك الشخصي.'),
-            TextField(
-              controller: email,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'البريد الإلكتروني'),
-            ),
-            TextField(
-              controller: password,
-              obscureText: true,
-              onSubmitted: (_) => submit(),
-              decoration: const InputDecoration(labelText: 'كلمة المرور'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء')),
-          FilledButton(onPressed: submit, child: const Text('دخول')),
-        ],
       );
 }

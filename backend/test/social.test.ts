@@ -41,14 +41,37 @@ d('social: follows, followed-rooms feed, banners (Postgres)', () => {
   const call = (uid: string | null, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object) =>
     app.inject({ method, url: `/v1${path}`, headers: uid ? { authorization: `Bearer ${uid}` } : {}, payload: body });
 
+  it('reserves distinct six-digit pairs across simultaneous logins and room sessions', async () => {
+    const users = Array.from({ length: 20 }, (_, i) => 'number-' + i);
+    const pairs = await Promise.all([...users, ...users].map(async uid => (await call(uid, 'GET', '/me')).json()));
+    expect(pairs.slice(20)).toEqual(pairs.slice(0, 20));
+    const values = pairs.flatMap(p => [p.publicId, p.roomPublicId]);
+    expect(new Set(values).size).toBe(40);
+    for (const value of values) expect(String(value)).toMatch(/^[1-9][0-9]{5}$/);
+    const uid = 'number-0';
+    const { publicId, roomPublicId } = pairs[0];
+    expect((await call('number-1', 'GET', '/users/number-0/social')).json().publicId).toBe(publicId);
+    const room = (await call(uid, 'POST', '/rooms', { title: 'First' })).json();
+    expect(room.publicId).toBe(roomPublicId);
+    expect((await call(uid, 'GET', '/rooms/' + room.id)).json().publicId).toBe(roomPublicId);
+    expect((await call(uid, 'GET', '/rooms')).json().rooms[0].publicId).toBe(roomPublicId);
+    await call(uid, 'POST', '/rooms/' + room.id + '/close');
+    await app.close();
+    app = buildApp({ pool, verifier: new FakeVerifier(), voice: new FakeVoice() });
+    expect((await call(uid, 'GET', '/me')).json()).toMatchObject({ publicId, roomPublicId });
+    const next = (await call(uid, 'POST', '/rooms', { title: 'Second' })).json();
+    expect(next.id).not.toBe(room.id);
+    expect(next.publicId).toBe(roomPublicId);
+  }, 15000);
+
   it('follow is idempotent and counts are real', async () => {
     expect((await call('uid-a', 'PUT', '/follows/uid-b')).statusCode).toBe(204);
     expect((await call('uid-a', 'PUT', '/follows/uid-b')).statusCode).toBe(204);
     expect((await call('uid-c', 'PUT', '/follows/uid-b')).statusCode).toBe(204);
     const b = (await call('uid-a', 'GET', '/users/uid-b/social')).json();
-    expect(b).toEqual({ followers: 2, followingCount: 0, iFollow: true, frame: null, effects: [] });
+    expect(b).toEqual({ publicId: null, followers: 2, followingCount: 0, iFollow: true, frame: null, effects: [] });
     const a = (await call('uid-b', 'GET', '/users/uid-a/social')).json();
-    expect(a).toEqual({ followers: 0, followingCount: 1, iFollow: false, frame: null, effects: [] });
+    expect(a).toEqual({ publicId: expect.any(Number), followers: 0, followingCount: 1, iFollow: false, frame: null, effects: [] });
   });
 
   it('cannot follow yourself; unfollow removes', async () => {

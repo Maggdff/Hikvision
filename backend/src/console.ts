@@ -18,6 +18,9 @@ const management = [
   'agencies',
   'contracts',
   'banners',
+  'notices',
+  'giftSections',
+  'storeSections',
   'gifts',
   'frames',
   'themes',
@@ -67,6 +70,10 @@ function roleOf(uid: string, deps: AppDeps): Role | undefined {
 const legacy: Record<string, string> = {
   'room-reports': 'reports',
   catalog: 'gifts',
+  'gift-sections': 'giftSections',
+  'store-sections': 'storeSections',
+  'room-notices': 'notices',
+  banners: 'banners',
   gifts: 'gifts',
   frames: 'frames',
   themes: 'themes',
@@ -75,6 +82,12 @@ const legacy: Record<string, string> = {
   settings: 'settings',
   events: 'events',
 };
+function sectionsFor(role: Role, uid: string, deps: AppDeps) {
+  const sections = access[role];
+  if (!deps.bannerAdminUid || uid === deps.bannerAdminUid) return sections;
+  return sections.filter((key) => key !== 'banners' && key !== 'notices');
+}
+
 export async function enforceConsole(
   req: FastifyRequest,
   identity: Awaited<ReturnType<TokenVerifier['verify']>>,
@@ -89,9 +102,8 @@ export async function enforceConsole(
     const resource = route.split('/')[3];
     const section = resource === 'console' ? (req.params as { section?: string }).section : legacy[resource];
     const allowed =
-      role &&
-      (!deps.requireAdminMfa || identity.mfa) &&
-      (route === '/v1/admin/session' || (typeof section === 'string' && access[role].includes(section)));
+      role && identity.signInProvider === 'google.com' &&
+      (route === '/v1/admin/session' || (typeof section === 'string' && sectionsFor(role, uid, deps).includes(section)));
     const target = req.params as { id?: string; level?: string; key?: string };
     await pool.query('INSERT INTO console_audit(actor,role,action,target,status) VALUES ($1,$2,$3,$4,$5)', [
       uid,
@@ -239,7 +251,7 @@ export function registerConsole(
         res.statusCode,
       ]);
   });
-  api.get('/admin/session', async (req) => ({ role: req.staffRole, sections: access[req.staffRole!] }));
+  api.get('/admin/session', async (req) => ({ role: req.staffRole, sections: sectionsFor(req.staffRole!, req.uid, deps) }));
   api.post('/me/deletion-request', async (req) => {
     const result = await db.query(
       'INSERT INTO account_deletion_requests(uid) VALUES($1) ON CONFLICT DO NOTHING RETURNING requested_at',

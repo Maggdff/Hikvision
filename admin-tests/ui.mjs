@@ -1,8 +1,17 @@
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-const { window } = new JSDOM(readFileSync(new URL('../backend/public/admin/index.html', import.meta.url), 'utf8'));
+const { window } = new JSDOM(readFileSync(new URL('../backend/public/admin/index.html', import.meta.url), 'utf8'), { url: 'https://voiceup.example.test/admin/' });
 globalThis.document = window.document;
+let googleLogin;
+globalThis.google = { accounts: { id: {
+  initialize(options) {
+    assert.equal(options.client_id, 'test-client');
+    googleLogin = options.callback;
+  },
+  renderButton(element) { assert.equal(element.id, 'google-login'); },
+  disableAutoSelect() {},
+} } };
 globalThis.Option = window.Option;
 const $ = (s) => document.querySelector(s);
 window.HTMLDialogElement.prototype.close = function () {
@@ -16,8 +25,17 @@ const calls = [];
 let session = false;
 globalThis.fetch = async (url, opts = {}) => {
   calls.push([url, opts.method, opts.body]);
-  if (url === '/api/config') return Response.json({ key: 'local' });
-  if (url.startsWith('https://identitytoolkit.')) return Response.json({ idToken: 'local' });
+  if (url === '/api/config') return Response.json({ key: 'test', googleClientId: 'test-client' });
+  if (url.startsWith('https://identitytoolkit.')) {
+    assert(url.includes('accounts:signInWithIdp?'));
+    const request = JSON.parse(opts.body);
+    assert.equal(request.autoCreate, false);
+    assert.equal(request.requestUri, 'https://voiceup.example.test/admin/');
+    const body = new URLSearchParams(request.postBody);
+    assert.equal(body.get('providerId'), 'google.com');
+    assert.equal(body.get('id_token'), 'test-google');
+    return Response.json({ idToken: 'local' });
+  }
   assert.equal(opts.headers.Authorization, 'Bearer local');
   if (url === '/v1/admin/session')
     return session
@@ -55,7 +73,9 @@ globalThis.fetch = async (url, opts = {}) => {
 };
 await import('../backend/public/admin/panel.js');
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
-const enter = () => $('#login').onsubmit({ preventDefault() {} });
+await tick();
+assert(!document.querySelector('#login input'));
+const enter = () => googleLogin({ credential: 'test-google' });
 await enter();
 assert($('#panel').hidden);
 session = true;

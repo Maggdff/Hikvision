@@ -21,6 +21,7 @@ export const MAX_MODERATORS = 12;
 export const SEAT_MODES = [2, 5, 8, 9, 12, 15, 20];
 
 export interface RoomSummary {
+  publicId: number;
   id: string;
   title: string;
   topic: string | null;
@@ -177,7 +178,7 @@ export class RoomService {
         const r = await c.query(
           `INSERT INTO rooms(owner_uid, title, topic, max_seats, country, password_hash, theme_id)
            VALUES ($1,$2,$3,$4,$5,$6, COALESCE((SELECT id FROM room_themes WHERE id = $7 AND active), (SELECT id FROM room_themes WHERE id LIKE 'bg\\_%' AND active ORDER BY random() LIMIT 1)))
-           RETURNING id, created_at, theme_id`,
+           RETURNING id, created_at, theme_id, reserve_public_id(owner_uid, 'room') AS public_id`,
           [uid, cleanTitle, cleanTopic, maxSeats, cleanCountry, passwordHash, prev?.theme_id ?? null],
         );
         if (prev) {
@@ -198,6 +199,7 @@ export class RoomService {
         await c.query(`INSERT INTO room_presence(room_id, uid) VALUES ($1,$2) ON CONFLICT (room_id, uid) DO UPDATE SET last_seen = now()`, [id, uid]);
         return {
           id,
+          publicId: r.rows[0].public_id,
           title: cleanTitle,
           topic: cleanTopic,
           ownerUid: uid,
@@ -217,18 +219,19 @@ export class RoomService {
   }
 
   /** غرفة هذا المستخدم المفتوحة الآن إن وُجدت (غرفة واحدة مفتوحة لكل مالك). */
-  async myOpenRoom(uid: string): Promise<{ id: string; title: string; isPrivate: boolean } | null> {
+  async myOpenRoom(uid: string): Promise<{ id: string; publicId: number; title: string; isPrivate: boolean } | null> {
     await this.maybeSweep();
-    const r = await this.pool.query(`SELECT id, title, (password_hash IS NOT NULL) AS is_private FROM rooms WHERE owner_uid = $1 AND status = 'open' LIMIT 1`, [uid]);
+    const r = await this.pool.query(`SELECT id, room_public_id(owner_uid) AS public_id, title, (password_hash IS NOT NULL) AS is_private FROM rooms WHERE owner_uid = $1 AND status = 'open' LIMIT 1`, [uid]);
     const x = r.rows[0];
-    return x ? { id: x.id as string, title: x.title as string, isPrivate: x.is_private as boolean } : null;
+    return x ? { id: x.id as string, publicId: x.public_id, title: x.title as string, isPrivate: x.is_private as boolean } : null;
   }
 
   /** آخر إعدادات محفوظة لغرفة هذا المالك (لتعبئة نافذة الإنشاء). */
   async myRoomProfile(uid: string) {
-    const r = (await this.pool.query('SELECT * FROM room_profiles WHERE owner_uid = $1', [uid])).rows[0];
+    const r = (await this.pool.query('SELECT *, room_public_id(owner_uid) AS public_id FROM room_profiles WHERE owner_uid = $1', [uid])).rows[0];
     if (!r) return null;
     return {
+      publicId: r.public_id,
       title: r.title as string,
       topic: (r.topic as string | null) ?? null,
       country: (r.country as string | null) ?? null,
@@ -248,7 +251,7 @@ export class RoomService {
     await this.maybeSweep();
     // لا تُعرض غرفة مالكها منقطع (بعد فترة سماح من إنشائها) ولا مقاعد أصحابها منقطعون
     const r = await this.pool.query(
-      `SELECT r.id, r.title, r.topic, r.owner_uid, r.max_seats, r.country, r.created_at, r.theme_id, r.image_path, (r.password_hash IS NOT NULL) AS is_private,
+      `SELECT r.id, room_public_id(r.owner_uid) AS public_id, r.title, r.topic, r.owner_uid, r.max_seats, r.country, r.created_at, r.theme_id, r.image_path, (r.password_hash IS NOT NULL) AS is_private,
               (SELECT g.kind FROM games g WHERE g.room_id = r.id AND g.status IN ('lobby','playing') LIMIT 1) AS game_kind,
               (SELECT count(*) FROM room_seats s WHERE s.room_id = r.id AND ${LIVE_SEAT})::int AS seated,
               COALESCE((SELECT json_agg(t.uid ORDER BY t.seat_no) FROM (SELECT s2.uid, s2.seat_no FROM room_seats s2 WHERE s2.room_id = r.id AND ${LIVE_SEAT.replaceAll('s.', 's2.')}
@@ -263,6 +266,7 @@ export class RoomService {
     );
     return r.rows.map((x) => ({
       id: x.id,
+      publicId: x.public_id,
       title: x.title,
       topic: x.topic,
       ownerUid: x.owner_uid,
@@ -282,7 +286,7 @@ export class RoomService {
   async getRoomState(uid: string, roomId: string) {
     await this.maybeSweep();
     const room = await this.pool.query(
-      `SELECT id, title, topic, owner_uid, max_seats, created_at, theme_id, chat_locked, entry_locked, seat_approval, image_path, (password_hash IS NOT NULL) AS is_private
+      `SELECT id, room_public_id(owner_uid) AS public_id, title, topic, owner_uid, max_seats, created_at, theme_id, chat_locked, entry_locked, seat_approval, image_path, (password_hash IS NOT NULL) AS is_private
          FROM rooms WHERE id = $1 AND status = 'open'`,
       [roomId],
     );
@@ -311,6 +315,7 @@ export class RoomService {
     const mine = seats.rows.find((x) => x.uid === uid);
     return {
       id: room.rows[0].id as string,
+      publicId: room.rows[0].public_id,
       title: room.rows[0].title as string,
       topic: (room.rows[0].topic as string | null) ?? null,
       ownerUid: room.rows[0].owner_uid as string,

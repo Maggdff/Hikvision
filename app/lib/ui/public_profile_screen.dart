@@ -27,7 +27,7 @@ class PublicProfileScreen extends StatefulWidget {
 
 class _PublicProfileScreenState extends State<PublicProfileScreen> {
   final me = FirebaseAuth.instance.currentUser!.uid;
-  String name = '', username = '', bio = '';
+  String name = '', publicId = '', bio = '';
   String? country, frame;
   List<String> interests = [];
   Map? family;
@@ -52,12 +52,12 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       final m = d.data();
       if (m == null) throw ApiException(404, 'user_not_found');
       name = (m['displayName'] ?? '') as String;
-      username = (m['username'] ?? '') as String;
       bio = (m['bio'] ?? '') as String;
       country = m['country'] as String?;
       interests = ((m['interests'] ?? const []) as List).whereType<String>().toList();
       final lv = await Api.i.get('/users/${widget.uid}/levels') as Map;
       final so = await Api.i.get('/users/${widget.uid}/social') as Map;
+      publicId = so['publicId']?.toString() ?? '';
       try {
         final ph = await Api.i.get('/users/${widget.uid}/photos') as Map;
         photos = (ph['photos'] as List).map((e) => (e as Map)['url'] as String).toList();
@@ -235,12 +235,13 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
             Row(children: [
               GestureDetector(
                 onTap: () {
-                  Clipboard.setData(ClipboardData(text: username));
+                  if (publicId.isEmpty) return;
+                  Clipboard.setData(ClipboardData(text: publicId));
                   toast(context, 'تم نسخ المعرّف');
                 },
                 behavior: HitTestBehavior.opaque,
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('ID:$username', textDirection: TextDirection.ltr, style: plex(13, color: Colors.white)),
+                  Text(publicId.isEmpty ? 'ID: —' : 'ID: $publicId', textDirection: TextDirection.ltr, style: plex(13, color: Colors.white)),
                   const SizedBox(width: 5),
                   const Icon(Icons.copy_rounded, size: 15, color: Colors.white),
                 ]),

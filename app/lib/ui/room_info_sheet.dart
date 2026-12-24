@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../core/api.dart';
 import '../core/colors.dart';
@@ -192,7 +193,17 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
             const SizedBox(height: 6),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text('ID ${widget.state.id.replaceAll('-', '').substring(0, 6).toUpperCase()}', style: plex(12, color: Colors.black45)),
+              child: InkWell(
+                onTap: widget.state.publicId == null ? null : () {
+                  Clipboard.setData(ClipboardData(text: widget.state.publicId.toString()));
+                  toast(context, 'تم نسخ رقم الغرفة');
+                },
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('ID ${widget.state.publicId ?? '—'}', textDirection: TextDirection.ltr, style: plex(12, color: Colors.black45)),
+                  const SizedBox(width: 5),
+                  const Icon(Icons.copy_rounded, size: 15, color: Colors.black45),
+                ]),
+              ),
             ),
             const SizedBox(height: 22),
             Text('مسؤول الغرفة (${mods.length}/$maxMods)', style: kufi(17, color: ink)),

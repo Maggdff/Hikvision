@@ -1,8 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { inflateSync } from 'node:zlib';
 import type pg from 'pg';
-import { badRequest, HttpError, notFound } from '../errors.js';
-import type { ObjectStore } from '../photos/service.js';
+import { badRequest, notFound } from '../errors.js';
 
 const publicActor = `NOT EXISTS (
   SELECT 1 FROM user_vip v WHERE v.uid=$2 AND v.entry_mode IS NOT NULL AND v.expires_at>now()
@@ -67,7 +64,6 @@ export class RoomNotices {
   constructor(
     private readonly pool: pg.Pool,
     private readonly url: (path: string | null, updatedAt: Date) => string | null,
-    private readonly storage?: ObjectStore,
   ) {}
 
   async feed(uid: string) {
@@ -171,23 +167,5 @@ export class RoomNotices {
        ON CONFLICT(legacy_key) DO UPDATE SET asset_path=EXCLUDED.asset_path,active=true`,
       [giftId, asset(assetPath), 'gift:' + giftId]);
     if (!result.rowCount) throw notFound('gift_not_found');
-  }
-
-  async upload(bytes: unknown) {
-    if (!this.storage) throw new HttpError(503, 'storage_not_configured');
-    if (!Buffer.isBuffer(bytes) || bytes.length < 16 || bytes.length > 4_000_000) {
-      throw badRequest('invalid_notice_asset');
-    }
-    try {
-      // The app's SVGA 2.x player expects a ZLIB-compressed MovieEntity.
-      const data = inflateSync(bytes, {maxOutputLength: 32 * 1024 * 1024});
-      if (data.length < 8 || ![0x0a, 0x12].includes(data[0]!)) throw new Error('MovieEntity');
-    } catch {
-      throw badRequest('invalid_notice_asset');
-    }
-    const path = 'room-notices/' + randomUUID() + '.svga';
-    const key = this.storage.pathForWrite?.(path) ?? path;
-    await this.storage.put(key, bytes, 'application/octet-stream');
-    return { assetPath: this.storage.publicUrl(key) };
   }
 }

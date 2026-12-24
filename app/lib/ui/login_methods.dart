@@ -8,7 +8,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../core/config.dart';
 
-bool get googleAvailable => !kIsWeb && Config.googleServerClientId.isNotEmpty;
+bool get googleAvailable => kIsWeb || Config.googleServerClientId.isNotEmpty;
 bool get phoneAvailable => !kIsWeb && Config.phoneSignInEnabled;
 
 String loginError(Object error) {
@@ -27,7 +27,6 @@ String loginError(Object error) {
       'هذه الطريقة مرتبطة بحساب آخر. ادخل إلى حسابك الأصلي أولًا.',
     'provider-already-linked' => 'هذه الطريقة مرتبطة بحسابك بالفعل.',
     'invalid-credential' ||
-    'wrong-password' ||
     'user-not-found' =>
       'بيانات تسجيل الدخول غير صحيحة.',
     'invalid-verification-code' => 'رمز الرسالة غير صحيح.',
@@ -37,8 +36,6 @@ String loginError(Object error) {
     'too-many-requests' ||
     'quota-exceeded' =>
       'تعذّر إرسال رمز آخر الآن. حاول لاحقًا.',
-    'unsupported-second-factor' =>
-      'أكمل الدخول باستخدام تطبيق المصادقة المسجّل.',
     'operation-not-allowed' ||
     'app-not-authorized' =>
       'طريقة الدخول غير مفعّلة لهذا الإصدار.',
@@ -49,6 +46,15 @@ String loginError(Object error) {
 
 Future<void> useGoogle({User? linkTo}) async {
   final auth = FirebaseAuth.instance;
+  if (kIsWeb) {
+    final provider = GoogleAuthProvider()..setCustomParameters({'prompt': 'select_account'});
+    if (linkTo == null) {
+      await auth.signInWithPopup(provider);
+    } else if (auth.currentUser?.uid == linkTo.uid) {
+      await linkTo.linkWithPopup(provider);
+    }
+    return;
+  }
   final google = GoogleSignIn(serverClientId: Config.googleServerClientId);
   await google.signOut();
   final account = await google.signIn();

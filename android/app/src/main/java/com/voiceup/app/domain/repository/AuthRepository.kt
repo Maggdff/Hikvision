@@ -8,7 +8,6 @@ interface AuthRepository {
     val authState: Flow<AuthUser?>
 
     /** ترمي AuthException عند الفشل. */
-    suspend fun signIn(email: String, password: String)
-    suspend fun signUp(email: String, password: String)
+    suspend fun signInWithGoogle(idToken: String)
     fun signOut()
 }

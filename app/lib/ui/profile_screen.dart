@@ -9,12 +9,7 @@ import '../core/icons.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
 import '../core/vip_styles.dart';
-import 'admin_catalog_screen.dart';
-import 'admin_banners_screen.dart';
-import 'admin_room_notices_screen.dart';
-import 'authenticator_screen.dart';
 import 'login_methods.dart';
-import 'room_reports.dart';
 import 'edit_profile_screen.dart';
 import 'games_hub_screen.dart';
 import 'moments_screen.dart';
@@ -40,14 +35,11 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   final uid = FirebaseAuth.instance.currentUser!.uid;
-  String name = '', username = '';
+  String name = '', publicId = '';
   int? balance, followers, following, visitors, friends;
   int diamonds = 0;
   LevelInfo? wealth, charm;
   String? frame;
-  bool isAdmin = false;
-  bool _openingAuthenticator = false;
-  bool canManageBanners = false;
   String? error;
   bool loading = true;
   bool _loaded = false; // أول تحميل فقط يعرض مؤشر التحميل؛ التحديثات اللاحقة تبقي المحتوى ثابتاً بلا وميض
@@ -64,7 +56,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final d = await FirebaseFirestore.instance.collection('users').doc(uid).get();
       final m = d.data();
       name = (m?['displayName'] ?? '') as String;
-      username = (m?['username'] ?? '') as String;
       Profiles.invalidate(uid);
       await Profiles.get(uid);
       VipStyles.invalidate(uid);
@@ -72,6 +63,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final w = await Api.i.get('/wallet') as Map;
       final lv = await Api.i.get('/levels') as Map;
       final so = await Api.i.get('/users/$uid/social') as Map;
+      publicId = so['publicId']?.toString() ?? '';
       final me = await Api.i.get('/me') as Map;
       final st = await Api.i.get('/users/$uid/stats') as Map;
       try {
@@ -87,8 +79,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         followers = (so['followers'] as num).toInt();
         following = (so['followingCount'] as num).toInt();
         frame = me['frame'] as String?;
-        isAdmin = (me['isAdmin'] ?? false) as bool;
-        canManageBanners = me['canManageBanners'] as bool? ?? isAdmin;
         loading = false;
         _loaded = true;
       });
@@ -106,29 +96,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       toast(context, msg);
     } else {
       setState(() { error = msg; loading = false; });
-    }
-  }
-
-  /// منح عملات تجريبية لحسابي عبر مسار المنح الإداري الموجود (يمرّ بالدفتر ويتطلب ADMIN_UIDS).
-  Future<void> _testCoins() async {
-    try {
-      final r = await Api.i.post('/admin/grants',
-          body: {'uid': uid, 'amount': 50000, 'reason': 'عملات تجريبية للاختبار'}, idemKey: Api.newKey()) as Map;
-      if (!mounted) return;
-      setState(() => balance = (r['balance'] as num).toInt());
-      toast(context, 'تمت إضافة 50,000 عملة تجريبية');
-    } on ApiException catch (e) {
-      if (mounted) toast(context, e.message);
-    }
-  }
-
-  Future<void> _configureAuthenticator() async {
-    if (_openingAuthenticator) return;
-    _openingAuthenticator = true;
-    try {
-      await setUpAuthenticator(context);
-    } finally {
-      _openingAuthenticator = false;
     }
   }
 
@@ -324,12 +291,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 6),
             GestureDetector(
               onTap: () {
-                Clipboard.setData(ClipboardData(text: username));
+                if (publicId.isEmpty) return;
+                Clipboard.setData(ClipboardData(text: publicId));
                 toast(context, 'تم نسخ المعرّف');
               },
               behavior: HitTestBehavior.opaque,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Flexible(child: Text('ID:$username', textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis, style: _p(14, c: Y.muted))),
+                Flexible(child: Text(publicId.isEmpty ? 'ID: —' : 'ID: $publicId', textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis, style: _p(14, c: Y.muted))),
                 const SizedBox(width: 6),
                 const Icon(Icons.copy_rounded, size: 16, color: Y.muted),
               ]),
@@ -407,31 +375,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   _divider,
                   _row(Ic.insights, const Color(0xFF3B82F6), 'مركز المضيف', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HostCenterScreen()))),
                   _divider,
-                  _row(Ic.events, const Color(0xFFEC4899), 'الفعاليات', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EventsScreen(isAdmin: isAdmin)))),
+                  _row(Ic.events, const Color(0xFFEC4899), 'الفعاليات', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EventsScreen()))),
                   _divider,
                   _row(Ic.power, Colors.redAccent, 'تسجيل الخروج', onTap: _signOut),
                   _divider,
                   _row(Ic.link, Y.sub, 'طرق تسجيل الدخول',
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LinkedLoginMethodsScreen()))),
-                  if (isAdmin) ...[
-                    _divider,
-                    _row(Ic.shield, Y.sub, 'التحقق الثنائي للإدارة',
-                      onTap: _configureAuthenticator),
-                    _divider,
-                    _row(Ic.flag, Y.sub, 'بلاغات الغرف', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RoomReportQueue()))),
-                    _divider,
-                    _row(Ic.gift, Y.gold, 'عملات تجريبية (50,000)', onTap: _testCoins),
-                    _divider,
-                    if (canManageBanners) ...[
-                      _row(Ic.campaign, Y.sub, 'إدارة الإعلانات',
-                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminBannersScreen()))),
-                      _divider,
-                      _row(Ic.bell, Y.sub, 'إشعارات الغرف',
-                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminRoomNoticesScreen()))),
-                      _divider,
-                    ],
-                    _row(Ic.tune, Y.sub, 'إدارة المحتوى (هدايا، إطارات، سمات، موسيقى)', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminCatalogScreen()))),
-                  ],
                 ]),
               ),
             ],

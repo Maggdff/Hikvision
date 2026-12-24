@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
             SessionState.SignedOut -> {
                 val vm: AuthViewModel = viewModel(factory = factory { AuthViewModel(authRepo) })
                 val ui by vm.state.collectAsStateWithLifecycle()
-                AuthScreen(ui, vm::onEmail, vm::onPassword, vm::submit, vm::toggleMode)
+                AuthScreen(ui, vm::submit)
             }
             is SessionState.NeedsProfile -> {
                 val vm: ProfileSetupViewModel = viewModel(

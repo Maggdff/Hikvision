@@ -15,7 +15,7 @@ describe('room log authorization', () => {
     const guard = vi.spyOn(RoomService.prototype, 'assertCanEnter').mockRejectedValue(new HttpError(403, 'password_required'));
     const giftLog = vi.spyOn(ExtrasService.prototype, 'giftLog');
     const contributors = vi.spyOn(ExtrasService.prototype, 'contributors');
-    const app = buildApp({ pool: {} as pg.Pool, voice, verifier: { verify: async () => ({ uid: 'outsider' }) } });
+    const app = buildApp({ pool: { query: async () => ({ rows: [{ publicId: 123456, roomPublicId: 654321 }] }) } as unknown as pg.Pool, voice, verifier: { verify: async () => ({ uid: 'outsider' }) } });
     try {
       const res = await app.inject({ method: 'GET', url: '/v1/rooms/' + room + '/' + path, headers: { authorization: 'Bearer valid' } });
       expect(res.statusCode).toBe(403);

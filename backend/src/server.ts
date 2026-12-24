@@ -32,11 +32,6 @@ const migrationPreview =
   process.env.VERCEL_ENV === 'preview' &&
   process.env.VERCEL_GIT_COMMIT_REF === 'migration/vercel-staging';
 
-// MFA is enabled by default.
-// Disable only in an explicitly configured test environment.
-const requireAdminMfa =
-  process.env.REQUIRE_ADMIN_MFA?.trim().toLowerCase() !== 'false';
-
 const databaseUrl = consolePreview
   ? previewDatabase(process.env)
   : required('DATABASE_URL');
@@ -142,7 +137,10 @@ app.get('/api/config', async (_req, reply) => {
     });
   }
 
-  return { key };
+  const googleClientId = process.env.GOOGLE_OAUTH_WEB_CLIENT_ID?.trim() ||
+    (process.env.FIREBASE_PROJECT_ID === 'voice-up-84ee1' ? '764523988239-52tdnapcgo0obnu38e01h0k8vrgbgn2c.apps.googleusercontent.com' : '');
+  if (!googleClientId) return reply.status(503).send({ error: 'google_client_missing' });
+  return { key, googleClientId };
 });
 
 if (!configured) {
@@ -290,9 +288,6 @@ if (!configured) {
       consoleRoles: parseRoles(
         process.env.CONSOLE_ROLES,
       ),
-
-      // MFA configuration
-      requireAdminMfa,
     },
     app,
   );

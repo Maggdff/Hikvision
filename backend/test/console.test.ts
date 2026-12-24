@@ -16,11 +16,16 @@ describe.skipIf(!url)('console', () => {
   const app = buildApp({
     pool,
     voice: { closeRoom: async () => {} } as unknown as VoiceProvider,
-    verifier: { verify: async (uid) => ({ uid, name: 'Sample', mfa: uid !== 'weak', signedAt: 1234567890 }) },
-    requireAdminMfa: true,
+    verifier: {
+      verify: async (uid) => ({
+        uid: uid === 'owner-password' ? 'owner' : uid,
+        signInProvider: uid === 'owner-password' ? 'password' : 'google.com',
+        name: 'Sample',
+        signedAt: 1234567890,
+      }),
+    },
     consoleRoles: {
       owner: 'owner',
-      weak: 'owner',
       manager: 'manager',
       accountant: 'accountant',
       moderator: 'moderator',
@@ -48,8 +53,16 @@ describe.skipIf(!url)('console', () => {
     await app.close();
     await pool.end();
   });
-  it('requires staff + second factor', async () => {
-    for (const u of ['member', 'weak']) expect((await call(u, 'admin/session')).statusCode).toBe(403);
+  it('accepts verified staff and rejects members and direct grants', async () => {
+    expect((await call('member', 'admin/session')).statusCode).toBe(403);
+    expect((await call('owner-password', 'admin/session')).statusCode).toBe(403);
+    const session = await call('owner', 'admin/session');
+    expect(session.statusCode).toBe(200);
+    expect(session.json().sections).toEqual(expect.arrayContaining(['banners', 'notices', 'giftSections', 'storeSections']));
+    for (const path of ['banners', 'room-notices']) {
+      expect((await call('manager', 'admin/' + path)).statusCode).toBe(200);
+      expect((await call('support', 'admin/' + path)).statusCode).toBe(403);
+    }
     expect((await call('owner', 'admin/grants', {}, 'POST')).statusCode).toBe(403);
   });
   const all =

@@ -18,7 +18,6 @@ export const extra = {
   agencies: 'الوكالات',
   contracts: 'العقود',
   tickets: 'تذاكر الدعم',
-  banners: 'اللافتات',
   analytics: 'تحليل الهدايا',
   audit: 'سجل التدقيق',
 };
@@ -30,7 +29,7 @@ const fields = {
   tier: 'حجم التأثير',
   iconPath: 'مسار الأيقونة',
   effectPath: 'مسار التأثير',
-  assetPath: 'مسار الإطار',
+  sectionId: 'القسم',
   imagePath: 'مسار الخلفية',
   title: 'العنوان',
   artist: 'الفنان',
@@ -113,13 +112,13 @@ const fields = {
 };
 const schema = {
   gifts: 'nameAr nameEn priceCoins tier iconPath effectPath minVip sortOrder active',
-  frames: 'nameAr nameEn priceCoins assetPath minVip sortOrder active',
   themes: 'nameAr nameEn imagePath sortOrder active',
   tracks: 'title artist path sortOrder active',
   vip: 'priceCoins durationDays carPath framePath active',
   events: 'title description startsAt endsAt',
   settings: 'value',
-  banners: 'title subtitle active sortOrder',
+  giftSections: 'nameAr iconPath sortOrder active',
+  storeSections: 'nameAr kind iconPath sortOrder active',
   agencies: 'name manager',
   contracts: 'agency host starts ends hours pct',
   requests: 'recipient amount reason',
@@ -146,7 +145,12 @@ export function modal(title, save, inputs = []) {
   dialog.oncancel = (e) => {
     if (submit.disabled) e.preventDefault();
   };
-  dialog.onclose=()=>{if(!dialog.open)form.replaceChildren()};
+  dialog.onclose = () => {
+    if (!dialog.open) {
+      form.onsubmit = null;
+      form.replaceChildren();
+    }
+  };
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (submit.disabled) return;
@@ -164,12 +168,16 @@ export function modal(title, save, inputs = []) {
   };
   dialog.showModal();
 }
-function form(title, names, row, save,base) {
+function form(title, names, row, save, base, choices = {}) {
   const controls = {};
   const labels = names.map((key) => {
     const label = el('label', fields[key]);
-    const input = (controls[key] = el(key === 'tier' ? 'select' : 'input'));
-    if (key === 'tier')
+    const input = (controls[key] = el(key === 'tier' || choices[key] ? 'select' : 'input'));
+    input.name = key;
+    if (choices[key]) {
+      for (const [value, text] of choices[key]) input.add(new Option(text, value));
+      if (key === 'kind' && row.id) input.disabled = true;
+    } else if (key === 'tier')
       for (const [value, text] of [
         ['small', 'صغير'],
         ['medium', 'متوسط'],
@@ -202,7 +210,7 @@ function form(title, names, row, save,base) {
       !['description', 'subtitle', 'artist', 'active', 'minVip'].includes(key) &&
       !key.endsWith('Path') &&
       !(key === 'priceCoins' && row.level);
-    input.value = row[key] ?? { sortOrder: row.sort_order ?? 0, tier: 'small' }[key] ?? '';
+    input.value = row[key] ?? { sortOrder: row.sort_order ?? 0, tier: 'small' }[key] ?? choices[key]?.[0]?.[0] ?? '';
     if (key === 'active') input.checked = row.active ?? true;
     label.append(input);
     if(key.endsWith('Path')||key==='path'){
@@ -282,9 +290,26 @@ Object.assign(fields, {
   moderators: 'المشرفون',
 });
 const put = (k, id, body) => api('admin/console/' + k + '/' + encodeURIComponent(id), 'PUT', body);
-export function edit(k, row, rows,base) {
+const sectionPaths = { giftSections: 'gift-sections', storeSections: 'store-sections' };
+const kinds = {
+  home: 'الرئيسية', avatar: 'إطار الصورة', mic: 'الميكروفون', wave: 'الموجة الصوتية',
+  entry: 'الدخول', card: 'البطاقة', ring: 'الخاتم', title: 'اللقب',
+};
+export function edit(k, row, rows, base, catalog = {}) {
   const names = schema[k].split(' ');
-  if (!row.id && ['gifts', 'frames', 'themes', 'tracks'].includes(k)) names.unshift('id');
+  const choices = {};
+  if (k === 'storeSections') {
+    choices.kind = Object.entries(kinds).filter(([kind]) => row.id ? kind === row.kind : kind !== 'home');
+  }
+  if (k === 'gifts') {
+    const sections = catalog.giftSections;
+    if (sections?.length) {
+      choices.sectionId = sections
+        .map((section) => [section.id, section.nameAr + (section.active ? '' : ' (متوقف)')]);
+      names.splice(2, 0, 'sectionId');
+    }
+  }
+  if (!row.id && (sectionPaths[k] || ['gifts', 'themes', 'tracks'].includes(k))) names.unshift('id');
   const requestId = crypto.randomUUID();
   form(
     row.title || row.nameAr || extra[k] || (row.level ? 'VIP ' + row.level : 'إضافة'),
@@ -301,9 +326,11 @@ export function edit(k, row, rows,base) {
       const id = row.id ?? row.level ?? body.id;
       delete body.id;
       if (k === 'vip' && body.active && !body.priceCoins) throw Error('أدخل السعر قبل التفعيل');
-      return api('admin/' + k + '/' + encodeURIComponent(id), 'PUT', body);
+      if (sectionPaths[k]) body.createOnly = !row.id;
+      return api('admin/' + (sectionPaths[k] || k) + '/' + encodeURIComponent(id), 'PUT', body);
     },
     base,
+    choices,
   );
 }
 export function editPerks(row, perks) {
@@ -393,7 +420,6 @@ function actions(k, r, role) {
     else
       items.push(button('الرد والإغلاق', () => form(r.subject, ['resolution'], {}, (b) => put(k, r.id, b))));
   }
-  if (k === 'banners') items.push(button('تعديل', () => edit(k, r)));
   return items;
 }
 function csv(rows, keys) {
@@ -442,7 +468,7 @@ export function renderTable(k, role, content, current) {
         form('حظر كلمة', ['word'], {}, (b) => put(k, 'word', { ...b, action: 'add' })),
       ),
     );
-  if (['agencies', 'contracts', 'banners'].includes(k) || (k === 'requests' && role === 'accountant'))
+  if (['agencies', 'contracts'].includes(k) || (k === 'requests' && role === 'accountant'))
     tools.append(button('إضافة +', () => edit(k, {})));
   if (k === 'sanctions')
     for (const [key, label] of [

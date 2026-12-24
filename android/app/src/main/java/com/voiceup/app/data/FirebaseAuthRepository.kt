@@ -6,7 +6,7 @@ import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
-import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.google.firebase.auth.GoogleAuthProvider
 import com.voiceup.app.domain.model.AuthError
 import com.voiceup.app.domain.model.AuthException
 import com.voiceup.app.domain.model.AuthUser
@@ -26,17 +26,11 @@ class FirebaseAuthRepository(private val auth: FirebaseAuth = FirebaseAuth.getIn
         awaitClose { auth.removeAuthStateListener(listener) }
     }
 
-    override suspend fun signIn(email: String, password: String) {
+    override suspend fun signInWithGoogle(idToken: String) {
         try {
-            auth.signInWithEmailAndPassword(email.trim(), password).await()
-        } catch (e: Exception) {
-            throw map(e)
-        }
-    }
-
-    override suspend fun signUp(email: String, password: String) {
-        try {
-            auth.createUserWithEmailAndPassword(email.trim(), password).await()
+            auth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             throw map(e)
         }
@@ -48,7 +42,6 @@ class FirebaseAuthRepository(private val auth: FirebaseAuth = FirebaseAuth.getIn
         val code = (e as? FirebaseAuthException)?.errorCode
         val error = when {
             e is FirebaseAuthUserCollisionException -> AuthError.EmailInUse
-            e is FirebaseAuthWeakPasswordException -> AuthError.WeakPassword
             e is FirebaseAuthInvalidUserException ||
                 e is FirebaseAuthInvalidCredentialsException -> AuthError.InvalidCredentials
             e is FirebaseNetworkException -> AuthError.Network

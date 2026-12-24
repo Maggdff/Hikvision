@@ -25,6 +25,7 @@ Future<void> main() async {
           appId: Config.fbAppId,
           messagingSenderId: Config.fbSenderId,
           projectId: Config.fbProjectId,
+          authDomain: '${Config.fbProjectId}.firebaseapp.com',
           storageBucket: Config.fbStorageBucket,
         ),
       );

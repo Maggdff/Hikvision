@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { badRequest, notFound } from '../errors.js';
+import { badRequest, conflict, notFound } from '../errors.js';
 
 export type GiftRow = {
   id: string; nameAr: string; nameEn: string; priceCoins: number; tier: string;
@@ -35,6 +35,10 @@ function cleanInt(v: unknown, field: string, min: number, max: number): number |
   if (v === undefined) return undefined;
   if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw badRequest(`invalid_${field}`);
   return v;
+}
+
+function minVip(value: unknown) {
+  return value === null ? null : cleanInt(value, 'min_vip', 1, 12);
 }
 
 export class CatalogService {
@@ -261,11 +265,10 @@ export class CatalogService {
         v.iconPath !== undefined, v.iconPath ?? null, v.effectPath !== undefined, v.effectPath ?? null, sectionId ?? null]);
   }
 
-  /** اشتراط مستوى VIP أدنى لهدية/إطار (null = للجميع). */
-  async setMinVip(table: 'gifts' | 'frames', id: string, v: unknown): Promise<void> {
+  /** اشتراط مستوى VIP أدنى لهدية (null = للجميع). */
+  async setGiftMinVip(id: string, v: unknown): Promise<void> {
     if (v === undefined) return;
-    if (v !== null && (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 12)) throw badRequest('invalid_min_vip');
-    await this.pool.query(`UPDATE ${table} SET min_vip = $2 WHERE id = $1`, [id, v]);
+    await this.pool.query('UPDATE gifts SET min_vip = $2 WHERE id = $1', [id, minVip(v)]);
   }
 
   async upsertFrame(id: string, b: Record<string, unknown>): Promise<void> {
@@ -273,12 +276,13 @@ export class CatalogService {
     const v = {
       nameAr: cleanText(b.nameAr, 'name_ar'), nameEn: cleanText(b.nameEn, 'name_en'),
       priceCoins: cleanInt(b.priceCoins, 'price', 1, MAX_PRICE), sortOrder: cleanInt(b.sortOrder, 'sort', -1000, 1000),
-      assetPath: cleanPath(b.assetPath),
+      assetPath: cleanPath(b.assetPath), minVip: minVip(b.minVip),
       active: b.active === undefined ? undefined : typeof b.active === 'boolean' ? b.active : (() => { throw badRequest('invalid_active'); })(),
     };
     const current = await this.pool.query(
       'SELECT s.kind FROM frames f JOIN store_sections s ON s.id=f.section_id WHERE f.id=$1', [id]);
     const exists = Boolean(current.rowCount);
+    if (exists && b.createOnly === true) throw conflict('product_exists');
     const sectionId = b.sectionId ?? (exists ? undefined : 'frames');
     let kind = current.rows[0]?.kind as string | undefined;
     if (sectionId !== undefined) {
@@ -296,9 +300,11 @@ export class CatalogService {
     }
     if (!exists) {
       if (!v.nameAr || !v.nameEn || v.priceCoins === undefined) throw badRequest('missing_fields');
-      await this.pool.query(
-        `INSERT INTO frames(id, name_ar, name_en, price_coins, active, sort_order, asset_path, section_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [id, v.nameAr, v.nameEn, v.priceCoins, v.active ?? true, v.sortOrder ?? 0, v.assetPath ?? null, sectionId]);
+      const inserted = await this.pool.query(
+        `INSERT INTO frames(id, name_ar, name_en, price_coins, active, sort_order, asset_path, section_id, min_vip)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO NOTHING`,
+        [id, v.nameAr, v.nameEn, v.priceCoins, v.active ?? true, v.sortOrder ?? 0, v.assetPath ?? null, sectionId, v.minVip ?? null]);
+      if (!inserted.rowCount) throw conflict('product_exists');
       return;
     }
     const r = await this.pool.query(
@@ -306,10 +312,11 @@ export class CatalogService {
          name_ar = COALESCE($2, name_ar), name_en = COALESCE($3, name_en), price_coins = COALESCE($4, price_coins),
          active = COALESCE($5, active), sort_order = COALESCE($6, sort_order),
          asset_path = CASE WHEN $7::boolean THEN $8 ELSE asset_path END,
-         section_id = COALESCE($9, section_id), updated_at = now()
+         section_id = COALESCE($9, section_id), updated_at = now(),
+         min_vip = CASE WHEN $10::boolean THEN $11 ELSE min_vip END
        WHERE id = $1`,
       [id, v.nameAr ?? null, v.nameEn ?? null, v.priceCoins ?? null, v.active ?? null, v.sortOrder ?? null,
-        v.assetPath !== undefined, v.assetPath ?? null, sectionId ?? null]);
+        v.assetPath !== undefined, v.assetPath ?? null, sectionId ?? null, v.minVip !== undefined, v.minVip ?? null]);
     if (!r.rowCount) throw notFound('frame_not_found');
   }
 

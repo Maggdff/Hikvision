@@ -1,4 +1,5 @@
 class RoomSummary {
+  final int? publicId;
   final String id, title, ownerUid;
   final String? topic, country;
   final int seatedCount, maxSeats;
@@ -7,6 +8,7 @@ class RoomSummary {
   final List<String> seatedUids;
   RoomSummary.fromJson(Map j)
       : id = j['id'] as String,
+        publicId = j['publicId'] as int?,
         title = j['title'] as String,
         ownerUid = j['ownerUid'] as String,
         topic = j['topic'] as String?,
@@ -69,6 +71,7 @@ class PkInfo {
 }
 
 class RoomState {
+  final int? publicId;
   final String id, title, ownerUid, myRole;
   final String? topic, ownerFrame, themeId;
   final RoomMusic? music;
@@ -84,6 +87,7 @@ class RoomState {
   final DateTime? createdAt;
   RoomState.fromJson(Map j)
       : id = j['id'] as String,
+        publicId = j['publicId'] as int?,
         title = j['title'] as String,
         topic = j['topic'] as String?,
         ownerUid = j['ownerUid'] as String,

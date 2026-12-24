@@ -56,9 +56,8 @@ class VipScreen extends StatefulWidget {
 
 class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMixin {
   List<Map> levels = [];
-  List<Map> perkCatalog = [];
   Map? mine;
-  bool isAdmin = false, loading = true, busy = false;
+  bool loading = true, busy = false;
   String? error;
   int sel = 1;
   final tabs = ScrollController();
@@ -80,13 +79,10 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
   Future<void> _load({bool first = false}) async {
     try {
       final r = await Api.i.get('/vip') as Map;
-      final me = await Api.i.get('/me') as Map;
       if (!mounted) return;
       setState(() {
         levels = (r['levels'] as List).cast<Map>();
-        perkCatalog = (r['perkCatalog'] as List).cast<Map>();
         mine = r['mine'] as Map?;
-        isAdmin = (me['isAdmin'] ?? false) as bool;
         if (first && mine != null) sel = (mine!['level'] as num).toInt();
         loading = false;
         error = null;
@@ -193,56 +189,6 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
     } catch (_) {
       if (mounted) toast(context, 'تعذّر البحث، حاول مجدداً');
     }
-  }
-
-  Future<void> _limits() async {
-    final s = await Api.i.get('/admin/settings') as Map;
-    final st = (s['settings'] as Map?) ?? const {};
-    final f = TextEditingController(text: '${st['follow_limit'] ?? ''}');
-    final fr = TextEditingController(text: '${st['friend_limit'] ?? ''}');
-    if (!mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          backgroundColor: _panel,
-          title: Text('حدود المستخدم العادي', style: kufi(16, color: Colors.white)),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: f, keyboardType: TextInputType.number, style: plex(14, color: Colors.white), decoration: InputDecoration(labelText: 'أقصى عدد متابَعين', labelStyle: plex(13, color: _beige))),
-            TextField(controller: fr, keyboardType: TextInputType.number, style: plex(14, color: Colors.white), decoration: InputDecoration(labelText: 'أقصى عدد أصدقاء', labelStyle: plex(13, color: _beige))),
-            const SizedBox(height: 8),
-            Text('عضو VIP يضرب الحد بنسبة امتيازَي «المتابعة» و«مزيد من الأصدقاء» لمستواه (مثل 140%).', style: plex(12, color: _beige.withValues(alpha: .8))),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('إلغاء', style: plex(14, color: _beige))),
-            TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('حفظ', style: plex(14, w: FontWeight.w700, color: _gold))),
-          ],
-        ),
-      ),
-    );
-    if (ok == true) {
-      try {
-        await Api.i.put('/admin/settings/follow_limit', body: {'value': int.tryParse(f.text.trim()) ?? 0});
-        await Api.i.put('/admin/settings/friend_limit', body: {'value': int.tryParse(fr.text.trim()) ?? 0});
-        if (mounted) toast(context, 'تم الحفظ');
-      } on ApiException catch (e) {
-        if (mounted) toast(context, e.message);
-      }
-    }
-    f.dispose();
-    fr.dispose();
-  }
-
-  Future<void> _edit() async {
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: _panel,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (_) => Directionality(textDirection: TextDirection.rtl, child: _AdminSheet(level: sel, data: cur, catalog: perkCatalog)),
-    );
-    if (ok == true) _load();
   }
 
   Widget _tab(int l) {
@@ -463,8 +409,6 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
                           IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.chevron_right_rounded, size: 32, color: Colors.white)),
                           Text('VIP', style: plex(20, w: FontWeight.w800, color: Colors.white)),
                           const Spacer(),
-                          if (isAdmin) IconButton(onPressed: _limits, icon: const Icon(Icons.groups_2_outlined, color: _gold)),
-                          if (isAdmin) IconButton(onPressed: _edit, icon: const Icon(Icons.tune_rounded, color: _gold)),
                         ]),
                       ),
                       SizedBox(
@@ -508,120 +452,6 @@ class _VipScreenState extends State<VipScreen> with SingleTickerProviderStateMix
                       _bottom(),
                     ]),
         ),
-      ),
-    );
-  }
-}
-
-/// تعديل مستوى VIP (للمشرف): السعر والمدة والتفعيل والامتيازات.
-class _AdminSheet extends StatefulWidget {
-  final int level;
-  final Map data;
-  final List<Map> catalog;
-  const _AdminSheet({required this.level, required this.data, required this.catalog});
-  @override
-  State<_AdminSheet> createState() => _AdminSheetState();
-}
-
-class _AdminSheetState extends State<_AdminSheet> {
-  late final price = TextEditingController(text: widget.data['priceCoins']?.toString() ?? '');
-  late final days = TextEditingController(text: '${widget.data['durationDays'] ?? 30}');
-  late final car = TextEditingController(text: (widget.data['carPath'] ?? '') as String);
-  late final frame = TextEditingController(text: (widget.data['framePath'] ?? '') as String);
-  late bool active = widget.data['active'] == true;
-  final Map<String, String?> on = {};
-  final Map<String, TextEditingController> vals = {};
-  bool saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    for (final p in ((widget.data['perks'] ?? const []) as List).cast<Map>()) {
-      on[p['key'] as String] = p['value'] as String?;
-    }
-    for (final c in widget.catalog) {
-      final k = c['key'] as String;
-      if ((c['title'] as String).contains('{v}')) vals[k] = TextEditingController(text: on[k] ?? '');
-    }
-  }
-
-  @override
-  void dispose() {
-    price.dispose();
-    days.dispose();
-    car.dispose();
-    frame.dispose();
-    for (final c in vals.values) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    setState(() => saving = true);
-    try {
-      final pr = price.text.trim().isEmpty ? null : int.tryParse(price.text.trim());
-      await Api.i.put('/admin/vip/${widget.level}', body: {'priceCoins': pr, 'durationDays': int.tryParse(days.text.trim()) ?? 30, 'active': active, 'carPath': car.text.trim(), 'framePath': frame.text.trim()});
-      await Api.i.put('/admin/vip/${widget.level}/perks', body: {
-        'perks': [for (final k in on.keys) {'key': k, if (vals[k] != null && vals[k]!.text.trim().isNotEmpty) 'value': vals[k]!.text.trim()}],
-      });
-      if (mounted) Navigator.pop(context, true);
-    } on ApiException catch (e) {
-      if (mounted) {
-        setState(() => saving = false);
-        toast(context, e.code == 'price_required' ? 'حدّد السعر قبل التفعيل' : e.message);
-      }
-    }
-  }
-
-  InputDecoration _dec(String h) => InputDecoration(labelText: h, labelStyle: plex(13, color: _beige), enabledBorder: const UnderlineInputBorder(borderSide: BorderSide(color: Colors.white24)));
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: SizedBox(
-        height: MediaQuery.of(context).size.height * .8,
-        child: ListView(padding: const EdgeInsets.all(20), children: [
-          Text('إدارة VIP${widget.level}', style: kufi(18, color: Colors.white)),
-          const SizedBox(height: 10),
-          TextField(controller: price, keyboardType: TextInputType.number, style: plex(15, color: Colors.white), decoration: _dec('السعر بالعملات (فارغ = غير مضبوط)')),
-          TextField(controller: days, keyboardType: TextInputType.number, style: plex(15, color: Colors.white), decoration: _dec('المدة بالأيام')),
-          TextField(controller: car, style: plex(14, color: Colors.white), decoration: _dec('مسار السيارة (SVGA أو صورة) مثل cars/vip1.svga')),
-          TextField(controller: frame, style: plex(14, color: Colors.white), decoration: _dec('مسار إطار VIP (SVGA) مثل frames/vip1.svga')),
-          SwitchListTile(value: active, onChanged: (v) => setState(() => active = v), activeColor: _gold, title: Text('متاح للشراء', style: plex(14, color: Colors.white))),
-          const Divider(color: Colors.white24),
-          for (final c in widget.catalog)
-            CheckboxListTile(
-              value: on.containsKey(c['key']),
-              onChanged: (v) => setState(() {
-                if (v == true) {
-                  on[c['key'] as String] = null;
-                } else {
-                  on.remove(c['key']);
-                }
-              }),
-              activeColor: _gold,
-              checkColor: Colors.black,
-              controlAffinity: ListTileControlAffinity.leading,
-              title: Text(c['title'] as String, style: plex(13.5, color: Colors.white)),
-              subtitle: vals[c['key']] != null && on.containsKey(c['key'])
-                  ? TextField(controller: vals[c['key']], style: plex(13, color: Colors.white), decoration: _dec('القيمة (مثل 140%)'))
-                  : null,
-            ),
-          const SizedBox(height: 12),
-          GestureDetector(
-            onTap: saving ? null : _save,
-            child: Container(
-              height: 48,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), gradient: const LinearGradient(colors: [Color(0xFFF6E3B4), Color(0xFFE6C987)])),
-              child: saving
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF3A2A0A)))
-                  : Text('حفظ', style: plex(15, w: FontWeight.w800, color: const Color(0xFF3A2A0A))),
-            ),
-          ),
-        ]),
       ),
     );
   }
