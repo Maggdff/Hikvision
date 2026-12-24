@@ -44,6 +44,8 @@ const fields = {
   startsAt: 'البداية بالتوقيت المحلي',
   endsAt: 'النهاية بالتوقيت المحلي',
   value: 'القيمة',
+  public_id: 'رقم المستخدم',
+  publicId: 'الرقم المميز الجديد (6 أرقام)',
   uid: 'معرّف المستخدم',
   display_name: 'الاسم',
   phone: 'الهاتف',
@@ -205,6 +207,16 @@ function form(title, names, row, save, base, choices = {}) {
         }[key] ?? 2147483647;
       if (key === 'pct') input.step = '0.01';
     }
+    if (key === 'publicId') {
+      input.inputMode = 'numeric';
+      input.dir = 'ltr';
+      input.maxLength = 6;
+      input.pattern = '[1-9][0-9]{5}';
+      input.placeholder = '123456';
+      input.oninput = () => {
+        input.value = input.value.replace(/[٠-٩۰-۹]/g, c => String(c.charCodeAt(0) & 15));
+      };
+    }
     if (key === 'id') input.pattern = '[a-z0-9_]{2,32}';
     input.required =
       !['description', 'subtitle', 'artist', 'active', 'minVip'].includes(key) &&
@@ -362,6 +374,12 @@ export function editPerks(row, perks) {
 }
 function actions(k, r, role) {
   const items = [];
+  if (k === 'users' && role === 'owner' && r.public_id)
+    items.push(button('منح رقم مميز', () =>
+      form('تغيير رقم ' + (r.display_name || r.uid) + ' · ' + r.public_id, ['publicId'], {}, b =>
+        put(k, r.uid, { action: 'assignPublicId', current: r.public_id, publicId: Number(b.publicId) }),
+      ),
+    ));
   if (k === 'sessions' && !r.revoked_at)
     items.push(
       button('إنهاء جلسة الإدارة', () =>

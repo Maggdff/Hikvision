@@ -7,7 +7,7 @@ import pg from 'pg';
 import { buildApp } from './create-app.js';
 import { parseRoles } from './console.js';
 import { FirebaseTokenVerifier } from './auth.js';
-import { migrate } from './db/migrate.js';
+import { ensurePublicIds, migrate } from './db/migrate.js';
 import { SupabaseStore } from './photos/service.js';
 import { LiveKitProvider, type VoiceProvider } from './voice.js';
 import { HttpError } from './errors.js';
@@ -93,6 +93,10 @@ const pool = new pg.Pool({
 
   connectionTimeoutMillis: 5000,
 });
+
+if (configured && (process.env.VERCEL_ENV === 'production' || process.env.RAILWAY_GIT_BRANCH === 'main')) {
+  await ensurePublicIds(pool);
+}
 
 // Fastify application
 const app = Fastify({

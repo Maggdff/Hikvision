@@ -93,6 +93,20 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
 
   if (!deps) return app;
 
+  app.get('/health/public-ids', async (_req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      const result = await deps.pool.query(`SELECT
+        EXISTS (SELECT 1 FROM schema_migrations WHERE name='048_public_ids.sql')
+        AND to_regprocedure('reserve_public_id(text,text)') IS NOT NULL
+        AND room_public_id(NULL::text) IS NULL
+        AND has_table_privilege('public_ids','UPDATE') AND has_table_privilege('public_ids','INSERT')
+        AND has_table_privilege('console_audit','INSERT') AS ok`);
+      if (result.rows[0]?.ok) return { status: 'ok' };
+    } catch { /* Never expose connection or schema details. */ }
+    return reply.status(503).send({ status: 'unavailable' });
+  });
+
   const links = new Connections(deps.pool, deps.voice);
   const rooms = new RoomService(deps.pool, deps.voice, (e) => app.log.error({ err: e }, 'voice sync failed'));
   const pk = new PkService(deps.pool);
@@ -183,7 +197,9 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       const identity = await deps.verifier.verify(h.slice(7)).catch(() => { throw new HttpError(401, 'unauthenticated'); });
       req.uid = identity.uid;
       if (deps.consoleRoles) await enforceConsole(req, identity, deps);
-      let pair = ids.get(req.uid);
+      // A special ID can be assigned on another server. Refresh it on every profile read.
+      const profile = req.routeOptions.url === '/v1/me' || req.routeOptions.url === '/v1/users/:uid/social';
+      let pair = profile ? undefined : ids.get(req.uid);
       if (!pair) {
         // Both reservations commit together. Only verified identities can allocate IDs.
         try {

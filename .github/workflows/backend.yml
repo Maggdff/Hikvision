@@ -53,3 +53,25 @@ jobs:
           node ../admin-tests/postgres.mjs
       - name: Build Docker image (no push)
         run: docker build -t voiceup-backend:ci .
+  verify-deployment:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Verify public IDs and owner controls on the API used by the app
+        env:
+          API_URL: ${{ vars.VOICEUP_API_URL }}
+        run: |
+          set -eu
+          base="${API_URL%/}"
+          [[ "$base" == https://* ]]
+          for attempt in {1..24}; do
+            if curl -fsS --max-time 7 "$base/health/public-ids" | jq -e '.status == "ok"' >/dev/null &&
+               curl -fsS --max-time 7 "$base/admin/tools.js" -o tools.js &&
+               grep -q 'assignPublicId' tools.js; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Configured app server did not confirm public ID readiness"
+          exit 1

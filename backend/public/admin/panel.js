@@ -99,6 +99,15 @@ async function api(path, method = 'GET', body, requestId) {
     logout(msg);
     throw Error(msg);
   }
+  if (!res.ok && path.startsWith('admin/console/users/')) {
+    const { error } = await res.json().catch(() => ({}));
+    throw Error(({
+      public_id_taken: 'الرقم محجوز لمستخدم أو غرفة. اختر رقمًا آخر.',
+      stale_public_id: 'تغيّر رقم المستخدم. حدّث القائمة وحاول مجددًا.',
+      unchanged_id: 'أدخل رقمًا مختلفًا عن الرقم الحالي.',
+      invalid_number: 'أدخل ستة أرقام تبدأ برقم غير الصفر.',
+    })[error] || 'تعذّر تخصيص الرقم. حاول مجددًا.');
+  }
   if (!res.ok && path.startsWith('admin/frames/')) {
     const { error } = await res.json().catch(() => ({}));
     const messages = {

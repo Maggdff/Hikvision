@@ -67,6 +67,8 @@ globalThis.fetch = async (url, opts = {}) => {
     });
   if (url === '/v1/events') return Response.json({ events: [] });
   if (url === '/v1/admin/settings') return Response.json({ settings: { friend_limit: 1 } });
+  if (url.startsWith('/v1/admin/console/users?'))
+    return Response.json({ rows: [{ uid: 'member', public_id: 123456, display_name: 'User' }] });
   if (url.startsWith('/v1/admin/console/'))
     return Response.json({ rows: [{ id: '1', status: 'pending', kind: 'uno', gift_id: 'rose', sends: 1 }] });
   throw Error(url);
@@ -89,6 +91,17 @@ for (const key of [...Object.keys(extra), 'vip', 'settings', 'reports', 'events'
   await tick();
   assert.equal($('#notice').textContent, '', key);
   assert($('#content').children.length, key);
+  if (key === 'users') {
+    $('tbody button').click();
+    const input = $('dialog input[name=publicId]');
+    input.value = '٧٧٧٧٧٧';
+    input.oninput();
+    assert.equal(input.value, '777777');
+    await $('#editor').onsubmit({ preventDefault() {} });
+    const saved = calls.find(([url, method]) => url === '/v1/admin/console/users/member' && method === 'PUT');
+    assert.deepEqual(JSON.parse(saved[2]), { action: 'assignPublicId', current: 123456, publicId: 777777 });
+    await tick();
+  }
   if (key === 'vip') {
     $('article button.secondary').click();
     assert($('dialog').open);

@@ -88,6 +88,32 @@ describe.skipIf(!url)('console', () => {
       }
     });
   }
+  it('reports database readiness without exposing identities', async () => {
+    const result = await app.inject({ method: 'GET', url: '/health/public-ids' });
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toEqual({ status: 'ok' });
+  });
+  it('only the owner can assign a free ID, with immediate profile refresh and an audit trail', async () => {
+    const path = 'admin/console/users/member';
+    const { publicId: current, roomPublicId } = (await call('member', 'me')).json();
+    const other = (await call('other', 'me')).json();
+    const free = (await pool.query('SELECT n FROM generate_series(111111,111150) n EXCEPT SELECT public_id FROM public_ids LIMIT 1')).rows[0].n;
+    const data = { action: 'assignPublicId', current, publicId: free };
+    for (const role of ['member', 'manager', 'support', 'accountant', 'moderator'])
+      expect((await call(role, path, data)).statusCode).toBe(403);
+    for (const publicId of [0, 99999, 1000000, 111111.5, current])
+      expect((await call('owner', path, { ...data, publicId })).statusCode).toBe(400);
+    for (const publicId of [roomPublicId, other.publicId, other.roomPublicId])
+      expect((await call('owner', path, { ...data, publicId })).statusCode).toBe(409);
+    const saved = await call('owner', path, data);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await call('member', 'me')).json()).toMatchObject({ publicId: free, roomPublicId });
+    expect((await call('other', 'users/member/social')).json().publicId).toBe(free);
+    expect((await call('owner', 'admin/console/users?q=' + free)).json().rows).toContainEqual(
+      expect.objectContaining({ uid: 'member', public_id: free }));
+    expect((await call('owner', path, data)).statusCode).toBe(409);
+    expect((await pool.query("SELECT target FROM console_audit WHERE action='assignPublicId'")).rowCount).toBe(1);
+  });
   it('posts once under competing approvals', async () => {
     const path = 'admin/console/requests/' + randomUUID();
     const body = { action: 'request', recipient: 'member', amount: 77, reason: 'test promotion' };

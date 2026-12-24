@@ -9,8 +9,10 @@ describe.skipIf(!databaseUrl)('admin-managed home advertisements', () => {
   let app: ReturnType<typeof buildApp>;
 
   beforeAll(async () => {
-    await migrate(databaseUrl!);
     pool = new pg.Pool({ connectionString: databaseUrl });
+    // Other suites truncate banners. Rebuild the test fixture before checking migration seeds.
+    await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
+    await migrate(databaseUrl!);
     app = buildApp({
       pool,
       adminUids: ['uid-admin', 'uid-other-admin'],
