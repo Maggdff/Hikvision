@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/api.dart';
+import '../core/prepare_photo.dart';
 import '../core/colors.dart';
 import '../core/countries.dart';
 import '../core/profiles.dart';
@@ -45,7 +46,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Future<void> _loadPhotos() async {
     try {
       final r = await Api.i.get('/users/$uid/photos') as Map;
-      if (!mounted) return;
+      if (!mounted || busySlot != null) return;
       setState(() {
         photos.clear();
         for (final p in (r['photos'] as List).cast<Map>()) {
@@ -55,45 +56,51 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     } catch (_) {}
   }
 
-  /// الصورة الرمزية = الخانة 0؛ رابطها يُحفظ في Firestore (القواعد تسمح برابط مجلدك فقط).
   Future<void> _syncAvatar(String url) async {
-    await FirebaseFirestore.instance.collection('users').doc(uid).update({'photoUrl': url});
     Profiles.invalidate(uid);
-    await Profiles.get(uid);
+    // Older clients still use Firestore. The photo service owns slot zero.
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(uid)
+          .update({'photoUrl': url}).timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // The file was saved even if legacy profile rules reject the URL.
+    }
   }
 
   Future<void> _pickPhoto(int slot) async {
     if (busySlot != null) return;
-    Uint8List bytes;
-    if (VipStyles.peek(uid)?.has('dynamic_avatar') ?? false) {
-      // عضو VIP: يُسمح بـ GIF متحرك فلا نعيد ترميز الصورة
-      final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['gif', 'jpg', 'jpeg', 'png', 'webp'], withData: true);
-      final b = r?.files.single.bytes;
-      if (b == null) return;
-      if (b.length > 1400000) {
-        if (mounted) toast(context, 'الحد الأقصى لحجم الصورة 1.4 ميغابايت');
-        return;
-      }
-      bytes = b;
-    } else {
-      final x = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1080, maxHeight: 1080, imageQuality: 80);
-      if (x == null) return;
-      bytes = await x.readAsBytes();
-    }
     setState(() => busySlot = slot);
     try {
-      final isGif = bytes.length > 4 && bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46;
-      final isPng = bytes.length > 4 && bytes[0] == 0x89 && bytes[1] == 0x50;
-      final isWebp = bytes.length > 12 && bytes[8] == 0x57 && bytes[9] == 0x45;
-      final r = await Api.i.postBytes('/me/photos/$slot', bytes, contentType: isGif ? 'image/gif' : (isPng ? 'image/png' : (isWebp ? 'image/webp' : 'image/jpeg'))) as Map;
-      if (slot == 0) await _syncAvatar(r['url'] as String);
-      await _loadPhotos();
+      final animated = VipStyles.peek(uid)?.has('dynamic_avatar') ?? false;
+      Uint8List? raw;
+      if (animated) {
+        final result = await FilePicker.platform.pickFiles(type: FileType.custom,
+          allowedExtensions: ['gif','jpg','jpeg','png','webp'], withData: true);
+        raw = result?.files.single.bytes;
+      } else {
+        final file = await picker.pickImage(source: ImageSource.gallery,
+            maxWidth: 1080, maxHeight: 1080, imageQuality: 80);
+        raw = await file?.readAsBytes();
+      }
+      if (raw == null || !mounted) return;
+      final bytes = await preparePhoto(raw, allowGif: animated);
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
+      final type = switch (bytes.first) {
+        0x47 => 'image/gif', 0x89 => 'image/png', 0x52 => 'image/webp', _ => 'image/jpeg',
+      };
+      final result = await Api.i.postBytes('/me/photos/$slot', bytes, contentType: type) as Map;
+      final url = result['url'] as String;
+      if (mounted) setState(() => photos[slot] = url);
+      if (slot == 0) await _syncAvatar(url);
+    } on FormatException catch (e) {
+      if (mounted) toast(context, e.message);
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     } catch (_) {
-      if (mounted) toast(context, 'تعذّر رفع الصورة');
+      if (mounted) toast(context, 'تعذّر قراءة الصورة أو رفعها، اختر صورة أخرى');
+    } finally {
+      if (mounted) setState(() => busySlot = null);
     }
-    if (mounted) setState(() => busySlot = null);
   }
 
   Future<void> _removePhoto(int slot) async {
@@ -101,8 +108,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     setState(() => busySlot = slot);
     try {
       await Api.i.delete('/me/photos/$slot');
+      if (mounted) setState(() => photos.remove(slot));
       if (slot == 0) await _syncAvatar('');
-      await _loadPhotos();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     } catch (_) {

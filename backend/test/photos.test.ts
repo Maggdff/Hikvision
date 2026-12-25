@@ -84,6 +84,14 @@ d('profile photos (Postgres)', () => {
     expect(store.files.size).toBe(0);
   });
 
+  it('keeps small valid PNG avatars available across profile reads',async()=>{
+    const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nWsAAAAASUVORK5CYII=','base64');
+    const result=await up('uid-a',0,bytes,'image/png');
+    expect(result.statusCode).toBe(201);
+    expect((await get('uid-b','uid-a')).json()).toMatchObject({storageEnabled:true,photos:[result.json()]});
+    await app.inject({method:'DELETE',url:'/v1/me/photos/0',headers:{authorization:'Bearer uid-a'}});
+  });
+
   it('users only touch their own photos; storage missing gives 503', async () => {
     await up('uid-a', 0, jpeg());
     await app.inject({ method: 'DELETE', url: '/v1/me/photos/0', headers: { authorization: 'Bearer uid-b' } });

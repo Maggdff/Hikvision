@@ -137,11 +137,10 @@ class _GiftSheetState extends State<GiftSheet> {
               decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.amber, width: 2))),
               child: Text('الهدايا', style: plex(14, w: FontWeight.w600)),
             ),
-            const Spacer(),
-            TextButton(
+            Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: TextButton(
               onPressed: picked == null || sending ? null : () => showGiftPreview(context, picked!),
-              child: const Text('معاينة التأثير'),
-            ),
+              child: const FittedBox(fit: BoxFit.scaleDown, child: Text('معاينة التأثير')),
+            ))),
           ]),
         ),
         if (sections.isNotEmpty)

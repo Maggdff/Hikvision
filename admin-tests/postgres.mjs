@@ -191,6 +191,17 @@ try {
     ],
   );
   console.log('accountant request -> zero postings -> owner approval -> balanced 123/123');
+  await enter('owner','users');
+  const chargeButton=()=>[...document.querySelectorAll('td button')].find(b=>b.textContent==='شحن كوينز' && b.closest('tr').textContent.includes('member'));
+  await wait(chargeButton);
+  chargeButton().click();
+  $('#editor input[name=amount]').value='700';
+  $('#editor input[name=reason]').value='manual recharge';
+  globalThis.confirm=msg=>msg.includes('700')&&msg.includes('member');
+  await save();
+  const wallet=await http(base+'/v1/wallet',{headers:{authorization:'Bearer member'}});
+  assert.equal((await wallet.json()).balance,823);
+  console.log('Owner credit from user row verified');
 } finally {
   $('#logout').click();
   await app.close();

@@ -473,7 +473,7 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
     });
 
     // صور الملف الشخصي (حتى 4؛ الخانة 0 = الصورة الرمزية)
-    api.get<{ Params: { uid: string } }>('/users/:uid/photos', async (req) => ({ photos: await photos.list(uidParam(req.params.uid)) }));
+    api.get<{ Params: { uid: string } }>('/users/:uid/photos', async (req) => ({ photos: await photos.list(uidParam(req.params.uid)), storageEnabled: !!deps.photoStore }));
     api.post<{ Params: { slot: string } }>('/me/photos/:slot', async (req, reply) =>
       reply.status(201).send(await photos.set(req.uid, Number(req.params.slot), req.body)));
     api.delete<{ Params: { slot: string } }>('/me/photos/:slot', async (req, reply) => {

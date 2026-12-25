@@ -130,6 +130,7 @@ class Api {
       (await _headers()).forEach(req.headers.set);
       req.headers.set('Content-Type', contentType);
       extraHeaders.forEach(req.headers.set);
+      req.contentLength = bytes.length;
       req.add(bytes);
       final res = await req.close().timeout(timeout);
       final text = await res.transform(utf8.decoder).join();

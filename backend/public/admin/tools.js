@@ -385,6 +385,21 @@ function packageEditor(row = {}) {
 function actions(k, r, role) {
   const items = [];
   if (k === 'packages' && role === 'owner') items.push(button('تعديل الباقة',()=>packageEditor(r)));
+  if (k === 'users' && role === 'owner' && r.public_id) {
+    items.push(button('شحن كوينز', () => {
+      const requestId = crypto.randomUUID();
+      const account = (r.display_name || r.uid) + ' · ID ' + r.public_id;
+      form('شحن كوينز إلى ' + account, ['amount', 'reason'], {}, async b => {
+        if (b.reason.trim().length < 3 || b.reason.trim().length > 200)
+          throw Error('اكتب سبب الشحن من 3 إلى 200 حرف');
+        if (!globalThis.confirm('تأكيد إضافة ' + b.amount + ' كوينز إلى ' + account + '؟'))
+          throw Error('لم يتم الشحن');
+        return put(k, r.uid, { ...b, current: r.public_id, action: 'ownerCredit', requestId });
+      });
+      document.querySelector('#editor h2').after(el('p',
+        'الرصيد الحالي ' + r.coins + ' كوينز. تُضاف الكمية مباشرةً وتُسجّل في سجل التدقيق.'));
+    }));
+  }
   if (k === 'users' && role === 'owner' && r.public_id)
     items.push(button('منح رقم مميز', () =>
       form('تغيير رقم ' + (r.display_name || r.uid) + ' · ' + r.public_id, ['publicId'], {}, b =>

@@ -244,8 +244,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
 
   Future<void> _edit() async {
-    final ok = await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditProfileScreen()));
-    if (ok == true) _load();
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditProfileScreen()));
+    if (mounted) _load();
   }
 
   Future<void> _open(Widget screen) async {
