@@ -1,0 +1,87 @@
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import type { AppDeps } from './create-app.js';
+import { badRequest, conflict, forbidden, HttpError } from './errors.js';
+
+function field(value: unknown, limit: number) {
+  if (value == null) return '';
+  if (typeof value !== 'string' || value.trim().length > limit) throw badRequest('invalid_field');
+  return value.trim();
+}
+function link(value: unknown) {
+  const raw = field(value, 2000);
+  if (!raw) return '';
+  if (!URL.canParse(raw)) throw badRequest('invalid_url');
+  const url = new URL(raw);
+  if (url.protocol !== 'https:' || url.username || url.password) throw badRequest('invalid_url');
+  return url.href;
+}
+function integer(value: unknown, min: number, max: number) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw badRequest('invalid_number');
+  return value;
+}
+
+export function registerAppearance(api: FastifyInstance, deps: AppDeps) {
+  const db = deps.pool;
+  api.get('/appearance', async () => {
+    const result = await db.query('SELECT section,config FROM app_appearance');
+    return Object.fromEntries(result.rows.map(r => [r.section,r.config]));
+  });
+  api.post('/admin/appearance/upload', { bodyLimit: 1500000 }, async req => {
+    const store = deps.photoStore;
+    if (!store) throw new HttpError(503, 'storage_not_configured');
+    const b = req.body;
+    if (!Buffer.isBuffer(b) || b.length < 24) throw badRequest('invalid_image');
+    const ext = b.subarray(0,8).toString('hex') === '89504e470d0a1a0a' ? 'png'
+      : b.subarray(0,3).toString('hex') === 'ffd8ff' ? 'jpeg'
+      : b.toString('ascii',0,4)==='RIFF' && b.toString('ascii',8,12)==='WEBP' ? 'webp' : null;
+    if (!ext) throw badRequest('invalid_image');
+    const path = 'appearance/' + randomUUID() + '.' + ext;
+    const key = store.pathForWrite?.(path) ?? path;
+    await store.put(key,b,'image/'+ext);
+    return { url: store.publicUrl(key) };
+  });
+  api.put<{ Params: { id: string }; Body: Record<string,unknown> }>('/admin/appearance/:id', async req => {
+    const {id} = req.params;
+    const b = req.body;
+    if (!b || typeof b !== 'object') throw badRequest('invalid_field');
+    const config: Record<string,unknown> = {};
+    if (id === 'launch') {
+      if (typeof b.enabled !== 'boolean') throw badRequest('invalid_field');
+      Object.assign(config,{enabled:b.enabled,title:field(b.title,60),description:field(b.description,160),
+        image:link(b.image),button:field(b.button,36),bannerId:b.bannerId==null ? null : integer(b.bannerId,1,Number.MAX_SAFE_INTEGER)});
+      if (config.bannerId && !(await db.query('SELECT 1 FROM banners WHERE id=$1',[config.bannerId])).rowCount)
+        throw badRequest('invalid_banner');
+      if (b.enabled && !config.bannerId && !config.title && !config.image) throw badRequest('missing_ad');
+    } else if (id === 'navigation') {
+      if (typeof b.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(b.color)) throw badRequest('invalid_color');
+      config.color=b.color;
+      config.background=link(b.background);
+      for (const name of ['live','explore','games','chat','me']) {
+        config[name]=link(b[name]);
+        config[name+'Selected']=link(b[name+'Selected']);
+      }
+    } else throw badRequest('invalid_section');
+    await db.query('INSERT INTO app_appearance(section,config) VALUES($1,$2) ON CONFLICT(section) DO UPDATE SET config=excluded.config',[id,config]);
+    return {ok:true};
+  });
+  api.put<{Params:{id:string};Body:Record<string,unknown>}>('/admin/packages/:id', async req => {
+    if (req.staffRole !== 'owner') throw forbidden();
+    const {id} = req.params;
+    const b=req.body;
+    if (!b || typeof b.active !== 'boolean') throw badRequest('invalid_field');
+    const product=field(b.product_id,150);
+    if (!/^[a-z0-9][a-z0-9._]{0,149}$/.test(product)) throw badRequest('invalid_product');
+    const values=[product,integer(b.coins,1,1000000000),integer(b.usd_cents,1,100000000),integer(b.sort_order,-10000,10000),b.active];
+    try {
+      const result = id === 'new'
+        ? await db.query('INSERT INTO recharge_packages(product_id,coins,usd_cents,sort_order,active,id) VALUES($1,$2,$3,$4,$5,$6)',[...values,randomUUID()])
+        : await db.query('UPDATE recharge_packages SET coins=$2,usd_cents=$3,sort_order=$4,active=$5 WHERE product_id=$1 AND id=$6',[...values,id]);
+      if (!result.rowCount) throw conflict('package_changed');
+    } catch(e) {
+      if ((e as {code?:string}).code==='23505') throw conflict('duplicate_product');
+      throw e;
+    }
+    return {ok:true};
+  });
+}

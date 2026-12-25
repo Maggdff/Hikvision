@@ -190,12 +190,13 @@ function form(title, names, row, save, base, choices = {}) {
     else if (['startsAt', 'endsAt'].includes(key)) input.type = 'datetime-local';
     else if (['starts', 'ends'].includes(key)) input.type = 'date';
     else if (
-      'sortOrder value priceCoins minVip durationDays amount pct hours rank duration'.split(' ').includes(key)
+      'coins usd_cents sort_order sortOrder value priceCoins minVip durationDays amount pct hours rank duration'.split(' ').includes(key)
     ) {
       input.type = 'number';
-      input.min = { sortOrder: -1000, pct: 0, rank: 0, duration: 0 }[key] ?? 1;
+      input.min = { sort_order: -10000, sortOrder: -1000, pct: 0, rank: 0, duration: 0 }[key] ?? 1;
       input.max =
         {
+          coins: 1000000000, usd_cents: 100000000, sort_order: 10000,
           minVip: 12,
           durationDays: 365,
           sortOrder: 1000,
@@ -372,8 +373,18 @@ export function editPerks(row, perks) {
     inputs.map((p) => p.label),
   );
 }
+function packageEditor(row = {}) {
+  const existing = !!row.id;
+  const names = [...(existing ? [] : ['product_id']), 'coins','usd_cents','sort_order','active'];
+  form(existing ? 'تعديل الباقة · '+row.product_id : 'إضافة باقة Google Play',names,
+    {sort_order:0,active:true,...row}, b => api('admin/packages/'+encodeURIComponent(row.id || 'new'),'PUT',
+      {...b,product_id:row.product_id || b.product_id}));
+  const note=el('p','السعر بالسنت للعرض فقط. السعر الفعلي يحدده Google Play. لتعريف منتج مختلف أضف باقة جديدة.');
+  document.querySelector('#editor h2').after(note);
+}
 function actions(k, r, role) {
   const items = [];
+  if (k === 'packages' && role === 'owner') items.push(button('تعديل الباقة',()=>packageEditor(r)));
   if (k === 'users' && role === 'owner' && r.public_id)
     items.push(button('منح رقم مميز', () =>
       form('تغيير رقم ' + (r.display_name || r.uid) + ' · ' + r.public_id, ['publicId'], {}, b =>
@@ -500,6 +511,7 @@ export function renderTable(k, role, content, current) {
           ),
         ),
       );
+  if (k === 'packages' && role === 'owner') tools.append(button('إضافة باقة',()=>packageEditor()));
   content.append(tools, result);
   async function update() {
     const n = ++revision;
