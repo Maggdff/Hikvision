@@ -92,7 +92,9 @@ for (const key of [...Object.keys(extra), 'vip', 'settings', 'reports', 'events'
   assert.equal($('#notice').textContent, '', key);
   assert($('#content').children.length, key);
   if (key === 'users') {
-    $('tbody button').click();
+    const choices = [...document.querySelectorAll('tbody button')];
+    assert(choices.some(b=>b.textContent==='شحن كوينز'));
+    choices.find(b=>b.textContent==='منح رقم مميز').click();
     const input = $('dialog input[name=publicId]');
     input.value = '٧٧٧٧٧٧';
     input.oninput();

@@ -82,10 +82,10 @@ try {
     $('[data-key="' + section + '"]').click();
     await wait(() => $(section==='appearance'?'#content article button':'#content .tools'));
   }
-  async function save() {
+  async function save(receipt = 'تم الحفظ') {
     await $('#editor').onsubmit({ preventDefault() {} });
     assert(!$('dialog').open, $('#editor output').textContent);
-    await wait(() => $('#notice').textContent === 'تم الحفظ');
+    await wait(() => $('#notice').textContent === receipt);
     $('#logout').click();
   }
   async function createContent(section, values) {
@@ -198,7 +198,7 @@ try {
   $('#editor input[name=amount]').value='700';
   $('#editor input[name=reason]').value='manual recharge';
   globalThis.confirm=msg=>msg.includes('700')&&msg.includes('member');
-  await save();
+  await save('تم شحن 700 كوينز لحساب member · ID '+$('#editor h2').textContent.split('ID ')[1]+' · الرصيد الجديد 823');
   const wallet=await http(base+'/v1/wallet',{headers:{authorization:'Bearer member'}});
   assert.equal((await wallet.json()).balance,823);
   console.log('Owner credit from user row verified');
