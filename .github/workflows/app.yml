@@ -1,19 +1,7 @@
-name: Flutter CI & Release
-
+# Manual build only. main.yml owns the release version and publication.
+name: Flutter manual build
 on:
-  push:
-    branches: [main, match-hayaa]
-    paths:
-      - 'app/**'
-      - '.github/workflows/flutter.yml'
-
-  pull_request:
-    paths:
-      - 'app/**'
-      - '.github/workflows/flutter.yml'
-
   workflow_dispatch:
-
 permissions:
   contents: read
 
@@ -270,6 +258,13 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      - name: Configure stable Android release signing
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          VOICEUP_RELEASE_P12: ${{ secrets.VOICEUP_RELEASE_P12 }}
+          VOICEUP_RELEASE_PASSWORD: ${{ secrets.VOICEUP_RELEASE_PASSWORD }}
+        run: bash ../.github/scripts/voiceup-signing.sh setup
+
       - name: Build ARM64 release APK
         run: |
           flutter build apk \
@@ -320,6 +315,10 @@ jobs:
           cp build/app/outputs/bundle/release/app-release.aab \
             release/VoiceUp.aab
 
+      - name: Verify Android release certificates
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: bash ../.github/scripts/voiceup-signing.sh verify
+
       - name: Verify generated files
         run: |
           test -s release/VoiceUp-arm64.apk
@@ -351,57 +350,3 @@ jobs:
           name: VoiceUp-debug-symbols-${{ github.run_number }}
           path: app/build/symbols/
           retention-days: 90
-
-  release:
-    name: Publish GitHub Release
-    needs: build
-    runs-on: ubuntu-latest
-
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-
-    permissions:
-      contents: write
-
-    steps:
-      - name: Download build artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: VoiceUp-release-${{ github.run_number }}
-          path: release
-
-      - name: Verify release assets
-        run: |
-          cd release
-
-          test -s VoiceUp-arm64.apk
-          test -s VoiceUp-universal.apk
-          test -s VoiceUp.aab
-
-          sha256sum -c SHA256SUMS.txt
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: VoiceUp v1.0.${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          generate_release_notes: true
-          draft: false
-          prerelease: false
-          make_latest: true
-          fail_on_unmatched_files: true
-
-          files: |
-            release/VoiceUp-arm64.apk
-            release/VoiceUp-universal.apk
-            release/VoiceUp.aab
-            release/SHA256SUMS.txt
-
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Release summary
-        run: |
-          echo "## VoiceUp Release Published" >> "$GITHUB_STEP_SUMMARY"
-          echo "Version: v1.0.${{ github.run_number }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Release: https://github.com/${{ github.repository }}/releases/tag/v1.0.${{ github.run_number }}" >> "$GITHUB_STEP_SUMMARY"

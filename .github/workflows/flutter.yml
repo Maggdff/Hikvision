@@ -212,6 +212,7 @@ jobs:
 
       # رفع ملف APK
       - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/main'
         with:
           name: ${{ (github.head_ref == 'migration/vercel-staging' || github.ref_name == 'migration/vercel-staging') && 'voiceup-flutter-vercel-arm64-apk' || 'voiceup-arm64-release-apk' }}
           path: app/build/app/outputs/flutter-apk/app-release.apk

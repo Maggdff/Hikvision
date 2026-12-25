@@ -17,7 +17,25 @@ String loginError(Object error) {
       : error is PlatformException
           ? error.code
           : '';
+  // Only surface known status numbers. Platform messages may contain private details.
+  if (error is PlatformException && code == 'sign_in_failed') {
+    final status = RegExp(r'ApiException:\s*(\d{1,5})\b')
+        .firstMatch(error.message ?? '')
+        ?.group(1);
+    return switch (status) {
+      '10' => 'إعدادات Google لا تطابق هذه النسخة. تواصل مع الدعم للتحقق من توقيع التطبيق (Google 10).',
+      '7' => 'تعذّر الاتصال بخدمات Google. تحقق من اتصال الإنترنت.',
+      '12501' => 'أُلغيت عملية الدخول إلى Google.',
+      '12502' => 'هناك محاولة دخول جارية. انتظر حتى تنتهي.',
+      null => 'تعذّر الدخول إلى Google. تأكد من تحديث خدمات Google Play.',
+      _ => 'تعذّر تسجيل الدخول. أرسل للدعم رمز الخطأ Google $status.',
+    };
+  }
   return switch (code) {
+    'sign_in_canceled' || 'popup-closed-by-user' => 'أُلغيت عملية الدخول.',
+    'invalid-google-token' => 'لم يصل رمز تسجيل الدخول من Google. تواصل مع الدعم للتحقق من إعدادات التطبيق.',
+    'user-disabled' => 'هذا الحساب معطّل. تواصل مع الدعم.',
+    'invalid-api-key' || 'configuration-not-found' => 'إعدادات الدخول غير مكتملة في هذه النسخة. تواصل مع الدعم.',
     'network-request-failed' ||
     'network_error' =>
       'تعذّر الاتصال. حاول مجددًا.',
@@ -61,7 +79,9 @@ Future<void> useGoogle({User? linkTo}) async {
   if (account == null) return;
   final tokens = await account.authentication;
   final token = tokens.idToken;
-  if (token == null) throw FirebaseAuthException(code: 'invalid-google-token');
+  if (token == null || token.isEmpty) {
+    throw FirebaseAuthException(code: 'invalid-google-token');
+  }
   final credential = GoogleAuthProvider.credential(idToken: token);
   if (linkTo == null) {
     await auth.signInWithCredential(credential);

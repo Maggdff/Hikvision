@@ -6,11 +6,15 @@ on:
     paths:
       - 'app/**'
       - '.github/workflows/flutter.yml'
+      - '.github/workflows/main.yml'
+      - '.github/scripts/voiceup-signing.sh'
 
   pull_request:
     paths:
       - 'app/**'
       - '.github/workflows/flutter.yml'
+      - '.github/workflows/main.yml'
+      - '.github/scripts/voiceup-signing.sh'
 
   workflow_dispatch:
 
@@ -270,6 +274,13 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      - name: Configure stable Android release signing
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          VOICEUP_RELEASE_P12: ${{ secrets.VOICEUP_RELEASE_P12 }}
+          VOICEUP_RELEASE_PASSWORD: ${{ secrets.VOICEUP_RELEASE_PASSWORD }}
+        run: bash ../.github/scripts/voiceup-signing.sh setup
+
       - name: Build ARM64 release APK
         run: |
           flutter build apk \
@@ -319,6 +330,10 @@ jobs:
 
           cp build/app/outputs/bundle/release/app-release.aab \
             release/VoiceUp.aab
+
+      - name: Verify Android release certificates
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: bash ../.github/scripts/voiceup-signing.sh verify
 
       - name: Verify generated files
         run: |
