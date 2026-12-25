@@ -161,7 +161,7 @@ export function modal(title, save, inputs = []) {
       const result = await save();
       dialog.close();
       if (result?.voiceSynced === false) alert('أُغلقت الغرفة في قاعدة البيانات وتعذرت مزامنة الصوت');
-      reload();
+      reload(result?.creditReceipt);
     } catch (err) {
       error.textContent = err.message;
     } finally {
@@ -394,7 +394,8 @@ function actions(k, r, role) {
           throw Error('اكتب سبب الشحن من 3 إلى 200 حرف');
         if (!globalThis.confirm('تأكيد إضافة ' + b.amount + ' كوينز إلى ' + account + '؟'))
           throw Error('لم يتم الشحن');
-        return put(k, r.uid, { ...b, current: r.public_id, action: 'ownerCredit', requestId });
+        const result = await put(k, r.uid, { ...b, current: r.public_id, action: 'ownerCredit', requestId });
+        return {creditReceipt: 'تم شحن ' + b.amount + ' كوينز لحساب ' + account + ' · الرصيد الجديد ' + result.balance};
       });
       document.querySelector('#editor h2').after(el('p',
         'الرصيد الحالي ' + r.coins + ' كوينز. تُضاف الكمية مباشرةً وتُسجّل في سجل التدقيق.'));
@@ -491,7 +492,8 @@ export function renderTable(k, role, content, current) {
     result = el('section');
   tools.className = 'tools';
   search.type = 'search';
-  search.placeholder = 'بحث في السجلات';
+  search.placeholder = k === 'users' ? 'ابحث برقم المستخدم أو اسمه' : 'بحث في السجلات';
+  if (k === 'users') search.oninput = () => { search.value = search.value.replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)&15)); };
   function run() {
     update().catch((e) => {
       if (current()) result.textContent = e.message;
@@ -550,7 +552,8 @@ export function renderTable(k, role, content, current) {
           const v = r[key];
           tr.insertCell().textContent = typeof v === 'boolean' ? (v ? 'نعم' : 'لا') : (v ?? '—');
         }
-        tr.insertCell().append(...actions(k, r, role));
+        const ownerRow = k === 'users' && role === 'owner';
+        tr.insertCell(ownerRow ? 1 : -1).append(...actions(k, r, role));
       }
     }
     for (const key of keys) {
@@ -568,6 +571,7 @@ export function renderTable(k, role, content, current) {
       );
       head.append(th);
     }
+    if (k === 'users' && role === 'owner' && keys.length) head.insertCell(1).textContent = 'إجراءات المالك';
     if(rows.length){
       const column=['status','kind','type','enabled','active','currency','role'].find(x=>keys.includes(x));
       if(column){

@@ -26,7 +26,7 @@ let role,
   allowed = [],
   refresh;
 $('#mode').onclick = () => document.body.classList.toggle('dark');
-setup(api, () => show(page, 'تم الحفظ'));
+setup(api, (message) => show(page, message || 'تم الحفظ'));
 const routes = { banners: 'admin/banners', notices: 'admin/room-notices', reports: 'admin/room-reports', settings: 'admin/settings', vip: 'vip', events: 'events' };
 const settings = {
   follow_limit: 'حد المتابعة',
@@ -234,7 +234,7 @@ async function show(k, msg = '') {
         const rows =
           { reports: reports?.reports, vip: vip?.levels, events: events?.events }[key] ?? catalog?.[key];
         const tile = btn(tabs[key], () => show(key), 'tile');
-        tile.append(el('b', rows?.length ?? (extra[key] || ['notices', 'banners', 'settings'].includes(key) ? '←' : 'غير متاح')));
+        tile.append(el('b', rows?.length ?? (extra[key] || ['appearance', 'notices', 'banners', 'settings'].includes(key) ? '←' : 'غير متاح')));
         grid.append(tile);
       }
       content.append(grid);
