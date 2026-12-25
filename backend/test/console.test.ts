@@ -88,6 +88,28 @@ describe.skipIf(!url)('console', () => {
       }
     });
   }
+  it('publishes launch destinations and navigation and restricts Play package changes to the owner', async () => {
+    const ui = 'admin/appearance/';
+    const launch = { enabled:true, title:'Welcome', bannerId:null };
+    expect((await call('manager',ui+'launch',launch)).statusCode).toBe(403);
+    expect((await call('owner',ui+'launch',{...launch,image:'javascript:alert(1)'})).statusCode).toBe(400);
+    expect((await call('owner',ui+'launch',launch)).statusCode).toBe(200);
+    const ad = (await call('member','banners')).json().banners[0];
+    expect((await call('owner',ui+'launch',{ enabled:true,bannerId:ad.id })).statusCode).toBe(200);
+    const nav={ color:'#FADE00',live:'https://example.org/icon.png' };
+    expect((await call('owner',ui+'navigation',nav)).statusCode).toBe(200);
+    expect((await call('member','appearance')).json()).toMatchObject({launch:{bannerId:ad.id},navigation:nav});
+    const pack = {product_id:'coins_test',coins:54321,usd_cents:120,sort_order:5,active:true};
+    for(const who of ['member','accountant','manager']) expect((await call(who,'admin/packages/new',pack)).statusCode).toBe(403);
+    expect((await call('owner','admin/packages/new',{...pack,coins:-1})).statusCode).toBe(400);
+    expect((await call('owner','admin/packages/new',pack)).statusCode).toBe(200);
+    expect((await call('owner','admin/packages/new',pack)).statusCode).toBe(409);
+    const list=async()=> (await call('member','recharge/packages')).json().packages as {id:string;productId:string;coins:number}[];
+    const item=(await list()).find(p=>p.productId===pack.product_id)!;
+    expect(item.coins).toBe(pack.coins);
+    expect((await call('owner','admin/packages/'+item.id,{...pack,active:false})).statusCode).toBe(200);
+    expect((await list()).some(p=>p.id===item.id)).toBe(false);
+  });
   it('reports database readiness without exposing identities', async () => {
     const result = await app.inject({ method: 'GET', url: '/health/public-ids' });
     expect(result.statusCode).toBe(200);

@@ -1,3 +1,4 @@
+import { registerAppearance } from './appearance.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppDeps } from './create-app.js';
 import type { RoomService } from './rooms/service.js';
@@ -35,6 +36,7 @@ const access = {
   owner: [
     ...management,
     ...finance,
+    'appearance',
     'audit',
     'deletions',
     'activity',
@@ -80,6 +82,8 @@ const legacy: Record<string, string> = {
   tracks: 'tracks',
   vip: 'vip',
   settings: 'settings',
+  appearance: 'appearance',
+  packages: 'packages',
   events: 'events',
 };
 function sectionsFor(role: Role, uid: string, deps: AppDeps) {
@@ -241,6 +245,7 @@ export function registerConsole(
   economy: EconomyService,
 ) {
   const db = deps.pool;
+  registerAppearance(api, deps);
   api.addHook('onResponse', async (req, res) => {
     if (req.staffRole && req.routeOptions.url?.startsWith('/v1/admin/'))
       await db.query('INSERT INTO console_audit(actor,role,action,target,status) VALUES($1,$2,$3,$4,$5)', [

@@ -93,11 +93,23 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
 
   if (!deps) return app;
 
+  app.get('/health/appearance', async (_req, reply) => {
+    reply.header('Cache-Control','no-store');
+    try {
+      await deps.pool.query('SELECT section,config FROM app_appearance LIMIT 0');
+      await deps.pool.query('SELECT product_id,coins,usd_cents FROM recharge_packages LIMIT 0');
+      return { status: 'ok', uploadsConfigured: !!deps.photoStore, playVerifierConfigured: !!deps.playVerifier };
+    } catch {
+      return reply.status(503).send({ status: 'unavailable' });
+    }
+  });
+
   app.get('/health/public-ids', async (_req, reply) => {
     reply.header('Cache-Control', 'no-store');
     try {
       const result = await deps.pool.query(`SELECT
         EXISTS (SELECT 1 FROM schema_migrations WHERE name='048_public_ids.sql')
+        AND to_regclass('public.app_appearance') IS NOT NULL
         AND to_regprocedure('reserve_public_id(text,text)') IS NOT NULL
         AND room_public_id(NULL::text) IS NULL
         AND has_table_privilege('public_ids','UPDATE') AND has_table_privilege('public_ids','INSERT')
@@ -248,7 +260,7 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       const r = await diamonds.withdraw(req.uid, b.amount, key);
       return { ...r, balance: await economy.getBalance(req.uid), diamondBalance: await diamonds.balance(req.uid) };
     });
-    api.get('/recharge/packages', async () => ({ packages: await diamonds.packages() }));
+    api.get('/recharge/packages', async () => ({ packages: await diamonds.packages(), billingEnabled: !!deps.playVerifier }));
     api.post('/recharge/google', async (req) => {
       const b = (req.body ?? {}) as { productId?: unknown; purchaseToken?: unknown };
       if (typeof b.productId !== 'string' || typeof b.purchaseToken !== 'string') throw badRequest('invalid_request');

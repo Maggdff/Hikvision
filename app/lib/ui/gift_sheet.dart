@@ -9,6 +9,7 @@ import '../core/vip_styles.dart';
 import '../core/catalog.dart';
 import 'svga.dart';
 import 'widgets.dart';
+import 'recharge_screen.dart';
 
 /// ورقة الهدايا: اختيار المستلم من أصحاب المقاعد ثم الهدية ثم إرسال (الخصم من الخادم/الدفتر).
 class GiftSheet extends StatefulWidget {
@@ -35,12 +36,23 @@ class _GiftSheetState extends State<GiftSheet> {
   @override
   void initState() {
     super.initState();
+    RechargeScreen.creditedBalance.addListener(_afterRecharge);
     final others = widget.seats.where((s) => s.uid != widget.myUid).toList();
     if (others.isNotEmpty) recipient = others.first.uid;
     for (final s in widget.seats) {
       Profiles.get(s.uid).then((_) => mounted ? setState(() {}) : null);
     }
     _load();
+  }
+
+  void _afterRecharge() {
+    if (mounted) setState(() => balance = RechargeScreen.creditedBalance.value);
+  }
+
+  @override
+  void dispose() {
+    RechargeScreen.creditedBalance.removeListener(_afterRecharge);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -82,7 +94,7 @@ class _GiftSheetState extends State<GiftSheet> {
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => sending = false);
-        toast(context, e.message);
+        if (e.code != 'insufficient_funds') toast(context, e.message);
       }
     }
   }
@@ -143,17 +155,22 @@ class _GiftSheetState extends State<GiftSheet> {
         Expanded(child: _grid()),
         Padding(
           padding: EdgeInsets.fromLTRB(4, 8, 4, 12 + MediaQuery.of(context).padding.bottom),
-          child: Row(children: [
-            Container(
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween,children: [
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Container(
               height: 46,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Row(children: [
                 Text(balance == null ? '—' : groupedNumber(balance!), style: plex(15, w: FontWeight.w600)),
                 const SizedBox(width: 8),
                 const CoinIcon(18),
               ]),
+            ))),
+            IconButton(
+              tooltip: 'شحن',
+              icon: const Icon(Icons.add_circle_rounded, color: C.amber),
+              onPressed: () => RechargeScreen.showQuick(context),
             ),
-            const Spacer(),
+            const SizedBox(width: 8),
             GestureDetector(
               onTap: (picked == null || recipient == null) ? null : _send,
               child: Opacity(

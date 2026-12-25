@@ -14,7 +14,7 @@ class ApiException implements Exception {
   /// رسالة عربية واضحة للمستخدم.
   String get message {
     switch (code) {
-      case 'insufficient_funds': return 'رصيدك لا يكفي لإرسال هذه الهدية';
+      case 'insufficient_funds': return 'رصيد العملات غير كافٍ';
       case 'unauthenticated': return 'انتهت الجلسة، سجّل الدخول مجدداً';
       case 'room_full': return 'الغرفة ممتلئة';
       case 'wrong_password': return 'كلمة مرور الغرفة غير صحيحة';
@@ -75,6 +75,7 @@ class ApiException implements Exception {
 class Api {
   Api._();
   static final Api i = Api._();
+  void Function()? onInsufficientCoins;
   final _client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
 
   Future<Map<String, String>> _headers({String? idemKey}) async {
@@ -113,6 +114,7 @@ class Api {
         if (j is Map && j['error'] is String) code = j['error'] as String;
         if (j is Map && j['message'] is String && j['error'] == null) code = j['message'] as String;
       } catch (_) {}
+      if (code == 'insufficient_funds') onInsufficientCoins?.call();
       throw ApiException(res.statusCode, code);
     } on ApiException {
       rethrow;

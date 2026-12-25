@@ -53,7 +53,18 @@ flutter:
     - assets/icons/
     - assets/fonts/notokufiarabic/OFL.txt
     - assets/fonts/ibmplexsansarabic/OFL.txt
+    - assets/fonts/tajawal/OFL.txt
   fonts:
+    - family: Tajawal
+      fonts:
+        - asset: assets/fonts/tajawal/Tajawal-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/tajawal/Tajawal-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/tajawal/Tajawal-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/tajawal/Tajawal-ExtraBold.ttf
+          weight: 800
     - family: Noto Kufi Arabic
       fonts:
         - asset: assets/fonts/notokufiarabic/NotoKufiArabic.ttf

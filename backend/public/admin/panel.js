@@ -3,8 +3,9 @@ const content = $('#content'),
   notice = $('#notice'),
   dialog = $('dialog'),
   editor = $('#editor');
-import { publishingEditor, productEditor } from './publishing.js';
+import { appearancePanel, publishingEditor, productEditor } from './publishing.js';
 const tabs = {
+  appearance: 'إعلان الدخول والشريط السفلي',
   home: 'نظرة عامة',
   reports: 'بلاغات الغرف',
   gifts: 'الهدايا',
@@ -108,6 +109,8 @@ async function api(path, method = 'GET', body, requestId) {
       invalid_number: 'أدخل ستة أرقام تبدأ برقم غير الصفر.',
     })[error] || 'تعذّر تخصيص الرقم. حاول مجددًا.');
   }
+  if (res.status === 409 && path.startsWith('admin/packages/')) throw Error('معرّف Google Play مستخدم أو تغيّرت الباقة.');
+  if (!res.ok && path === 'admin/appearance/upload') throw Error('تعذّر رفع الصورة. اختر PNG أو JPG أو WebP أو أدخل رابط HTTPS.');
   if (!res.ok && path.startsWith('admin/frames/')) {
     const { error } = await res.json().catch(() => ({}));
     const messages = {
@@ -234,6 +237,10 @@ async function show(k, msg = '') {
         grid.append(tile);
       }
       content.append(grid);
+    } else if (k === 'appearance') {
+      const [data, ads] = await Promise.all([api('appearance'), api(allowed.includes('banners') ? 'admin/banners' : 'banners')]);
+      if (request !== rev) return;
+      appearancePanel(content,api,data,ads.banners);
     } else if (extra[k]) {
       const update = renderTable(k, role, content, () => request === rev);
       await update();

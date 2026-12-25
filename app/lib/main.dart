@@ -53,6 +53,7 @@ class VoiceUpApp extends StatelessWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       theme: ThemeData(
+        fontFamily: 'Tajawal',
         brightness: Brightness.dark,
         scaffoldBackgroundColor: C.ink,
         colorScheme: const ColorScheme.dark(primary: C.amber, onPrimary: C.onAmber, surface: C.surface),

@@ -233,3 +233,84 @@ export function publishingEditor(section, api, row, data) {
   if (section === 'banners') bannerEditor(api, row, data);
   else noticeEditor(api, row, data);
 }
+
+export function appearancePanel(content, api, data, banners) {
+  const cards = node('div');
+  cards.className = 'grid';
+  const sections = [
+    ['launch','إعلان الدخول','عرض مرة واحدة عند دخول التطبيق. يفتح الشحن أو صفحة إعلان منشور.'],
+    ['navigation','الشريط السفلي','تخصيص الخلفية وأيقونات التبويبات الخمسة في الحالتين.'],
+  ];
+  for (const [id,title,hint] of sections) {
+    const row = data[id] || {};
+    const card = node('article');
+    card.append(node('h3',title),node('p',hint));
+    if (id==='launch') card.append(node('p',row.enabled ? 'مفعّل · '+(row.bannerId ? 'إعلان رقم '+row.bannerId : 'شحن') : 'متوقف'));
+    const edit = node('button','تعديل');
+    edit.onclick = () => {
+      const {labels,add,values} = fields(row);
+      function imageField(key,label) {
+        const input=add(key,label+' · رابط HTTPS أو رفع صورة','url',{attrs:{dir:'ltr'}});
+        const file=node('input'),preview=node('img'),status=node('small');
+        file.type='file';
+        file.accept='image/png,image/jpeg,image/webp';
+        preview.height=48;
+        preview.referrerPolicy='no-referrer';
+        input.oninput=()=>{
+          preview.hidden=true;
+          preview.removeAttribute('src');
+          if(input.value.startsWith('https://')) {
+            preview.src=input.value;
+            preview.hidden=false;
+          }
+        };
+        input.oninput();
+        file.onchange=async()=>{
+          const f=file.files[0];
+          if(!f)return;
+          input.setCustomValidity('انتظر رفع الصورة');
+          status.textContent='جارٍ الرفع…';
+          file.disabled=true;
+          try {
+            if(f.size>1500000) throw Error('الحد الأقصى 1.5 ميغابايت');
+            input.value=(await api('admin/appearance/upload','POST',f)).url;
+            input.oninput();
+            status.textContent='تم الرفع، اضغط حفظ لتطبيق الصورة';
+          } catch(e) {status.textContent=e.message;file.value='';}
+          finally {input.setCustomValidity('');file.disabled=false;}
+        };
+        input.parentElement.append(file,status,preview);
+      }
+      if(id==='launch'){
+        add('enabled','عرض الإعلان عند الدخول','checkbox').checked=!!row.enabled;
+        const items=[['','فتح لوحة الشحن'],...banners.map(b=>[String(b.id),'فتح إعلان · '+b.title])];
+        if(row.bannerId && !banners.some(b=>b.id===row.bannerId))items.push([String(row.bannerId),'إعلان رقم '+row.bannerId]);
+        add('bannerId','وجهة الإعلان','select',{items});
+        labels.push(node('small','الإعلان المرتبط يتبع أوقات نشره. اترك الحقول فارغة لاستخدام عنوانه وصورته تلقائيًا. لإعلان الشحن أضف عنوانًا أو صورة.'));
+        add('title','العنوان','text',{attrs:{maxLength:60}});
+        add('description','وصف مختصر','textarea',{attrs:{maxLength:160}});
+        imageField('image','صورة إعلان الدخول');
+        add('button','نص الزر (اختياري)','text',{attrs:{maxLength:36}});
+      }else{
+        add('color','لون خلفية الشريط','color',{initial:'#ffffff'});
+        imageField('background','خلفية الشريط');
+        labels.push(node('small','اترك الرابط فارغًا للعودة للأيقونة الأصلية. يمكن استخدام صورة واحدة للحالتين.'));
+        for(const [key,name] of Object.entries({live:'الرئيسية',explore:'استكشاف',games:'الألعاب',chat:'الرسائل',me:'أنا'})){
+          imageField(key,name);
+          imageField(key+'Selected',name+' عند التحديد');
+        }
+      }
+      modal(title,()=>{
+        const body=values();
+        if(id==='launch'){
+          body.bannerId=Number(body.bannerId)||null;
+          if(body.enabled&&!body.bannerId&&!body.title&&!body.image) throw Error('أضف عنوانًا أو صورة لإعلان الشحن');
+        }
+        return api('admin/appearance/'+id,'PUT',body);
+      },labels);
+    };
+    card.append(edit);
+    cards.append(card);
+  }
+  content.append(cards);
+}

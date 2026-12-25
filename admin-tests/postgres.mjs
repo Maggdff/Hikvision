@@ -80,7 +80,7 @@ try {
     await googleLogin({ credential: 'test-google' });
     await wait(() => $('.grid'));
     $('[data-key="' + section + '"]').click();
-    await wait(() => $('#content .tools'));
+    await wait(() => $(section==='appearance'?'#content article button':'#content .tools'));
   }
   async function save() {
     await $('#editor').onsubmit({ preventDefault() {} });
@@ -100,6 +100,24 @@ try {
     assert($('#editor').checkValidity(), section);
     await save();
   }
+  await enter('owner','appearance');
+  $('#content article button').click();
+  $('#editor [name=enabled]').checked=true;
+  $('#editor [name=title]').value='Welcome';
+  await save();
+  await enter('owner','appearance');
+  $('#content article:last-child button').click();
+  $('#editor [name=live]').value='https://example.test/home.png';
+  await save();
+  const ui=await (await http(base+'/v1/appearance',{headers:{authorization:'Bearer member'}})).json();
+  assert.equal(ui.navigation.live,'https://example.test/home.png');
+  assert.equal(ui.launch.title,'Welcome');
+  await enter('owner','packages');
+  await wait(()=>$('tbody button'));
+  $('tbody button').click();
+  $('#editor [name=coins]').value='32145';
+  await save();
+  assert.equal((await pool.query('SELECT coins FROM recharge_packages ORDER BY sort_order LIMIT 1')).rows[0].coins,32145);
   await createContent('giftSections', { id: 'special', nameAr: 'مختارات' });
   await createContent('storeSections', { id: 'new_mics', nameAr: 'ميكروفونات', kind: 'mic' });
   await createContent('frames', {
