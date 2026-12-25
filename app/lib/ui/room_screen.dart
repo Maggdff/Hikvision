@@ -320,7 +320,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     ]).then((_) {
       if (mounted && identical(_activeNotice, next)) setState(() {});
     }));
-    _noticeTimer = Timer(const Duration(seconds: 6), _nextNotice);
+    _noticeTimer = Timer(RoomNoticeBanner.duration, _nextNotice);
   }
 
   Future<void> _goToNotice(RoomNotice notice) async {
@@ -875,9 +875,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                             ),
                         if (_activeNotice case final notice?)
                           Positioned(
-                            top: 62,
-                            left: 10,
-                            right: 10,
+                            top: 40,
+                            left: mq.size.width * .045,
+                            right: mq.size.width * .045,
                             child: RoomNoticeBanner(
                               key: ValueKey(notice.id),
                               notice: notice,
