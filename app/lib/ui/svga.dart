@@ -302,12 +302,13 @@ class SvgaView extends StatefulWidget {
   final String url;
   final bool _isAsset;
   final bool showLoadStatus;
+  final Widget? placeholder;
   final bool playAudio;
   final bool loop;
   final BoxFit fit;
   final VoidCallback? onFinished;
-  const SvgaView({super.key, required this.url, this.loop = true, this.fit = BoxFit.contain, this.onFinished, this.showLoadStatus = false, this.playAudio = false}) : _isAsset = false;
-  const SvgaView.asset(this.url, {super.key, this.loop = true, this.fit = BoxFit.contain, this.onFinished, this.playAudio = false}) : _isAsset = true, showLoadStatus = false;
+  const SvgaView({super.key, required this.url, this.placeholder, this.loop = true, this.fit = BoxFit.contain, this.onFinished, this.showLoadStatus = false, this.playAudio = false}) : _isAsset = false;
+  const SvgaView.asset(this.url, {super.key, this.loop = true, this.fit = BoxFit.contain, this.onFinished, this.playAudio = false}) : _isAsset = true, showLoadStatus = false, placeholder = null;
 
   @override
   State<SvgaView> createState() => _SvgaViewState();
@@ -493,6 +494,7 @@ class _SvgaViewState extends State<SvgaView> with TickerProviderStateMixin, Widg
   Widget build(BuildContext context) {
     final c = _ctl, m = _movie;
     if (c == null || m == null) {
+      if (widget.placeholder != null) return widget.placeholder!;
       if (!widget.showLoadStatus) return const SizedBox.shrink();
       if (_loadFailed) {
         return Center(child: IconButton(
