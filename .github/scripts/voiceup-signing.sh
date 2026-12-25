@@ -39,14 +39,43 @@ PY
     ;;
   verify)
     signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
-    for apk in release/VoiceUp-{arm64,universal}.apk; do
-      "$signer" verify --print-certs "$apk" > "$dir/cert"
-      actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$dir/cert")
-      test "${actual^^}" = "$pin"
-    done
+    test -x "$signer"
+    keytool -exportcert -keystore "$dir/release.p12" -storetype PKCS12 \
+      -storepass:file "$dir/password" -alias "$(cat "$dir/alias")" -file "$dir/expected.der"
+    echo "${pin,,}  $dir/expected.der" | sha256sum -c -
+    # Use Android's bundled APK verifier rather than parsing localized command output.
+    cat > "$dir/Verify.java" <<'JAVA'
+import com.android.apksig.ApkVerifier;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HexFormat;
+
+class Verify {
+    public static void main(String[] args) throws Exception {
+        byte[] expected = Files.readAllBytes(Path.of(args[0]));
+        for (int i = 1; i < args.length; i++) {
+            var result = new ApkVerifier.Builder(new File(args[i])).build().verify();
+            if (!result.isVerified() || result.getSignerCertificates().size() != 1) {
+                throw new IllegalStateException("APK signature invalid: " + args[i] + " " + result.getErrors());
+            }
+            var cert = result.getSignerCertificates().get(0);
+            byte[] encoded = cert.getEncoded();
+            System.out.println(args[i] + " SHA-256: " +
+                HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(encoded)));
+            if (!Arrays.equals(encoded, expected)) throw new IllegalStateException("Unexpected signing certificate");
+        }
+    }
+}
+JAVA
+    java -cp "$(dirname "$signer")/lib/apksigner.jar" "$dir/Verify.java" \
+      "$dir/expected.der" release/VoiceUp-{arm64,universal}.apk
     jarsigner -verify release/VoiceUp.aab
-    keytool -printcert -jarfile release/VoiceUp.aab > "$dir/bundle-cert"
-    tr -d ':' < "$dir/bundle-cert" | grep -Fq "$pin"
+    keytool -printcert -jarfile release/VoiceUp.aab -rfc > "$dir/bundle.pem"
+    openssl x509 -in "$dir/bundle.pem" -outform DER -out "$dir/bundle.der"
+    cmp "$dir/expected.der" "$dir/bundle.der"
     echo "Verified APK and AAB signing certificate SHA-256: $pin" >> "$GITHUB_STEP_SUMMARY"
     ;;
   *) exit 2 ;;
