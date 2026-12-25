@@ -103,11 +103,12 @@ async function api(path, method = 'GET', body, requestId) {
   if (!res.ok && path.startsWith('admin/console/users/')) {
     const { error } = await res.json().catch(() => ({}));
     throw Error(({
+      duplicate_grant: 'سُجّل هذا الطلب سابقًا. راجع الرصيد وسجل التدقيق قبل إنشاء طلب آخر.',
       public_id_taken: 'الرقم محجوز لمستخدم أو غرفة. اختر رقمًا آخر.',
       stale_public_id: 'تغيّر رقم المستخدم. حدّث القائمة وحاول مجددًا.',
       unchanged_id: 'أدخل رقمًا مختلفًا عن الرقم الحالي.',
-      invalid_number: 'أدخل ستة أرقام تبدأ برقم غير الصفر.',
-    })[error] || 'تعذّر تخصيص الرقم. حاول مجددًا.');
+      invalid_number: body?.action === 'ownerCredit' ? 'أدخل من 1 إلى 1,000,000 كوينز' : 'أدخل ستة أرقام تبدأ برقم غير الصفر.',
+    })[error] || 'تعذّر تنفيذ العملية. راجع البيانات وحاول مجددًا.');
   }
   if (res.status === 409 && path.startsWith('admin/packages/')) throw Error('معرّف Google Play مستخدم أو تغيّرت الباقة.');
   if (!res.ok && path === 'admin/appearance/upload') throw Error('تعذّر رفع الصورة. اختر PNG أو JPG أو WebP أو أدخل رابط HTTPS.');

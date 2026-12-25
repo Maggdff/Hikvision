@@ -211,6 +211,22 @@ describe.skipIf(!url)('console', () => {
     expect((await call('manager', path, { resolution: 'bad' })).statusCode).toBe(409);
     expect((await call('support', path, { resolution: 'done' })).statusCode).toBe(200);
   });
+  it('credits the selected wallet once, only for owner, with an immutable receipt', async () => {
+    const path = 'admin/console/users/customer';
+    const {publicId:current,roomPublicId} = (await call('customer','me')).json();
+    const body = {action:'ownerCredit', current, amount:349, reason:'manual recharge', requestId:randomUUID()};
+    for (const role of ['manager','accountant','customer','owner-password'])
+      expect((await call(role,path,body)).statusCode).toBe(403);
+    for (const amount of [-1,0,1.2,1000001])
+      expect((await call('owner',path,{...body,amount})).statusCode).toBe(400);
+    expect((await call('owner',path,{...body,current:roomPublicId})).statusCode).toBe(409);
+    const pair = await Promise.all([1,2].map(()=>call('owner',path,body)));
+    expect(pair.map(r=>r.statusCode).sort()).toEqual([200,409]);
+    expect((await call('customer','wallet')).json().balance).toBe(349);
+    const audit = await pool.query("SELECT target FROM console_audit WHERE action='ownerCredit'");
+    expect(audit.rowCount).toBe(1);
+    expect(JSON.parse(audit.rows[0].target)).toMatchObject({recipient:'customer',amount:349,reason:body.reason});
+  });
   it('blocks a revoked staff session', async () => {
     expect(
       (await call('owner', 'admin/console/sessions/support', { action: 'revoke', signedAt: 1234567890 }))

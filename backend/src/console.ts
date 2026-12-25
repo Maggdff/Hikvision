@@ -323,6 +323,37 @@ export function registerConsole(
     const b = req.body;
     if (!b || typeof b !== 'object') throw badRequest('invalid_field');
     const actor = req.uid;
+    if (k === 'users' && b.action === 'ownerCredit') {
+      if (req.staffRole !== 'owner') throw forbidden();
+      const current = num(b.current, 100000, 999999);
+      const amount = num(b.amount, 1, 1000000);
+      const reason = str(b.reason);
+      const requestId = str(b.requestId, 36);
+      if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)) throw badRequest('invalid_key');
+      const c = await db.connect();
+      try {
+        await c.query('BEGIN');
+        const user = await c.query(
+          "SELECT 1 FROM public_ids WHERE kind='user' AND owner_uid=$1 AND public_id=$2 FOR UPDATE",
+          [id, current],
+        );
+        if (!user.rowCount) throw conflict('stale_public_id');
+        const result = await economy.grant(actor, id, amount, reason, 'owner_' + requestId, c);
+        if (result.replayed) throw conflict('duplicate_grant');
+        await c.query(
+          "INSERT INTO console_audit(actor,role,action,target,status) VALUES($1,'owner','ownerCredit',$2,200)",
+          [actor, JSON.stringify({ recipient: id, publicId: current, amount, reason, requestId })],
+        );
+        await c.query('COMMIT');
+        return result;
+      } catch (err) {
+        await c.query('ROLLBACK');
+        if ((err as { code?: string }).code === '23505') throw conflict('duplicate_grant');
+        throw err;
+      } finally {
+        c.release();
+      }
+    }
     if (k === 'users' && b.action === 'assignPublicId') {
       if (req.staffRole !== 'owner') throw forbidden();
       const current = num(b.current, 100000, 999999);
