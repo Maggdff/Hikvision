@@ -395,8 +395,8 @@ class _Collection extends StatelessWidget {
             preset >= 1 &&
             preset <= 12) {
           return Image.asset(
-              preset == 12
-                  ? 'assets/vip/eclipse.webp'
+              vipFlowRides.containsKey(preset)
+                  ? vipCarUrl(level, thumbnail: true)!
                   : 'assets/vip/car$preset.webp',
               fit: BoxFit.contain);
         }

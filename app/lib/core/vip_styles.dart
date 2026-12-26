@@ -3,12 +3,31 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 const voiceUpMedia = 'https://raw.githubusercontent.com/Maggdff/voiceup-assets/main';
 
+const vipFlowRides = {
+  9: (asset: 'dragon', seconds: 4),
+  10: (asset: 'pegasus', seconds: 4),
+  11: (asset: 'panther', seconds: 4),
+  12: (asset: 'eclipse', seconds: 8),
+};
+
+Duration? vipRideDuration(String url) {
+  for (final ride in vipFlowRides.values) {
+    if (url == 'assets/vip/${ride.asset}_ride.webp') {
+      return Duration(seconds: ride.seconds);
+    }
+  }
+  return null;
+}
+
 String? vipCarUrl(Map? data, {bool thumbnail = false}) {
   final custom = data?['carUrl'] as String?;
   if (custom != null) return custom;
   final preset = data?['carPreset'];
   if (preset is! int || preset < 1 || preset > 12) return null;
-  if (preset == 12) return thumbnail ? 'assets/vip/eclipse.webp' : 'assets/vip/eclipse_ride.webp';
+  final ride = vipFlowRides[preset];
+  if (ride != null) {
+    return 'assets/vip/${ride.asset}${thumbnail ? '' : '_ride'}.webp';
+  }
   final id = preset.toString().padLeft(2, '0');
   final extension = thumbnail ? 'webp' : 'svga';
   return '$voiceUpMedia/rides/vip$id.$extension';

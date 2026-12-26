@@ -185,7 +185,7 @@ class VipRidePreview extends StatelessWidget {
   const VipRidePreview({super.key, required this.url});
 
   Widget _art() {
-    if (url == 'assets/vip/eclipse_ride.webp') return Image.asset(url, fit:BoxFit.contain);
+    if (vipRideDuration(url) != null) return Image.asset(url, fit:BoxFit.contain);
     if (isSvgaUrl(url)) return SvgaView(url: url, showLoadStatus: true);
     return Image.network(url, fit: BoxFit.contain, errorBuilder: (_, __, ___) =>
         const Icon(Icons.broken_image_outlined));
@@ -244,12 +244,8 @@ class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProvid
   void initState() {
     super.initState();
     if (isSvgaUrl(widget.url)) return;
-    if (widget.url == 'assets/vip/eclipse_ride.webp') {
-      c = AnimationController(vsync:this,duration:const Duration(seconds:8))
-        ..addStatusListener((status){ if(status == AnimationStatus.completed) widget.onDone(); });
-      return;
-    }
-    c = AnimationController(vsync: this, duration: const Duration(milliseconds: 3200))
+    c = AnimationController(vsync: this,
+        duration: vipRideDuration(widget.url) ?? const Duration(milliseconds: 3200))
       ..addStatusListener((st) {
         if (st == AnimationStatus.completed) widget.onDone();
       });
@@ -266,7 +262,7 @@ class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProvid
   Future<void> _startWhenReady() async {
     var failed = false;
     final ImageProvider image;
-    if (widget.url == 'assets/vip/eclipse_ride.webp') {
+    if (vipRideDuration(widget.url) != null) {
       image = AssetImage(widget.url);
     } else {
       image = NetworkImage(widget.url);
@@ -292,7 +288,7 @@ class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProvid
     if (isSvgaUrl(widget.url)) {
       return IgnorePointer(child: SvgaView(url: widget.url, loop: false, fit: BoxFit.contain, onFinished: widget.onDone));
     }
-    if (widget.url == 'assets/vip/eclipse_ride.webp') {
+    if (vipRideDuration(widget.url) != null) {
       return IgnorePointer(child:FadeTransition(
         opacity:TweenSequence<double>([
           TweenSequenceItem(tween:Tween(begin:0.0,end:1.0),weight:3),

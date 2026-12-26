@@ -19,9 +19,11 @@ void main() {
     for(var level=1;level<=12;level++){
       final id=level.toString().padLeft(2,'0');
       final preset={'carPreset':level};
-      if (level == 12) {
-        expect(vipCarUrl(preset),'assets/vip/eclipse_ride.webp');
-        expect(vipCarUrl(preset,thumbnail:true),'assets/vip/eclipse.webp');
+      if (level >= 9) {
+        final name = ['dragon','pegasus','panther','eclipse'][level-9];
+        expect(vipCarUrl(preset),'assets/vip/${name}_ride.webp');
+        expect(vipCarUrl(preset,thumbnail:true),'assets/vip/$name.webp');
+        expect(vipRideDuration(vipCarUrl(preset)!), Duration(seconds: level==12 ? 8 : 4));
         continue;
       }
       expect(vipCarUrl(preset), '$voiceUpMedia/rides/vip$id.svga');

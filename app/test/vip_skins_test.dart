@@ -7,22 +7,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test(
-      'the Flow lion decodes as 192 portrait frames and royal frame is transparent SVGA',
-      () async {
-    final codec = await ui.instantiateImageCodec(
-        File('assets/vip/eclipse_ride.webp').readAsBytesSync());
-    expect(codec.frameCount, 192);
-    int ms = 0;
-    for (var i = 0; i < codec.frameCount; i++) {
-      final f = await codec.getNextFrame();
-      ms += f.duration.inMilliseconds;
-      expect(f.image.width, 540);
-      expect(f.image.height, 960);
-      f.image.dispose();
-    }
-    codec.dispose();
-    expect(ms, closeTo(8000, 5));
+  for (final level in [9, 10, 11, 12]) {
+    test(
+        'VIP $level has a full 24 fps portrait entrance at the scheduled duration',
+        () async {
+      final path = vipCarUrl({'carPreset': level})!;
+      final codec =
+          await ui.instantiateImageCodec(File(path).readAsBytesSync());
+      final seconds = level == 12 ? 8 : 4;
+      expect(codec.frameCount, seconds * 24);
+      int ms = 0;
+      for (var i = 0; i < codec.frameCount; i++) {
+        final f = await codec.getNextFrame();
+        ms += f.duration.inMilliseconds;
+        expect(f.image.width, 540);
+        expect(f.image.height, 960);
+        f.image.dispose();
+      }
+      codec.dispose();
+      expect(ms, closeTo(vipRideDuration(path)!.inMilliseconds, 5));
+    });
+  }
+  test('Royal frame uses the full 60-frame SVGA loop', () {
     final movie =
         SvgaMovie.parse(File('assets/vip/regalia.svga').readAsBytesSync());
     expect(movie.frameCount, 60);
