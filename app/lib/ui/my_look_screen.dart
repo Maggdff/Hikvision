@@ -6,6 +6,7 @@ import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/vip_styles.dart';
 import 'store_screen.dart';
+import 'edit_profile_screen.dart';
 import 'vip_screen.dart';
 import 'vip_effects.dart';
 import 'widgets.dart';
@@ -190,13 +191,16 @@ class _MyLookScreenState extends State<MyLookScreen> {
             const Icon(Icons.check_circle_rounded, size: 64, color: Y.mint),
           const SizedBox(height: 12),
           Text((mine['title'] as String?) ?? title, textAlign: TextAlign.center, style: plex(15, w: FontWeight.w700, color: Y.ink)),
-          if (value != null && value.isNotEmpty) ...[const SizedBox(height: 4), Text(value, style: plex(13, color: Y.muted))],
+          if (value != null && value.isNotEmpty && !value.startsWith('https://')) ...[const SizedBox(height: 4), Text(value, style: plex(13, color: Y.muted))],
           const SizedBox(height: 8),
           Text('مفعّل ضمن VIP$vipLevel ✓', style: plex(12.5, w: FontWeight.w700, color: Y.mintDark)),
           if (_manage.contains(key)) ...[
             const SizedBox(height: 14),
             GestureDetector(
-              onTap: _goVip,
+              onTap: () async {
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditProfileScreen()));
+                if (mounted) _load();
+              },
               child: Container(
                 height: 44,
                 alignment: Alignment.center,

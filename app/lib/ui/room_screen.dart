@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
@@ -21,6 +22,7 @@ import '../core/vip_styles.dart';
 import 'animated_emoji.dart';
 import 'vip_badge.dart';
 import 'vip_effects.dart';
+import 'vip_skins.dart';
 import 'gift_banner.dart';
 import 'games_hub_screen.dart';
 import 'messages_screen.dart';
@@ -72,6 +74,31 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   Timer? _noticeTimer;
   bool _confirmingNotice = false, _movingNotice = false, _leftForNotice = false;
   bool pollingMessages = false;
+  final _arrivalQueue=<ChatMessage>[];
+  Timer? _arrivalTimer;
+  ChatMessage? _arrival;
+
+  void _nextArrival(){
+    if(!mounted || _arrival!=null || _arrivalQueue.isEmpty)return;
+    final m=_arrivalQueue.removeAt(0);
+    setState(()=>_arrival=m);
+    Profiles.get(m.uid).then((_){ if(mounted && _arrival==m)setState((){}); });
+    _arrivalTimer=Timer(const Duration(milliseconds:3600),(){
+      if(!mounted)return;
+      setState(()=>_arrival=null);
+      _nextArrival();
+    });
+  }
+
+  Widget _ribbon(ChatMessage m){
+    final vip=VipStyle.fromJson({'level':m.meta!['bannerLevel'],'perks':['entry_effects'],
+      'media':{'entry_effects':m.meta?['bannerUrl']}});
+    return IgnorePointer(child:TweenAnimationBuilder<double>(key:ValueKey(m.id),
+        duration:const Duration(milliseconds:3600),tween:Tween(begin:0,end:1),
+        builder:(_,t,child)=>FractionalTranslation(translation:Offset(t<.15?math.pow(1-t/.15,3).toDouble():t>.84?-math.pow((t-.84)/.16,3).toDouble():0,0),child:child),
+        child:VipArrival(vip,m.uid,Profiles.peek(m.uid)?.name??'')));
+  }
+
   final carQueue = <({int id, String url})>[];
   ({int id, String url})? carNow;
   final List<GiftBannerData> bannerQueue = [];
@@ -133,6 +160,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _arrivalTimer?.cancel();
     beatTimer?.cancel();
     stateTimer?.cancel();
     msgTimer?.cancel();
@@ -255,6 +283,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           Timer(const Duration(milliseconds: 2800), () { if (mounted && emojiBy[u] == m.body.trim()) setState(() => emojiBy.remove(u)); });
         }
         if (m.kind == 'entry' && m.meta?['mystery'] != true && (!firstLoad || m.id == myEntryMessageId) && (m.uid == me || !VipPrefs.hideEntries.value || m.meta?['noHide'] == true)) {
+          if(m.meta?['bannerLevel'] is int && _arrivalQueue.length<12){
+            _arrivalQueue.add(m);
+            _nextArrival();
+          }
           final cu = (m.meta?['entryEffectUrl'] as String?) ?? vipCarUrl(m.meta);
           if (cu != null && carQueue.length < 20) { carQueue.add((id: m.id, url: cu)); _nextCar(); }
         }
@@ -484,7 +516,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         isScrollControlled: true,
         builder: (_) => Directionality(
           textDirection: TextDirection.rtl,
-          child: UserSheet(roomId: widget.roomId, myRole: s.myRole, seat: occupant),
+          child: UserSheet(me:me,roomId: widget.roomId, myRole: s.myRole, seat: occupant),
         ),
       );
       _refreshState();
@@ -861,6 +893,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                         Padding(padding: EdgeInsets.only(bottom: kbLift), child: _content(s)),
                         if (effect != null) Positioned.fill(child: GiftEffect(key: ValueKey(effectSequence), gift: effect!, onDone: _finishEffect)),
                         if (carNow != null) Positioned.fill(child: CarEntryEffect(key: ValueKey(carNow!.id), url: carNow!.url, onDone: _carDone)),
+                        if (_arrival case final m?) Positioned(top:mq.size.height*.27,left:10,right:10,child:_ribbon(m)),
                         for (var slot = 0; slot < bannerSlots.length; slot++)
                           if (bannerSlots[slot] != null)
                             Positioned(
@@ -1267,7 +1300,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           padding: const EdgeInsetsDirectional.only(end: 5),
           child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(11, color: C.amber, w: FontWeight.w700)),
         )),
-      Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: plex(11, w: st?.nameColor != null ? FontWeight.w700 : FontWeight.w400, color: st?.nameColor ?? C.muted))),
+      Flexible(child:VipName(name,st,plex(12,color:C.muted))),
     ]);
   }
 
@@ -1299,19 +1332,18 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _nameLine(m.uid, name, messageTitle: m.meta?['storeTitle'] as String?),
       const SizedBox(height: 3),
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: (VipStyles.peek(m.uid)?.has('exclusive_bubble') ?? false) ? null : Colors.black.withValues(alpha: .38),
-          gradient: (VipStyles.peek(m.uid)?.has('exclusive_bubble') ?? false) ? const LinearGradient(colors: [Color(0xAAC79A3E), Color(0x88392A10)]) : null,
-          border: (VipStyles.peek(m.uid)?.has('exclusive_bubble') ?? false) ? Border.all(color: const Color(0x88F6DD9C)) : null,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: (VipStyles.peek(m.uid)?.has('typing_effect') ?? false)
-            ? ColorTypingText(m.body, level: VipStyles.peek(m.uid)!.level, style: plex(14, w: FontWeight.w700, height: 1.5))
-            : Text(m.body, style: plex(14, color: const Color(0xFFFFE082), height: 1.5)),
-      ),
+      _messageBody(m,VipStyles.peek(m.uid)),
     ]);
+  }
+
+  Widget _messageBody(ChatMessage m,VipStyle? vip){
+    final body=vip!=null && vip.has('typing_effect')
+        ? ColorTypingText(m.body,level:vip.level,style:plex(14,w:FontWeight.w700,height:1.5))
+        : Text(m.body,style:plex(14,color:const Color(0xffffe9a8),height:1.5));
+    if(vip!=null && vip.has('exclusive_bubble'))return VipBubble(vip,child:body);
+    return Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:7),
+      decoration:BoxDecoration(color:Colors.black.withValues(alpha:.38),borderRadius:BorderRadius.circular(16)),
+      child:body);
   }
 
   Widget _bottomBar(RoomState s) => Container(

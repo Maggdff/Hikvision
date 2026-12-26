@@ -112,6 +112,9 @@ async function api(path, method = 'GET', body, requestId) {
     throw Error(({
       duplicate_grant: 'سُجّل هذا الطلب سابقًا. راجع الرصيد وسجل التدقيق قبل إنشاء طلب آخر.',
       public_id_taken: 'الرقم محجوز لمستخدم أو غرفة. اختر رقمًا آخر.',
+      stale_vip: 'تغيرت العضوية. حدّث قائمة المستخدمين وأعد المحاولة.',
+      invalid_perks: 'تحقق من الامتيازات والنسب المدخلة.',
+      invalid_path: 'تحقق من نوع الملف ومساره أو رابط HTTPS المباشر.',
       stale_public_id: 'تغيّر رقم المستخدم. حدّث القائمة وحاول مجددًا.',
       unchanged_id: 'أدخل رقمًا مختلفًا عن الرقم الحالي.',
       invalid_number: body?.action === 'ownerCredit' ? 'أدخل من 1 إلى 1,000,000 كوينز' : 'أدخل ستة أرقام تبدأ برقم غير الصفر.',
@@ -373,7 +376,7 @@ function list(k, rows, data) {
       if (k === 'storeSections' && r.kind !== 'home') {
         card.append(btn('إضافة منتج', () => productEditor(api, { sectionId: r.id }, data), 'secondary'));
       }
-      if (k === 'vip') card.append(btn('الامتيازات', () => editPerks(r, data.perkCatalog), 'secondary'));
+      if (k === 'vip') card.append(btn('الامتيازات', () => editPerks(r, data.perkCatalog, data.levels), 'secondary'));
       results.append(card);
     }
     if (!results.childElementCount)

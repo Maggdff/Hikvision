@@ -176,7 +176,7 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
   social.multiplier = (u, k) => vip.multiplier(u, k);
   rooms.perk = (u, k) => vip.hasPerk(u, k);
   rooms.entryCar = (u) => vip.entryCar(u);
-  rooms.entryMode = (u) => vip.entryMode(u);
+  rooms.entryStyle = (u) => vip.info(u);
   photos.canGif = (u) => vip.hasPerk(u, 'dynamic_avatar');
   economy.vipInfo = (u) => vip.info(u);
   const extras = new ExtrasService(deps.pool, economy, photos, (p) => deps.photoStore?.publicUrl(p) ?? null);

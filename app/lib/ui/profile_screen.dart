@@ -9,6 +9,7 @@ import '../core/icons.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
 import '../core/vip_styles.dart';
+import 'vip_skins.dart';
 import 'login_methods.dart';
 import 'edit_profile_screen.dart';
 import 'games_hub_screen.dart';
@@ -256,7 +257,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// رأس الصفحة: الإطار (1.7× الصورة) يحجز مساحته داخل الصف، فلا يتداخل مع الاسم أو المعرّف ولا يخرج من الشاشة.
   Widget _header() {
     const av = 72.0;
-    final vipFrame = VipStyles.peek(uid)?.frameUrl;
+    final vip=VipStyles.peek(uid);
+    final vipFrame = vip?.frameUrl;
     final box = (frame != null || vipFrame != null) ? av * 1.7 : av;
     return GestureDetector(
       onTap: () => _open(PublicProfileScreen(uid: uid)),
@@ -287,7 +289,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(width: 12),
         Expanded(
           child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name, style: _k(24), maxLines: 1, overflow: TextOverflow.ellipsis),
+            VipName(name,vip,_k(24),decorated:vip?.has('profile_decor')!=true),
+            if(vip!=null && vip.has('profile_decor')) VipDecoration(vip),
             const SizedBox(height: 6),
             GestureDetector(
               onTap: () {
@@ -297,7 +300,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               },
               behavior: HitTestBehavior.opaque,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Flexible(child: Text(publicId.isEmpty ? 'ID: —' : 'ID: $publicId', textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis, style: _p(14, c: Y.muted))),
+                Flexible(child: Text(publicId.isEmpty ? 'ID: —' : 'ID: $publicId', textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis, style: _p(14, c: vip?.idColor ?? Y.muted))),
                 const SizedBox(width: 6),
                 const Icon(Icons.copy_rounded, size: 16, color: Y.muted),
               ]),

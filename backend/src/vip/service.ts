@@ -4,7 +4,17 @@ import type { EconomyService } from '../economy/service.js';
 
 export interface VipPerk { key: string; title: string; icon: string; value: string | null }
 export interface VipLevel { level: number; priceCoins: number | null; durationDays: number; active: boolean; carUrl: string | null; carPath: string | null; carPreset: number | null; frameUrl: string | null; framePath: string | null; framePreset: number | null; perks: VipPerk[] }
-interface VipStyle { level: number; perks: string[]; nameColor: string | null; entryMode: 'mystery' | 'invisible' | null; frameUrl: string | null; framePreset: number | null }
+const skinKeys = new Set(['entry_effects', 'animated_cover', 'exclusive_bubble', 'profile_effect', 'profile_decor']);
+function validMedia(path: string, svga: boolean): boolean {
+  if (path.length > 1024 || /[\s\\]/.test(path)) return false;
+  if (svga && /^[\w.-]+(?:\/[\w.-]+)*\.svga$/i.test(path)) return !path.split('/').some(x => x === '.' || x === '..');
+  try {
+    const u = new URL(path);
+    return u.protocol === 'https:' && !u.username && !u.password &&
+      (svga ? /\.svga$/i : /\.(png|webp|gif|jpe?g)$/i).test(u.pathname);
+  } catch { return false; }
+}
+interface VipStyle { expiresAt: string; media: Record<string,string>; level: number; perks: string[]; nameColor: string | null; entryMode: 'mystery' | 'invisible' | null; frameUrl: string | null; framePreset: number | null }
 export interface VipMine { level: number; expiresAt: string }
 
 /** عضوية VIP: الشراء يمرّ بدفتر الأستاذ ذرّياً مع منح العضوية. لا بيانات ثابتة في الكود. */
@@ -15,6 +25,10 @@ export class VipService {
     private readonly assetUrl: (path: string) => string | null = () => null,
   ) {}
 
+  private mediaUrl(path: string) {
+    return /^https:\/\//i.test(path) ? path : this.assetUrl(path);
+  }
+
   /** قيمة امتياز كنسبة (مثل 140% → 1.4)؛ بلا امتياز أو بلا قيمة → 1. */
   async multiplier(uid: string, key: string): Promise<number> {
     const r = await this.pool.query(
@@ -23,7 +37,7 @@ export class VipService {
       [uid, key],
     );
     const m = /^(\d{2,4})%$/.exec((r.rows[0]?.value as string | null) ?? '');
-    return m ? Number(m[1]) / 100 : 1;
+    return m ? Number(m[1]) / 100 : r.rowCount && (key === 'more_friends' || key === 'follow_bonus') ? 1.5 : 1;
   }
 
   /** سيارة المستوى الفعّال إن امتلك امتياز «السيارة». */
@@ -36,7 +50,7 @@ export class VipService {
     );
     const row = r.rows[0];
     if (!row) return null;
-    return row.car_path ? { carUrl: this.assetUrl(row.car_path), carPreset: null }
+    return row.car_path ? { carUrl: this.mediaUrl(row.car_path), carPreset: null }
       : { carUrl: null, carPreset: row.level };
   }
 
@@ -76,22 +90,23 @@ export class VipService {
     const out: Record<string, VipStyle> = Object.create(null);
     if (!uids.length) return out;
     const r = await this.pool.query(
-      `SELECT u.uid, u.level, u.name_color, u.entry_mode, v.frame_path,
+      `SELECT u.uid, u.level, u.expires_at, u.name_color, u.entry_mode, v.frame_path,
+              jsonb_object_agg(lp.perk_key,lp.value) FILTER (WHERE lp.value IS NOT NULL) AS props,
               COALESCE(array_agg(lp.perk_key ORDER BY lp.perk_key) FILTER (WHERE lp.perk_key IS NOT NULL), '{}') AS perks
          FROM user_vip u JOIN vip_levels v ON v.level = u.level LEFT JOIN vip_level_perks lp ON lp.level = u.level
         WHERE u.uid = ANY($1::text[]) AND u.expires_at > now()
         GROUP BY u.uid, u.level, u.name_color, u.entry_mode, v.frame_path`, [uids.slice(0, 60)]);
     for (const row of r.rows) {
-      out[row.uid] = { level: row.level, perks: row.perks, nameColor: row.name_color, entryMode: row.entry_mode,
-        frameUrl: row.frame_path && row.perks.includes('premium_profile') ? this.assetUrl(row.frame_path) : null,
-        framePreset: row.frame_path ? null : row.level };
+      const has = (k: string) => row.perks.includes(k);
+      const media: Record<string,string> = {};
+      for (const k of skinKeys) if (row.props?.[k] && validMedia(row.props[k], false)) media[k] = row.props[k];
+      out[row.uid] = { level: row.level, perks: row.perks, expiresAt: row.expires_at.toISOString(), media,
+        nameColor: has('colored_name') || has('colored_nick') || has('color_id') ? row.name_color : null,
+        entryMode: has(row.entry_mode === 'mystery' ? 'elite_stealth' : 'invisible') ? row.entry_mode : null,
+        frameUrl: row.frame_path && row.perks.includes('premium_profile') ? this.mediaUrl(row.frame_path) : null,
+        framePreset: row.frame_path || !has('premium_profile') ? null : row.level };
     }
     return out;
-  }
-
-  async entryMode(uid: string): Promise<'mystery' | 'invisible' | null> {
-    const r = await this.pool.query('SELECT entry_mode FROM user_vip WHERE uid = $1 AND expires_at > now()', [uid]);
-    return (r.rows[0]?.entry_mode as 'mystery' | 'invisible' | null | undefined) ?? null;
   }
 
   async setEntryMode(uid: string, mode: unknown): Promise<void> {
@@ -118,10 +133,10 @@ export class VipService {
     );
     const levels: VipLevel[] = lv.rows.map((x) => ({
       level: x.level, priceCoins: x.price_coins, durationDays: x.duration_days, active: x.active,
-      carUrl: x.car_path ? this.assetUrl(x.car_path as string) : null,
+      carUrl: x.car_path ? this.mediaUrl(x.car_path as string) : null,
       carPreset: x.car_path ? null : x.level,
       carPath: (x.car_path as string | null) ?? null,
-      frameUrl: x.frame_path ? this.assetUrl(x.frame_path as string) : null,
+      frameUrl: x.frame_path ? this.mediaUrl(x.frame_path as string) : null,
       framePath: (x.frame_path as string | null) ?? null,
       framePreset: x.frame_path ? null : x.level,
       perks: pk.rows.filter((p) => p.level === x.level).map((p) => ({
@@ -147,6 +162,7 @@ export class VipService {
     const days = lv.duration_days as number;
 
     const out = await this.economy.spendCoins(uid, lv.price_coins as number, `vip:${uid}:${key}`, { kind: 'vip', level, to: target }, async (c, txId) => {
+      await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [target]);
       const cur = (await c.query('SELECT level, expires_at FROM user_vip WHERE uid = $1 FOR UPDATE', [target])).rows[0];
       const active = cur && (cur.expires_at as Date).getTime() > Date.now();
       if (active && cur.level > level) throw conflict('higher_vip_active');
@@ -154,6 +170,8 @@ export class VipService {
         `INSERT INTO user_vip(uid, level, expires_at, ledger_tx_id, gifted_by)
          VALUES ($1, $2, now() + make_interval(days => $3), $4, $5)
          ON CONFLICT (uid) DO UPDATE SET level = EXCLUDED.level, ledger_tx_id = EXCLUDED.ledger_tx_id, gifted_by = EXCLUDED.gifted_by,
+           entry_mode = CASE WHEN user_vip.level=EXCLUDED.level AND user_vip.expires_at>now() THEN user_vip.entry_mode END,
+           name_color = CASE WHEN user_vip.level=EXCLUDED.level AND user_vip.expires_at>now() THEN user_vip.name_color END,
            expires_at = CASE WHEN user_vip.level = EXCLUDED.level AND user_vip.expires_at > now()
                              THEN user_vip.expires_at + make_interval(days => $3)
                              ELSE now() + make_interval(days => $3) END
@@ -176,9 +194,9 @@ export class VipService {
     const active = b.active === true;
     if (active && price === null) throw badRequest('price_required');
     const car = typeof b.carPath === 'string' && b.carPath.trim() ? b.carPath.trim() : null;
-    if (car && !/^[A-Za-z0-9._\/-]{1,200}$/.test(car)) throw badRequest('invalid_path');
+    if (car && !validMedia(car, true)) throw badRequest('invalid_path');
     const frame = typeof b.framePath === 'string' && b.framePath.trim() ? b.framePath.trim() : null;
-    if (frame && !/^[A-Za-z0-9._\/-]{1,200}$/.test(frame)) throw badRequest('invalid_path');
+    if (frame && !validMedia(frame, true)) throw badRequest('invalid_path');
     await this.pool.query('UPDATE vip_levels SET price_coins = $2, duration_days = $3, active = $4, car_path = $5, frame_path = $6 WHERE level = $1', [level, price, days, active, car, frame]);
   }
 
@@ -188,18 +206,30 @@ export class VipService {
     const items = perks.map((p) => {
       const o = (p ?? {}) as { key?: unknown; value?: unknown };
       if (typeof o.key !== 'string') throw badRequest('invalid_perks');
-      if (o.value !== undefined && o.value !== null && (typeof o.value !== 'string' || o.value.length > 20)) throw badRequest('invalid_perks');
-      return { key: o.key, value: (o.value as string | null | undefined) ?? null };
+      if (o.value != null && typeof o.value !== 'string') throw badRequest('invalid_perks');
+      let value = (o.value as string | null)?.trim() || null;
+      if (skinKeys.has(o.key)) {
+        if (value && !validMedia(value, false)) throw badRequest('invalid_path');
+      } else if (o.key === 'follow_bonus' || o.key === 'more_friends') {
+        if (value && !/^(?:1\d\d|[2-9]\d\d|1000)%?$/.test(value)) throw badRequest('invalid_perks');
+        value = (value ?? '150').replace(/%$/, '') + '%';
+      } else if (value && value.length > 20) throw badRequest('invalid_perks');
+      return { key: o.key, value };
     });
+    if (new Set(items.map(i => i.key)).size !== items.length) throw badRequest('invalid_perks');
     const c = await this.pool.connect();
     try {
       await c.query('BEGIN');
+      await c.query('SELECT level FROM vip_levels WHERE level=$1 FOR UPDATE', [level]);
       await c.query('DELETE FROM vip_level_perks WHERE level = $1', [level]);
       for (const it of items) {
         const ok = await c.query('SELECT 1 FROM vip_perks WHERE key = $1', [it.key]);
         if (!ok.rowCount) throw badRequest('unknown_perk');
         await c.query('INSERT INTO vip_level_perks(level, perk_key, value) VALUES ($1,$2,$3)', [level, it.key, it.value]);
       }
+      await c.query(`UPDATE user_vip SET entry_mode=NULL WHERE level=$1 AND entry_mode IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM vip_level_perks WHERE level=$1
+          AND perk_key=CASE user_vip.entry_mode WHEN 'mystery' THEN 'elite_stealth' ELSE 'invisible' END)`, [level]);
       await c.query('COMMIT');
     } catch (e) {
       await c.query('ROLLBACK');

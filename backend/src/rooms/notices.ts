@@ -3,6 +3,8 @@ import { badRequest, notFound } from '../errors.js';
 
 const publicActor = `NOT EXISTS (
   SELECT 1 FROM user_vip v WHERE v.uid=$2 AND v.entry_mode IS NOT NULL AND v.expires_at>now()
+    AND EXISTS (SELECT 1 FROM vip_level_perks lp WHERE lp.level=v.level
+      AND lp.perk_key=CASE v.entry_mode WHEN 'mystery' THEN 'elite_stealth' ELSE 'invisible' END)
 )`;
 const id = /^[a-z0-9_]{2,32}$/;
 

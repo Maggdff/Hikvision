@@ -6,6 +6,7 @@ import '../core/vip_styles.dart';
 import 'svga.dart';
 import 'vip_effects.dart';
 import 'vip_stage.dart';
+import 'vip_skins.dart';
 import 'widgets.dart';
 
 const _bg = Color(0xff100c09);
@@ -322,8 +323,20 @@ class _Collection extends StatelessWidget {
       {super.key, required this.level, required this.name, required this.uid});
   int get tier => level['level'] as int;
   Color get accent => vipAccent(tier);
-  String? get frame => vipFrameUrlForLevel(level);
-  String? get car => vipCarUrl(level);
+  Iterable<Map> get granted =>
+      ((level['perks'] ?? []) as List).whereType<Map>();
+  bool _has(String key) => granted.any((p) => p['key'] == key);
+  String? get frame =>
+      _has('premium_profile') ? vipFrameUrlForLevel(level) : null;
+  String? get car => _has('car') ? vipCarUrl(level) : null;
+  VipStyle get preview => VipStyle.fromJson({
+        ...level,
+        'perks': [for (final p in granted) p['key']],
+        'media': {
+          for (final p in granted)
+            if (p['key'] is String && p['value'] is String) p['key']: p['value']
+        }
+      });
   List<_Item> get designs => [
         const _Item(_Kind.crest, 'شارة العضوية'),
         if (frame != null) const _Item(_Kind.frame, 'إطار الصورة'),
@@ -381,7 +394,11 @@ class _Collection extends StatelessWidget {
             preset is int &&
             preset >= 1 &&
             preset <= 12) {
-          return Image.asset('assets/vip/car$preset.webp', fit: BoxFit.contain);
+          return Image.asset(
+              vipFlowRides.containsKey(preset)
+                  ? vipCarUrl(level, thumbnail: true)!
+                  : 'assets/vip/car$preset.webp',
+              fit: BoxFit.contain);
         }
         final poster = vipCarUrl(level, thumbnail: true)!;
         if (isSvgaUrl(poster)) return SvgaView(url: poster);
@@ -588,6 +605,48 @@ class _Collection extends StatelessWidget {
 
   Widget _largeVisual(_Item item) {
     if (item.kind == _Kind.perk) {
+      final v = preview;
+      final display = name.trim().isEmpty ? 'عضو' : name;
+      if (item.icon == 'bolt') return VipArrival(v, uid, display);
+      if (item.icon == 'chat_bubble_outline') {
+        return Center(
+            child: VipBubble(v,
+                child: Text('أهلًا بكم في غرفتي',
+                    style: kufi(15, color: goldInk))));
+      }
+      if (item.icon == 'badge' || item.icon == 'drive_file_rename_outline') {
+        return Center(child: VipName(display, v, kufi(27)));
+      }
+      if (item.icon == 'tag') {
+        return Center(
+            child: Text('ID 123456',
+                style: kufi(22, color: v.idColor ?? goldInk)));
+      }
+      if (item.icon == 'stars' ||
+          item.icon == 'movie_filter' ||
+          item.icon == 'auto_awesome') {
+        final card = item.icon == 'stars';
+        return ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Stack(fit: StackFit.expand, children: [
+              if (item.icon != 'auto_awesome') VipBackdrop(v, card: card),
+              Align(
+                  alignment: card || item.icon == 'auto_awesome'
+                      ? Alignment.center
+                      : const Alignment(.85, .15),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        if (card)
+                          VipPortrait(v, uid, display)
+                        else
+                          Avatar(name: display, key2: uid, size: 60),
+                        const SizedBox(height: 9),
+                        VipName(display, v, kufi(18)),
+                        if (item.icon == 'auto_awesome') VipDecoration(v),
+                      ]))),
+            ]));
+      }
       if (item.icon == 'verified') return _visual(designs.first, full: true);
       if (item.icon == 'directions_car' && car != null) {
         return VipRidePreview(url: car!);
@@ -595,9 +654,7 @@ class _Collection extends StatelessWidget {
       if (item.icon == 'workspace_premium' && frame != null) {
         return _visual(const _Item(_Kind.frame, ''), full: true);
       }
-      if (item.icon == 'badge' ||
-          item.icon == 'drive_file_rename_outline' ||
-          item.icon == 'keyboard') {
+      if (item.icon == 'keyboard') {
         return Center(
             child: FittedBox(
                 fit: BoxFit.scaleDown,
@@ -621,6 +678,10 @@ class _Collection extends StatelessWidget {
         return 'VIP $tier   ·   ${vipTitle(tier)}';
       case _Kind.perk:
         return switch (item.icon) {
+          'stars' => 'تظهر بطاقتك عند الضغط على صورتك داخل الغرفة.',
+          'chat_bubble_outline' => 'خلفية رسائلك في الغرفة والمحادثات الخاصة.',
+          'bolt' => 'يظهر اسمك وصورتك عند دخول الغرفة.',
+          'movie_filter' => 'خلفية ملفك الشخصي مع شرارات ضوئية.',
           'graphic_eq' => 'تظهر موجات مضيئة حول صورتك أثناء التحدث على المايك.',
           'visibility_off' =>
             'يمكنك اختيار الدخول المخفي من إعدادات ملفك الشخصي.',
