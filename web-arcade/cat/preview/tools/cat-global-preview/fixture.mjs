@@ -65,7 +65,7 @@ export async function createFixture({now,clock,draw=()=>randomInt(0x100000000)/0
           type==='betGroup' ? await service.betGroup(uid,group,amount) : await service.clear(uid);
         if(result.roundId!==roundId)throw fixtureError('stale_round');
         seen.set(key,signature);
-        if(seen.size>256)seen.delete(seen.keys().next().value);
+        // Retain all successful IDs until this disposable session ends.
         return result;
       } finally {actionTime=undefined;}
     });},

@@ -52,7 +52,7 @@ class _GamesHubScreenState extends State<GamesHubScreen> with WidgetsBindingObse
     final kind=await showModalBottomSheet<String>(context:context,backgroundColor:const Color(0xff141e35),builder:(ctx)=>SafeArea(
       child:ListView(shrinkWrap:true,padding:const EdgeInsets.all(18),children:[
        Text('اختر لعبة',style:kufi(19,color:Colors.white)),
-       Text('تنضم إلى طاولة عامة متاحة أو تفتح طاولة جديدة. يبدأ المضيف الجولة بعد اكتمال العدد.',style:plex(13,color:Colors.white70)),
+       Text('يبحث الخادم عن منافس لك وتبدأ المباراة تلقائيًا عند اكتمال المطابقة.',style:plex(13,color:Colors.white70)),
        for(final k in ['orbit','chess','domino','ludo','carrom','uno']) ListTile(
          leading:SizedBox.square(dimension:44,child:FittedBox(child:SizedBox.square(dimension:84,child:_art(k)))),
          title:Text(gameKindNames[k]!,style:plex(16,color:Colors.white)),

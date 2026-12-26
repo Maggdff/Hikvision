@@ -34,9 +34,12 @@ export function mountDiscs(host:HTMLElement) {
      let length=125+410*power;const rr=51;for(const disc of data)if(disc.id>=0){const [vx,vy]=rotateView(disc.x,disc.y,side),rx=vx-x,ry=vy-y,proj=rx*dx+ry*dy,perp2=rx*rx+ry*ry-proj*proj;if(proj>0&&perp2<rr*rr){const hit=proj-Math.sqrt(rr*rr-perp2);if(hit>0)length=Math.min(length,hit);}}
      if(dx!==0)length=Math.min(length,(dx>0?975-x:25-x)/dx);if(dy<0)length=Math.min(length,(25-y)/dy);length=Math.max(31,length);
      const tail=Math.min(112,20+95*power),ex=x+dx*length,ey=y+dy*length;
-     guide.lineCap='round';guide.setLineDash(pulling?[14,10]:[7,10]);guide.lineWidth=pulling?7:4;guide.strokeStyle=blocked?'#b22d24':pulling?'#1f6e5e':'#67502eb0';guide.beginPath();guide.moveTo(x+dx*33,y+dy*33);guide.lineTo(ex,ey);guide.stroke();guide.setLineDash([]);
+     guide.lineCap='round';guide.setLineDash(pulling?[14,10]:[7,10]);guide.lineWidth=pulling?9:4;guide.strokeStyle=blocked?'#b22d24':pulling?'#1f6e5e':'#67502eb0';guide.beginPath();guide.moveTo(x+dx*33,y+dy*33);guide.lineTo(ex,ey);guide.stroke();guide.setLineDash([]);
      if(pulling&&power>0){guide.beginPath();guide.moveTo(ex-dx*22+dy*13,ey-dy*22-dx*13);guide.lineTo(ex,ey);guide.lineTo(ex-dx*22-dy*13,ey-dy*22+dx*13);guide.stroke();guide.strokeStyle='#a44f21';guide.lineWidth=5;guide.beginPath();guide.moveTo(x-dx*31,y-dy*31);guide.lineTo(x-dx*tail,y-dy*tail);guide.stroke();}
    }
+   Object.assign(host,{arcadeDiscs:data.map(d=>[d.id,...rotateView(d.x,d.y,side),d.alpha])});
+   window.dispatchEvent(new Event('arcade-discs'));
+   if(document.documentElement.dataset.glb==='live')return;
    if(renderPixi){renderPixi();return;}
    ctx.setTransform(.9,0,0,.9,0,0);ctx.clearRect(0,0,1000,1000);
    for(const d of data){const [x,y]=rotateView(d.x,d.y,side),w=(d.id<0?29:22)*128/49*d.alpha;ctx.globalAlpha=d.alpha;ctx.drawImage(arts.get(key(d.id))!,x-w*.5,y-w*60/128,w,w);}ctx.globalAlpha=1;

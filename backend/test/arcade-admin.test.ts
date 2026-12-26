@@ -55,7 +55,7 @@ describe.skipIf(!mod)('actual SQL lifecycle in a disposable Postgres database',(
   beforeAll(async()=>{
     const {PGlite}=await import(mod!);
     db=new PGlite();
-    await db.exec(await readFile(new URL('../migrations/050_arcade_registry.sql',import.meta.url),'utf8'));
+    for(const migration of ['050_arcade_registry','052_arcade_sessions'])await db.exec(await readFile(new URL('../migrations/'+migration+'.sql',import.meta.url),'utf8'));
     await db.exec('CREATE TABLE console_audit(actor text,role text,action text,target text,status int); CREATE TABLE games(kind text,status text);');
     const query=async(text:string,values?:unknown[])=>{const r=await db.query(text,values);return {...r,rowCount:r.rows.length||r.affectedRows||0}};
     pool={query,connect:async()=>({query,release(){}})} as unknown as pg.Pool;
@@ -90,7 +90,7 @@ describe.skipIf(!mod)('actual SQL lifecycle in a disposable Postgres database',(
     await service.control('wheel',{action:'enabled',value:false},mgr);
     await expect(service.control('wheel',{action:'winner',uid:'foo'},owner)).rejects.toMatchObject({status:400});
     const result=await service.list();
-    expect(result.games[0]).toMatchObject({slug:'wheel',is_enabled:false,sort_order:15,active_version:'1.0'});
+    expect(result.games[0]).toMatchObject({slug:'wheel',is_enabled:false,sort_order:15,session_users:0,active_version:'1.0'});
     expect((await db.query('select * from console_audit')).rows.length).toBeGreaterThan(8);
   });
 });

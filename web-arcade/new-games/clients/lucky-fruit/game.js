@@ -264,7 +264,7 @@ function accept(payload,rtt=0){
  tick();return true;
 }
 async function api(path,body){
- const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),6500),sent=performance.now();
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000),sent=performance.now();
  try{
    const options={method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal};
    if(body!==undefined){options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(body);}

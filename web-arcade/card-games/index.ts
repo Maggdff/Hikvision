@@ -11,14 +11,13 @@ function cardFace(v:Card){const div=el('span','uc-card'+(v.c==='W'?' wild':''));
 function ctl(label:string,fn:()=>void,cls='',disabled=false){const b=el('button',cls,label);b.type='button';b.disabled=disabled;b.setAttribute('aria-label',label);b.onclick=fn;return b}
 export function installGame(kind:Kind,transport:Transport,mount:HTMLElement){
  if(kind!=='uno'&&kind!=='domino')throw Error('unsupported_kind');
- const title=kind==='uno'?'أونو':'دومينو',session=new GameSession(kind,transport),frame=el('article','vu-cards '+kind);frame.dir='rtl';
+ const title=kind==='uno'?'نجوم الألوان':'دومينو الزمرّد',session=new GameSession(kind,transport),frame=el('article','vu-cards '+kind);frame.dir='rtl';
  const hdr=el('header','cg-head'),brand=el('div');brand.append(el('small','cg-kicker','VOICEUP  /  TABLE CLUB'),el('h1','',title));const clock=el('b','cg-clock','—');clock.dir='ltr';hdr.append(brand,clock);
  const row=el('ul','cg-players'),arena=el('section','cg-arena'),canvas=el('div','cg-canvas'),turn=el('h2','cg-turn','بانتظار اتصال اللعبة'),meta=el('div','cg-meta'),boardReadout=el('p','cg-reader');
  boardReadout.setAttribute('aria-live','polite');arena.append(canvas,turn,meta,boardReadout);
  const box=el('section','cg-handbox'),handtitle=el('h2','cg-heading',kind==='uno'?'أوراقك':'أحجارك'),hand=el('div','cg-hand'),actions=el('div','cg-actions'),choice=el('div','cg-choice'),error=el('div','cg-error');error.setAttribute('role','alert');box.append(handtitle,hand,actions,choice,error);
  frame.append(hdr,row,arena,box);mount.replaceChildren(frame);const art=stage(canvas);
- let pick:{idx:number,version:number}|null=null,prev='',prevArt='',dead=false;let sound:HTMLAudioElement|undefined;
- const play=(a:Action)=>{pick=null;void session.send(a).then(ok=>{if(!dead&&ok&&kind==='domino'&&(a.type==='draw'||a.type==='pass')){try{sound?.pause();sound=new Audio(new URL('./assets/domino_'+a.type+'.mp3',document.baseURI).href);sound.volume=.35;void sound.play().catch(()=>{})}catch{/* audio disabled */}}});};
+ let pick:{idx:number,version:number}|null=null,prev='',prevArt='',dead=false;const play=(a:Action)=>{pick=null;void session.send(a);};
  function show(){if(dead)return;const s=session.snap,g=s?.game,b=g?.board,now=session.now(),ttl=g?.deadlineMs==null?null:Math.max(0,Math.ceil((g.deadlineMs-now)/1000));
  clock.textContent=ttl===null?'—':Math.floor(ttl/60)+':'+String(ttl%60).padStart(2,'0');clock.setAttribute('aria-label','الوقت المتبقي '+clock.textContent);
  const sig=JSON.stringify([g?.id,g?.version,g?.status,s?.connected,pick?.idx,session.pending,session.error,ttl===0]);
@@ -45,5 +44,5 @@ export function installGame(kind:Kind,transport:Transport,mount:HTMLElement){
  }
  const artKey=g.id+':'+g.version;if(prevArt&&prevArt!==artKey&&s.connected&&!matchMedia('(prefers-reduced-motion: reduce)').matches)canvas.animate([{opacity:.75,transform:'translateY(-2px)'},{opacity:1,transform:'none'}],{duration:210});prevArt=artKey
  }
- const off=session.on(show),timer=setInterval(show,250);return {destroy(){dead=true;off();clearInterval(timer);session.destroy();art.destroy();sound?.pause();frame.remove()}}
+ const off=session.on(show),timer=setInterval(show,250);return {destroy(){dead=true;off();clearInterval(timer);session.destroy();art.destroy();frame.remove()}}
 }

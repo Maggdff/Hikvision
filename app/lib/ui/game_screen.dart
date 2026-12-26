@@ -234,12 +234,16 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
     final players = (g['lobbyPlayers'] as List).cast<String>();
     final host = g['hostUid'] as String;
     final joined = players.contains(me);
+    final automatic = g['automaticStart'] == true;
     return Padding(
       padding: const EdgeInsets.all(20),
       child: ListView(children: [
         LobbyPreview(g['kind'] as String,key:ValueKey(g['id'])),
         Text(g['privateGame']==true?'طاولة تحدٍّ خاصة':'بانتظار اللاعبين', style: kufi(18)),
-        if(g['privateGame']==true) Text(players.length==1?'بانتظار موافقة صديقك خلال دقيقتين':'اكتمل العدد. يبدأ المضيف التحدي خلال دقيقتين.',style:plex(13,color:C.amber)),
+        if (automatic) Text(g['startsAtMs'] == null
+            ? 'تبدأ المباراة تلقائيًا عند اكتمال المطابقة'
+            : 'تبدأ المباراة خلال ${_secondsLeft({...g, "deadlineMs": g["startsAtMs"]})} ث', style: plex(13, color: C.amber)),
+        if(!automatic && g['privateGame']==true) Text(players.length==1?'بانتظار موافقة صديقك خلال دقيقتين':'اكتمل العدد. يبدأ المضيف التحدي خلال دقيقتين.',style:plex(13,color:C.amber)),
         const SizedBox(height: 4),
         Text(g['min'] == g['max'] ? 'لاعبان' : g['min'] == 1 ? 'لاعب واحد أو أكثر (حتى ${g['max']})' : 'من ${g['min']} إلى ${g['max']} لاعبين', style: plex(12.5, color: C.muted)),
         const SizedBox(height: 16),
@@ -250,14 +254,14 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
               Avatar(name: Profiles.peek(p)?.name ?? '', key2: p, size: 40),
               const SizedBox(width: 12),
               Expanded(child: Text(_name(p), style: plex(14.5, w: FontWeight.w500))),
-              if (p == host) Text('المضيف', style: plex(11.5, color: C.amber)),
+              if (!automatic && p == host) Text('المضيف', style: plex(11.5, color: C.amber)),
             ]),
           ),
         const SizedBox(height:24),
         Row(children: [
           if (!joined) Expanded(child: _btn('انضمام', () => _do(() => Api.i.post('/games/$gameId/join')))),
-          if (joined && host != me) Expanded(child: _btn('مغادرة', () => _do(() => Api.i.post('/games/$gameId/leave')), filled: false)),
-          if (host == me) ...[
+          if (joined && (automatic || host != me)) Expanded(child: _btn('مغادرة', () => _do(() => Api.i.post('/games/$gameId/leave')), filled: false)),
+          if (!automatic && host == me) ...[
             Expanded(child: _btn('ابدأ اللعبة', players.length >= (g['min'] as int) ? () => _do(() => Api.i.post('/games/$gameId/start')) : null)),
             const SizedBox(width: 10),
             _btn('إلغاء', () => _do(() => Api.i.post('/games/$gameId/cancel')), filled: false),
@@ -307,7 +311,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
           uid: uid,
           name: _name(uid),
           white: uid == white,
-          clock: turnUid == uid && over == null ? clockText(_secondsLeft(g)) : '--:--',
+          clock: turnUid == uid && over == null
+              ? clockText(_secondsLeft(g))
+              : clockText((((b['clocks'] as Map?)?[uid == white ? 'w' : 'b'] as num? ?? 600000) / 1000).ceil()),
           active: turnUid == uid && over == null,
           shield: uid == white ? (diff > 0 ? diff : 0) : (diff < 0 ? -diff : 0),
         );
@@ -476,7 +482,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
             Text('${p['score']}', style: kufi(17, color: C.amber)),
           ]),
         ),
-      if (!over && g['hostUid'] == me)
+      if (!over && g['automaticStart'] != true && g['hostUid'] == me)
         TextButton(onPressed: () => _do(() => Api.i.post('/games/$gameId/cancel')), child: Text('إنهاء اللعبة', style: plex(13, color: C.red))),
     ]);
     return CatBoard(

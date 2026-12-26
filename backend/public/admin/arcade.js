@@ -26,7 +26,7 @@ export async function renderArcade(parent,{api,role,modal,current}) {
     const p=base+'/'+encodeURIComponent(g.slug),card=E('article',null,'arcade-card'),controls=E('div',null,'arcade-actions'),history=E('div',null,'arcade-history');
     const call=(body)=>api(p+'/control','POST',body);
     const confirm=(title,body)=>modal(title,()=>call(body));
-    card.append(E('h3',g.title),E('p',g.slug+' · '+(g.active_version||'لا إصدار نشط')),E('p',(g.is_enabled?'مفعّلة':'متوقفة')+' · '+(g.is_visible?'ظاهرة':'مخفية')+' · ترتيب '+g.sort_order),E('small','جولات مكتملة في النظام السابق: '+g.legacy_finished));
+    card.append(E('h3',g.title),E('p',g.slug+' · '+(g.active_version||'لا إصدار نشط')),E('p',(g.is_enabled?'مفعّلة':'متوقفة')+' · '+(g.is_visible?'ظاهرة':'مخفية')+' · ترتيب '+g.sort_order),E('small','جولات مكتملة في النظام السابق: '+g.legacy_finished),E('small','مستخدمون بجلسات ويب سارية لهذا الإصدار · '+(g.session_users??0)));
     if(g.is_enabled||g.active_version&&data.artifactPipeline)controls.append(B(g.is_enabled?'إيقاف':'تشغيل',()=>confirm(g.is_enabled?'إيقاف اللعبة؟':'تشغيل اللعبة؟',{action:'enabled',value:!g.is_enabled})));
     controls.append(B(g.is_visible?'إخفاء':'إظهار',()=>confirm(g.is_visible?'إخفاؤها من الدليل؟':'إظهارها في الدليل إذا كانت مفعلة؟',{action:'visible',value:!g.is_visible})),
       B('الترتيب',()=>{const f=field('ترتيب العرض','number',g.sort_order);f.input.min=0;f.input.max=10000;modal('ترتيب اللعبة',()=>call({action:'order',value:Number(f.input.value)}),[f.label]);}),

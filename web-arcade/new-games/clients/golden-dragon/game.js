@@ -82,7 +82,7 @@ function canEnter(){
 }
 function entryId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');}
 async function request(path,body){
- const sent=performance.now(),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),4900);
+ const sent=performance.now(),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
  try{
   const r=await fetch(path,{credentials:'same-origin',cache:'no-store',signal:controller.signal,
     ...(body?{method:'POST',body:JSON.stringify(body),headers:{'Content-Type':'application/json'}}:{})});

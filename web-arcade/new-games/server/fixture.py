@@ -3,7 +3,7 @@ import secrets
 import time
 
 class FixtureAuthority:
-    version = "preview-1"
+    version = "0.4.0-review"
     def __init__(self, slug):
         self.slug, self.grants, self.sessions = slug, {}, {}
 
@@ -11,7 +11,7 @@ class FixtureAuthority:
         if not player.startswith("fixture:") or len(player)>100:
             raise ValueError("synthetic fixture identities only")
         t=secrets.token_urlsafe(32)
-        self.grants[t]=(player, time.monotonic()+300)
+        self.grants[t]=(player, time.monotonic()+30)
         return t
 
     def consume(self, value, slug, version):

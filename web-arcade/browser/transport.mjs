@@ -25,7 +25,10 @@ export function createArcadeTransport(url,kind,{Socket=globalThis.WebSocket,uuid
       let msg;
       try {msg=JSON.parse(event.data);}catch{return;}
       if(msg?.type==='snapshot' && coherentSnapshot(msg.payload,latest,kind)){
-        attempt=0; emit(msg.payload); return;
+        const changed=latest&&msg.payload.game.version>latest.game.version
+        attempt=0; emit(msg.payload);
+        if(changed&&typeof window!=='undefined')window.dispatchEvent(new CustomEvent('vu-played',{detail:msg.payload.game.status}))
+        return;
       }
       if(msg?.type!=='ack' && msg?.type!=='error') return;
       const item=actions.get(msg.id);

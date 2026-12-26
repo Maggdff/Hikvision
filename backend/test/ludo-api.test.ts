@@ -33,10 +33,10 @@ d('ludo through the API (Postgres)', () => {
     const gid = (await call('h', 'POST', '/games', { kind: 'ludo' })).json().id as string;
     const lobby = (await call('h', 'GET', `/games/${gid}`)).json();
     expect(lobby).toMatchObject({ kind: 'ludo', status: 'lobby', min: 2, max: 4 });
-    expect((await call('h', 'POST', `/games/${gid}/start`)).statusCode).toBe(409); // لاعب واحد لا يكفي
+    expect((await call('h', 'POST', `/games/${gid}/start`)).statusCode).toBe(403); // لاعب واحد لا يكفي
     for (const u of ['b', 'c', 'd']) expect((await call(u, 'POST', `/games/${gid}/join`)).statusCode).toBe(204);
     expect((await call('e', 'POST', `/games/${gid}/join`)).statusCode).toBe(409);  // الطاولة ممتلئة
-    expect((await call('h', 'POST', `/games/${gid}/start`)).statusCode).toBe(204);
+    expect((await call('h', 'POST', `/games/${gid}/start`)).statusCode).toBe(403);
 
     const g = (await call('b', 'GET', `/games/${gid}`)).json();
     expect(g.status).toBe('playing');

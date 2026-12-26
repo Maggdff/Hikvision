@@ -50,17 +50,19 @@ d('games API: UNO in a room (Postgres)', () => {
     const rid = await room();
     const gid = (await call('uid-h', 'POST', `/rooms/${rid}/games`, { kind: 'uno' })).json().id as string;
     for (const u of users.slice(1)) expect((await call(u, 'POST', `/games/${gid}/join`)).statusCode).toBe(204);
-    expect((await call('uid-h', 'POST', `/games/${gid}/start`)).statusCode).toBe(204);
+    expect((await call('uid-h', 'POST', `/games/${gid}/start`)).statusCode).toBe(403);
+    await pool.query("UPDATE games SET turn_deadline=now()-interval '1 second' WHERE id=$1 AND status='lobby'",[gid]);
+    await call('uid-h','GET','/games/'+gid);
     return { rid, gid };
   }
 
-  it('lobby: one active game per room, join/leave, host-only start, min players', async () => {
+  it('lobby: one active game per room, join/leave, server-only start, min players', async () => {
     const rid = await room();
     expect((await call('uid-h', 'POST', `/rooms/${rid}/games`, { kind: 'xyz' })).statusCode).toBe(400);
     const gid = (await call('uid-h', 'POST', `/rooms/${rid}/games`, { kind: 'uno' })).json().id as string;
     expect((await call('uid-b', 'POST', `/rooms/${rid}/games`, { kind: 'uno' })).statusCode).toBe(409);
     expect((await call('uid-b', 'GET', `/rooms/${rid}/game`)).json().game).toMatchObject({ id: gid, status: 'lobby', players: 1 });
-    expect((await call('uid-h', 'POST', `/games/${gid}/start`)).statusCode).toBe(409); // لاعب واحد
+    expect((await call('uid-h', 'POST', `/games/${gid}/start`)).statusCode).toBe(403); // لاعب واحد
     await call('uid-b', 'POST', `/games/${gid}/join`);
     await call('uid-b', 'POST', `/games/${gid}/join`); // مكرر: بلا أثر
     expect((await call('uid-h', 'GET', `/games/${gid}`)).json().lobbyPlayers).toHaveLength(2);
@@ -127,13 +129,11 @@ d('games API: UNO in a room (Postgres)', () => {
     }
   });
 
-  it('host or room staff may cancel; cancelled games free the room for a new one', async () => {
-    const { rid, gid } = await started();
+  it('neither host nor spectator may stop an automatic match', async () => {
+    const { gid } = await started();
     expect((await call('uid-z', 'POST', `/games/${gid}/cancel`)).statusCode).toBe(403);
-    expect((await call('uid-h', 'POST', `/games/${gid}/cancel`)).statusCode).toBe(204);
-    expect((await call('uid-b', 'POST', `/games/${gid}/action`, { type: 'draw' })).statusCode).toBe(409);
-    expect((await call('uid-h', 'GET', `/rooms/${rid}/game`)).json().game).toBeNull();
-    expect((await call('uid-h', 'POST', `/rooms/${rid}/games`, { kind: 'uno' })).statusCode).toBe(201);
+    expect((await call('uid-h', 'POST', `/games/${gid}/cancel`)).statusCode).toBe(403);
+    expect((await call('uid-h','GET','/games/'+gid)).json().status).toBe('playing');
   });
 
   it('banned users cannot join; finishing a game records the winner', async () => {
@@ -141,6 +141,8 @@ d('games API: UNO in a room (Postgres)', () => {
     const gid = (await call('uid-h', 'POST', `/rooms/${rid}/games`, { kind: 'uno' })).json().id as string;
     await call('uid-b', 'POST', `/games/${gid}/join`);
     await call('uid-h', 'POST', `/games/${gid}/start`);
+    await pool.query("UPDATE games SET turn_deadline=now()-interval '1 second' WHERE id=$1 AND status='lobby'",[gid]);
+    await call('uid-h','GET','/games/'+gid);
     // نُجبر نهاية اللعبة: صاحب الدور يملك ورقة واحدة قابلة للعب
     const row = (await pool.query('SELECT state FROM games WHERE id = $1', [gid])).rows[0].state;
     const turnUid = row.order[row.turn] as string;

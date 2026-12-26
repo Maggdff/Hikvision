@@ -237,7 +237,7 @@ async def fixture_form(request):
     rt=request.app[RUNTIME]
     return web.Response(text="""<!doctype html><meta charset=utf-8><title>VoiceUp · Local Fixture</title>
     <form method=post action=/arcade/session><input type=hidden name=grant><input type=hidden name=slug>
-    <input type=hidden name=version value=preview-1><button>دخول المعاينة المحلية</button></form>
+    <input type=hidden name=version value=0.4.0-review><button>دخول المعاينة المحلية</button></form>
     <script>const f=document.forms[0];f.elements.grant.value=location.hash.slice(1);
     history.replaceState(null,'',location.pathname);f.elements.slug.value='""" + rt.slug + """';</script>""",content_type="text/html",
     headers={"Cache-Control":"no-store","Referrer-Policy":"same-origin"})
@@ -263,6 +263,8 @@ async def action(request):
         return error_reply("invalid_request", 400)
     try:
         data = json.loads(await request.read(), object_pairs_hook=unique_object)
+    except ConnectionResetError:
+        return error_reply("request_interrupted", 400)
     except web.HTTPRequestEntityTooLarge:
         return error_reply("body_too_large", 413)
     except (ValueError, UnicodeError, RecursionError):
@@ -316,7 +318,10 @@ async def websocket(request):
             rt.peers[player_id].add(peer)
             reserved = True
             peer.replace({"type": "state", "state": await rt.snapshot(player_id)})
-        await ws.prepare(request)
+        try:
+            await ws.prepare(request)
+        except ConnectionResetError:
+            return error_reply("peer_closed", 400)
         writer = asyncio.create_task(rt.writer(peer))
         async def recheck_lease():
             while True:
@@ -437,6 +442,10 @@ def create_app(*, slug, authority, db_path, static_dir, clock_ms=None, open_ms=1
     app.router.add_post("/api/refill", action)
     app.router.add_get("/ws", websocket, allow_head=False)
     app.router.add_get("/{asset:.*}", static)
+    async def restrict_features(req, response):
+        response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'
+        response.headers['X-Frame-Options']='DENY'
+    app.on_response_prepare.append(restrict_features)
     app.on_startup.append(startup)
     app.on_shutdown.append(shutdown)
     app.on_cleanup.append(cleanup)

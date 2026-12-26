@@ -41,12 +41,16 @@ with sync_playwright() as pw:
             pages[0].wait_for_timeout(120)
     def screens():
         return [s[-1]['state'] for s in received.values() if s]
-    wait_for(lambda:len(screens())==2 and len({s['roundId'] for s in screens()})==1 and all(s['phase']=='betting' for s in screens()))
+    wait_for(lambda:len(screens())==2 and len({s['roundId'] for s in screens()})==1 and all(s['phase']=='betting' and s['msLeft']>10000 for s in screens()),38)
     round_id=screens()[0]['roundId']
     pages[0].locator('[data-chip="50"]').click()
     pages[0].locator('[data-item="1"]').click()
     wait_for(lambda:screens()[0]['myBets'][1]==50)
     assert screens()[0]['balance']==950
+    assert screens()[1]['myBets'][1]==0 and screens()[1]['balance']==1000
+    received['sample-b'].clear()
+    pages[1].reload()
+    wait_for(lambda:len(screens())==2 and screens()[1]['roundId']==round_id)
     assert screens()[1]['myBets'][1]==0 and screens()[1]['balance']==1000
     pages[0].screenshot(path=str(a.evidence/'Cat-Global-390.png'),full_page=True)
     wait_for(lambda:all(s['phase']=='result' and s['last']['seq']==round_id for s in screens()),23)
@@ -57,7 +61,7 @@ with sync_playwright() as pw:
     wait_for(lambda:all(s['roundId']==round_id+1 and s['phase']=='betting' for s in screens()),12)
     assert all(sum(s['myBets'])==0 for s in screens())
     assert not errors,errors
-    report={'viewers':2,'cssWidths':[390,320],'sharedWinner':winner,'automaticNextRound':True,
+    report={'rejoin':True,'viewers':2,'cssWidths':[390,320],'sharedWinner':winner,'automaticNextRound':True,
         'privateSelections':True,'readyButton':False,'ledger':'disposable synthetic only','consoleErrors':errors}
     (a.evidence/'cat-global-browser.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report))

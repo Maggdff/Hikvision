@@ -10,13 +10,15 @@ server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,d
 threading.Thread(target=server.serve_forever,daemon=True).start()
 base=f'http://127.0.0.1:{server.server_port}'
 calls=[]
-game={'slug':'wheel','title':'عجلة الحظ','active_version':'1.0','is_enabled':True,'is_visible':True,'sort_order':3,'legacy_finished':12,'settings':{}}
+game={'slug':'wheel','title':'عجلة الحظ','active_version':'1.0','is_enabled':True,'is_visible':True,'sort_order':3,'legacy_finished':12,'session_users':2,'settings':{}}
 releases=[{'state':'verified','version':v,'sha256':'01'*32} for v in ['2.0','1.0']]
 def fixture(route):
  from urllib.parse import urlsplit
  p=urlsplit(route.request.url)
+ if p.hostname=='accounts.google.com' and p.path=='/gsi/client':
+  return route.fulfill(content_type='text/javascript',body="window.google={accounts:{id:{initialize(o){this.submit=o.callback},renderButton(host){const b=document.createElement('button');b.textContent='Local owner';b.onclick=()=>this.submit({credential:'synthetic'});host.append(b)}}}}")
  if p.hostname=='identitytoolkit.googleapis.com': result={'idToken':'synthetic-owner','expiresIn':900}
- elif p.path=='/api/config':result={'key':'local-test-only'}
+ elif p.path=='/api/config':result={'key':'local-test-only','googleClientId':'fixture'}
  elif p.path=='/v1/admin/session': result={'role':'owner','sections':['arcade']}
  elif p.path=='/v1/admin/arcade': result={'games':[game],'known':['wheel','ludo'],'artifactPipeline':True}
  elif p.path=='/v1/admin/arcade/wheel/releases':result={'rows':releases,'more':False}
@@ -37,7 +39,7 @@ try:
   page=phone.new_page()
   errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
   page.goto(base+'/admin/index.html')
-  page.locator('[name=email]').fill('local@example.invalid');page.locator('[name=password]').fill('synthetic');page.locator('#login button').click()
+  page.locator('#google-login button').click()
   page.locator('nav [data-key=arcade]').click()
   page.get_by_text('جولات مكتملة في النظام السابق: 12').wait_for()
   page.get_by_role('button',name='سجل الإصدارات').click()

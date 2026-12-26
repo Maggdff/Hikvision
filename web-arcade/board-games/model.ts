@@ -1,6 +1,6 @@
 export type Kind='chess'|'orbit';
 export type Action={type:'move',from:string,to:string,promotion?:string}|{type:'drop'|'pull',column:number}|{type:'acceptDraw'|'offerDraw'|'resign'};
-export type ChessBoard={fen:string,white:string,black:string,turn:'w'|'b',turnUid:string|null,you:'w'|'b'|null,legal:Record<string,string[]>,inCheck?:boolean,lastMove?:{from:string,to:string,san:string}|null,moveCount?:number,recent?:string[],drawOfferBy:string|null,over:{winner:string|null,reason:string}|null,winnerUid?:string|null};
+export type ChessBoard={fen:string,clocks?:{w:number,b:number},white:string,black:string,turn:'w'|'b',turnUid:string|null,you:'w'|'b'|null,legal:Record<string,string[]>,inCheck?:boolean,lastMove?:{from:string,to:string,san:string}|null,moveCount?:number,recent?:string[],drawOfferBy:string|null,over:{winner:string|null,reason:string}|null,winnerUid?:string|null};
 export type OrbitBoard={players:string[],columns:number[][],pull:boolean[],turnUid:string|null,moves:number,last:{type:'drop'|'pull',column:number,side:number}|null,lines:number[],result:string|null,winnerUid:string|null};
 export type Snapshot={viewerUid:string,connected:boolean,game:{id:string,kind:Kind,version:number,status:'lobby'|'playing'|'finished'|'cancelled',serverTimeMs:number,deadlineMs:number|null,board:ChessBoard|OrbitBoard|null}};
 export type Transport={subscribe(fn:(s:Snapshot)=>void):()=>void;action(x:Action&{version:number}):Promise<unknown>};

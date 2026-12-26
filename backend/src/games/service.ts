@@ -1,3 +1,4 @@
+import {chargeChess,chessBudget,type ChessState} from './chess.js';
 import { recordWinNotice } from '../rooms/notices.js';
 import { randomInt } from 'node:crypto';
 import type pg from 'pg';
@@ -50,6 +51,8 @@ export class GameService {
       [id],
     );
     if (!r.rows[0]) throw notFound('game_not_found');
+    // A transaction may have been waiting on another move's row lock.
+    if(lock && r.rows[0].kind==='chess')r.rows[0].server_ms=(await q.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms')).rows[0].ms;
     return r.rows[0] as GameRow;
   }
 
@@ -142,16 +145,17 @@ export class GameService {
     await c.query(
       `UPDATE games SET state = $2, version = version + 1, updated_at = now(),
               status = CASE WHEN $3 THEN 'finished' ELSE status END, winner_uid = $4,
-              turn_deadline = CASE WHEN $3 THEN NULL ELSE now() + ($5 || ' milliseconds')::interval END
+              turn_deadline = CASE WHEN $3 THEN NULL ELSE to_timestamp($6::double precision / 1000) + ($5 || ' milliseconds')::interval END
         WHERE id = $1`,
-      [g.id, JSON.stringify(state), finished, e.winner(state), String(e.turnMs)],
+      [g.id, JSON.stringify(state), finished, e.winner(state), String(g.kind==='chess'?chessBudget(state as ChessState):e.turnMs),g.server_ms],
     );
   }
 
   /** تخطّي دور من انتهت مهلته (يُنفَّذ كسولاً عند أي قراءة أو حركة). */
   private async expire(c: pg.PoolClient, g: GameRow): Promise<GameRow> {
     if (g.status !== 'playing' || !g.state || g.deadline_ms === null) return g;
-    if (Number(g.server_ms) <= Number(g.deadline_ms)) return g;
+    if (Number(g.server_ms) < Number(g.deadline_ms)) return g;
+    if(g.kind==='chess')chargeChess(g.state,Number(g.deadline_ms),Number(g.server_ms));
     await this.withCoins(c, g, g.state, () => this.engine(g.kind).timeout(g.state, this.rng));
     await this.save(c, g, g.state);
     return this.load(c, g.id, true);
@@ -209,7 +213,7 @@ export class GameService {
       status:g.accepted?'active':'pending'}];
   }
 
-  /** Match only non-staking public games. Host retains the existing start control. */
+  /** Match only non-staking public games. Pair under the existing kind and row locks. */
   async quickPlay(uid: string, kind: string) {
     const engine = this.engine(kind);
     if (engine.usesCoins || engine.min < 2) throw badRequest('invalid_kind');
@@ -240,6 +244,7 @@ export class GameService {
         if (blocks.rowCount) continue;
         await c.query('INSERT INTO game_players(game_id,uid) VALUES ($1,$2)', [table.id,uid]);
         await c.query('UPDATE games SET updated_at=now() WHERE id=$1',[table.id]);
+        await this.autoStart(c,await this.load(c,table.id,true),[...peers,uid],true);
         return {id: table.id as string, outcome: 'joined'};
       }
       await c.query(`UPDATE games SET status='cancelled' WHERE room_id IS NULL AND private_peer IS NULL AND host_uid=$1
@@ -299,12 +304,34 @@ export class GameService {
     }
   }
 
+  private automatic(kind:string) {
+    const e=this.engine(kind);
+    return e.min>=2&&!e.usesCoins;
+  }
+
+  private async autoStart(c:pg.PoolClient,g:GameRow,ps:string[],quick=false){
+    const e=this.engine(g.kind);
+    if(!this.automatic(g.kind)||g.status!=='lobby'||ps.length<e.min)return;
+    // Public matching and accepted challenges start immediately. Room tables
+    // allow a brief window for additional seats, independent of the creator.
+    if(!quick&&!g.private_peer&&ps.length<e.max){
+      if(g.deadline_ms===null){
+        await c.query("UPDATE games SET turn_deadline=clock_timestamp()+interval '6 seconds' WHERE id=$1",[g.id]);
+        return;
+      }
+      if(Number(g.server_ms)<Number(g.deadline_ms))return;
+    }
+    await c.query("UPDATE games SET status='playing' WHERE id=$1 AND status='lobby'",[g.id]);
+    await this.save(c,g,e.init(ps,this.rng));
+  }
+
   async join(uid: string, gameId: string): Promise<void> {
     await this.tx(async (c) => {
       const g = await this.accessibleGame(c, uid, gameId, true);
       if (g.status !== 'lobby') throw conflict('game_started');
       const ps = await this.players(c, gameId);
       if (ps.includes(uid)) return;
+      if(this.automatic(g.kind)&&g.deadline_ms!==null&&Number(g.server_ms)>=Number(g.deadline_ms))throw conflict('game_started');
       if (!g.room_id) {
         const blocked = await c.query(
           `SELECT 1 FROM dm_blocks WHERE (blocker_uid=$1 AND blocked_uid=ANY($2))
@@ -314,6 +341,7 @@ export class GameService {
       if (ps.length >= this.engine(g.kind).max) throw conflict('game_full');
       await c.query('INSERT INTO game_players(game_id, uid) VALUES ($1,$2)', [gameId, uid]);
       if (g.private_peer) await c.query('UPDATE games SET updated_at=now() WHERE id=$1',[gameId]);
+      await this.autoStart(c,g,[...ps,uid]);
     });
   }
 
@@ -322,6 +350,13 @@ export class GameService {
       const g = await this.accessibleGame(c, uid, gameId, true);
       if (g.status !== 'lobby') throw conflict('game_started');
       await c.query('DELETE FROM game_players WHERE game_id = $1 AND uid = $2', [gameId, uid]);
+      if(this.automatic(g.kind)&&!g.private_peer){
+        const remaining=await this.players(c,gameId);
+        if(remaining.length){
+          await c.query('UPDATE games SET host_uid=$2,turn_deadline=CASE WHEN $3 THEN NULL ELSE turn_deadline END WHERE id=$1',[gameId,remaining[0],remaining.length<this.engine(g.kind).min]);
+          return;
+        }
+      }
       if (g.host_uid === uid || g.private_peer === uid) await c.query(`UPDATE games SET status = 'cancelled', updated_at = now() WHERE id = $1`, [gameId]);
     });
   }
@@ -329,6 +364,7 @@ export class GameService {
   async start(uid: string, gameId: string): Promise<void> {
     await this.tx(async (c) => {
       const g = await this.accessibleGame(c, uid, gameId, true);
+      if(this.automatic(g.kind))throw forbidden('automatic_start');
       if (g.host_uid !== uid) throw forbidden('host_only');
       if (g.status !== 'lobby') throw conflict('game_started');
       const ps = await this.players(c, gameId);
@@ -342,6 +378,14 @@ export class GameService {
 
   async cancel(uid: string, gameId: string): Promise<void> {
     const g0 = await this.accessibleGame(this.pool, uid, gameId, false);
+    if(this.automatic(g0.kind)){
+      if(g0.private_peer&&g0.status==='lobby'){
+        const result=await this.pool.query("UPDATE games SET status='cancelled',updated_at=now() WHERE id=$1 AND status='lobby'",[gameId]);
+        if(!result.rowCount)throw conflict('game_started');
+        return;
+      }
+      throw forbidden('automatic_start');
+    }
     if (g0.host_uid !== uid && g0.private_peer !== uid && !(g0.room_id && (await this.rooms.staffRole(g0.room_id, uid)))) throw forbidden('host_or_staff_only');
     await this.pool.query(`UPDATE games SET status = 'cancelled', updated_at = now() WHERE id = $1 AND status IN ('lobby','playing')`, [gameId]);
   }
@@ -356,6 +400,7 @@ export class GameService {
       const current = await this.expire(c, g);
       if (current.status !== 'playing' || ((g.kind === 'domino' || g.kind === 'orbit' || b.version !== undefined) && b.version !== current.version)) return true;
       const s = current.state!;
+      if(current.kind==='chess')chargeChess(s,Number(current.deadline_ms),Number(current.server_ms));
       await this.withCoins(c, current, s, () => e.act(s, uid, b, this.rng));
       await this.save(c, current, s);
       return false;
@@ -368,7 +413,15 @@ export class GameService {
   async get(uid: string, gameId: string, opts?: { seq?: number; requiredKind?: string }) {
     let g = await this.accessibleGame(this.pool, uid, gameId, false);
     this.requireKind(g, opts?.requiredKind);
-    if (g.status === 'playing' && g.deadline_ms !== null && Number(g.server_ms) > Number(g.deadline_ms)) {
+    if(g.status==='lobby'&&this.automatic(g.kind)&&(g.deadline_ms===null||Number(g.server_ms)>=Number(g.deadline_ms))){
+      const peers=await this.players(this.pool,gameId);
+      if(peers.length>=this.engine(g.kind).min)g=await this.tx(async c=>{
+        const locked=await this.accessibleGame(c,uid,gameId,true);
+        await this.autoStart(c,locked,await this.players(c,gameId));
+        return this.load(c,gameId,false);
+      });
+    }
+    if (g.status === 'playing' && g.deadline_ms !== null && Number(g.server_ms) >= Number(g.deadline_ms)) {
       g = await this.tx(async (c) => {
         const locked = await this.accessibleGame(c, uid, gameId, true);
         this.requireKind(locked, opts?.requiredKind);
@@ -391,6 +444,8 @@ export class GameService {
       deadlineMs: g.status === 'playing' && g.deadline_ms !== null ? Number(g.deadline_ms) : null,
       serverTimeMs: Number((await this.pool.query('SELECT (EXTRACT(EPOCH FROM now()) * 1000)::bigint AS t')).rows[0].t),
       board: g.state ? this.engine(g.kind).view(g.state, uid, opts) : null,
+      automaticStart:this.automatic(g.kind),
+      startsAtMs:g.status==='lobby' && g.deadline_ms!==null ? Number(g.deadline_ms) : null,
       min: this.engine(g.kind).min,
       max: this.engine(g.kind).max,
     };

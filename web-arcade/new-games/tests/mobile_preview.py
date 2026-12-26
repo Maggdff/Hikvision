@@ -1,5 +1,5 @@
 """Interactive mobile browser emulation (not physical Android). Real taps and authoritative settlement."""
-import argparse, asyncio, json, sys, tempfile, time
+import argparse, asyncio, json, sys, tempfile, time, os
 from pathlib import Path
 from aiohttp import web
 from aiohttp.test_utils import unused_port
@@ -26,8 +26,9 @@ async def run(chrome,results):
             try:
                 await p.goto(url+'/preview-entry#'+t);await p.get_by_role('button').click();await p.wait_for_url(url+'/');assert p.url==url+'/',(p.url,await p.locator('body').inner_text(),errs)
                 await p.wait_for_selector(selector+':not(:disabled)',timeout=30000)
+                if slug!='golden-dragon':await p.wait_for_function("['live','ready'].includes(document.documentElement.dataset.glb)",timeout=15000)
                 ready=await p.evaluate('performance.now()')
-                fps=await p.evaluate('new Promise(r=>{let t=performance.now(),n=0;function a(v){n++;if(v-t>800)r(n*1000/(v-t));else requestAnimationFrame(a)}requestAnimationFrame(a)})')
+                fps=await p.evaluate('new Promise(r=>{requestAnimationFrame(t=>{let n=0;function a(v){n++;if(v-t>1500)r(n*1000/(v-t));else requestAnimationFrame(a)}requestAnimationFrame(a)})})')
                 if slug=='royal-gem-wheel':await p.locator('.grid button').nth(1).click()
                 async with p.expect_response(lambda res:res.url.endswith('/api/enter') and res.request.method=='POST') as resp:
                     await p.locator(selector).first.tap()
@@ -38,6 +39,7 @@ async def run(chrome,results):
                 await wait_state(p, lambda x:x['round']['id']==rid and x['round']['phase']=='reveal')
                 await p.wait_for_timeout(500)
                 await p.screenshot(path=str(results/(slug+str(width)+'-reveal.png')))
+                offset[0]+=5000
                 await wait_state(p, lambda x:x['round']['id']>rid)
                 await p.wait_for_function("id=>document.getElementById('round').textContent.includes(String(id+1))",arg=rid,timeout=5000)
                 await p.reload();await p.wait_for_selector('body');s=await p.evaluate("async()=>(await fetch('/api/session')).json()")
@@ -47,12 +49,18 @@ async def run(chrome,results):
             finally:await p.close();await r.cleanup()
     specs=[('golden-dragon','ruby','[data-treasure=ruby]'),('lucky-fruit','cherry','[data-item=cherry]'),('royal-gem-wheel','sapphire','#enter')]
     out=[]
-    for width in [390,320,480]:
+    for width in map(int,os.environ.get('WIDTHS','390,320,480').split(',')):
      for slug,pick,selector in specs:
+        if os.environ.get('GAME') and slug!=os.environ['GAME']:continue
         c=await browser.new_context(viewport={"width":width,"height":844},device_scale_factor=1,is_mobile=True,has_touch=True)
-        try:out.append(await game(slug,pick,selector,c));print(json.dumps(out[-1]),flush=True)
+        try:
+            out.append(await game(slug,pick,selector,c));print(json.dumps(out[-1]),flush=True)
+            (results/(slug+str(width)+'.json')).write_text(json.dumps(out[-1]))
+        except Exception as exc:
+            print(slug,width,str(exc)[:230],flush=True)
         finally:await c.close()
     await browser.close()
     (results/'mobile-chromium.json').write_text(json.dumps(out,indent=2))
+    assert len(out)==len(os.environ.get('WIDTHS','390,320,480').split(','))*(1 if os.environ.get('GAME') else 3)
 if __name__=='__main__':
  a=argparse.ArgumentParser();a.add_argument('--chromium',required=True);a.add_argument('--out',type=Path,default=ROOT/'evidence');args=a.parse_args();asyncio.run(run(args.chromium,args.out))

@@ -33,7 +33,9 @@ d('carrom through the API (Postgres)', () => {
     const gid = (await call('uid-a', 'POST', '/games', { kind: 'carrom' })).json().id as string;
     await call('uid-b', 'POST', `/games/${gid}/join`);
     await call('uid-c', 'POST', `/games/${gid}/join`);
-    expect((await call('uid-a', 'POST', `/games/${gid}/start`)).statusCode).toBe(204);
+    expect((await call('uid-a', 'POST', `/games/${gid}/start`)).statusCode).toBe(403);
+    await pool.query("UPDATE games SET turn_deadline=now()-interval '1 second' WHERE id=$1 AND status='lobby'",[gid]);
+    await call('uid-a','GET','/games/'+gid);
     const g0 = (await call('uid-b', 'GET', `/games/${gid}`)).json();
     expect(g0.board.players).toHaveLength(3);
     expect(g0.board.coins).toHaveLength(19);

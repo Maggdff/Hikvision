@@ -8,7 +8,7 @@ import {createFixture,fixturePlayers} from './fixture.mjs';
 const require=createRequire(new URL('../arcade-local-preview/package.json',import.meta.url));
 const {WebSocketServer}=require('ws');
 import {fileURLToPath} from 'node:url';
-const base=fileURLToPath(new URL('../../../dist/',import.meta.url));
+const base=fileURLToPath(new URL('../../../../review/cat/',import.meta.url));
 const lookup=new Map();
 async function inventory(dir,path=''){
   for(const entry of await readdir(dir,{withFileTypes:true})){
@@ -19,7 +19,7 @@ async function inventory(dir,path=''){
 }
 await inventory(base);
 lookup.set('/sandbox-transport.js',fileURLToPath(new URL('./transport.js',import.meta.url)));
-const port=48128;
+const port=Number(process.env.CAT_PREVIEW_PORT||48128);
 const origin='http://127.0.0.1:'+port;
 const start=Date.now();
 const debased=Math.floor(start/30000)*30000+5000; // 17s to reveal, safe test fixture.
@@ -48,7 +48,7 @@ const web=createServer(async(req,res)=>{
     const file=lookup.get(index?'/index.html':path);
     if(!file){res.writeHead(404).end();return;}
     const bytes=await readFile(file);
-    const body=index?String(bytes).replace('<meta charset=', '<script src="/sandbox-transport.js"></script><meta charset='):bytes;
+    const body=bytes;
     res.writeHead(200,{'content-type':contentType[file.split('.').at(-1)]||'application/octet-stream','cache-control':'no-store',
       'permissions-policy':'camera=(), microphone=(), geolocation=()',
       'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:"+port+"; frame-ancestors 'none'; object-src 'none'; base-uri 'none';"}).end(body);
@@ -58,7 +58,7 @@ const wss=new WebSocketServer({noServer:true,maxPayload:1024,perMessageDeflate:f
 web.on('upgrade',(req,socket,head)=>{
   if(req.url!=='/ws'||req.headers.host!=='127.0.0.1:'+port||req.headers.origin!==origin||wss.clients.size>=8){socket.destroy();return;}
   const token=req.headers.cookie?.match(/(?:^|; )catfixture=([A-Za-z0-9_-]{24})(?:;|$)/)?.[1];
-  const uid=keys.get(token);
+  const uid=Date.now()-start<1800000&&keys.get(token);
   if(!uid){socket.destroy();return;}
   wss.handleUpgrade(req,socket,head,ws=>{ws.fixtureUid=uid;wss.emit('connection',ws);});
 });
@@ -70,6 +70,7 @@ const publish=async ws=>{if(ws.readyState!==1)return;
 const broadcast=()=>Promise.all([...wss.clients].map(publish));
 let refreshing=false;
 const timer=setInterval(()=>{
+  if(Date.now()-start>=1800000){for(const ws of wss.clients)ws.close(1008);return;}
   if(refreshing)return;refreshing=true;
   // Advance/settle the common table even before any viewers arrive.
   (wss.clients.size ? broadcast() : f.state(fixturePlayers[0])).catch(()=>{}).finally(()=>{refreshing=false});
@@ -91,6 +92,6 @@ wss.on('connection',ws=>{
   });
   publish(ws).catch(()=>ws.close(1011));
 });
-web.listen(port,'127.0.0.1',()=>console.log(JSON.stringify({origin,players:[...keys]})));
+web.listen(port,'127.0.0.1',()=>console.log(JSON.stringify({origin,players:fixturePlayers.map(uid=>[null,uid])})));
 function shutdown(){clearInterval(timer);for(const ws of wss.clients)ws.terminate();web.close();void f.close().then(()=>process.exit(0));}
 process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);

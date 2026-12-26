@@ -61,7 +61,14 @@ for(const kind of ['coin','striker','wheel','royal']){
   const m=mat(0xffffff);m.name='enamel'
   lathe(m,[[0,0],[.94,0],[1,.048],[1,.18],[.955,.24],[.91,.25],[.87,.205],[.81,.24],[.73,.22],[.68,.24],[.38,.24],[.31,.19],[0,.2]])
   band(.8,.24,.021);band(.365,.233,.018)
-  if(kind==='striker')for(let i=0;i<12;i++)mesh(new T.OctahedronGeometry(.085),gold,.555*Math.sin(i*pi/6),.226,.555*Math.cos(i*pi/6))
+  if(kind==='striker'){
+   for(let i=0;i<10;i++){
+    const a=i*pi/5
+    const petal=mesh(new T.SphereGeometry(1,10,6),gold,.54*Math.sin(a),.242,.54*Math.cos(a))
+    petal.scale.set(.079,.046,.214);petal.rotation.y=a
+   }
+   mesh(new T.SphereGeometry(.22,16,12),gold,0,.22).scale.y=.42
+  }
  }else{
   for(const r of [.937,.977,1])band(r,0,.012)
   const gem=kind==='royal',count=gem?32:48
@@ -72,4 +79,44 @@ for(const kind of ['coin','striker','wheel','royal']){
   }
  }
  await save(kind,pi/2)
+}
+for(const [name,color] of Object.entries({cherry:0xb50925,grapes:0x801bcc,lemon:0xffcf09,orange:0xff7004,strawberry:0xed1723,mango:0xff9912,watermelon:0x388537,apple:0x96cb29})){
+ root=new T.Group()
+ const skin=mat(color,.03,.24),leaf=mat(0x40952c,.04,.39)
+ function berry(x,y,z,w,h,m=skin){
+  const o=mesh(new T.SphereGeometry(1,24,16),m,x,y,z)
+  o.scale.set(w,h,w);return o
+ }
+ if(name==='grapes'){
+  for(let level=0;level<4;level++)for(let j=0;j<4-level;j++){
+   berry((j-(3-level)/2)*.43,.45-level*.4,0,.285,.295)
+   if(j<3-level)berry((j-(2-level)/2)*.43,.31-level*.4,.38,.269,.28)
+  }
+ }else if(name==='cherry'){
+  for(const k of [-1,1]){
+   berry(k*.43,-.32,-k*.12,.51,.48)
+   berry(k*.2,.36,0,.037,.72,leaf).rotation.z=k*.36
+  }
+ }else if(name==='strawberry'){
+  lathe(skin,[[0,-1],[.24,-.89],[.61,-.38],[.79,.2],[.72,.56],[.48,.71],[0,.71]])
+  for(let i=0;i<6;i++)for(let j=0;j<12;j++){
+   const a=(j+i*.5)*pi/6,r=[.32,.48,.62,.69,.77,.76][i]
+   berry(r*Math.sin(a),-.77+i*.24,r*Math.cos(a),.026,.05,bone)
+  }
+ }else if(name==='watermelon'){
+  berry(0,0,0,.89,.99)
+  for(let i=0;i<10;i++){
+   const a=i*pi/5
+   const l=mesh(new T.SphereGeometry(1,8,24,a,.18),mat(0x97c83e))
+   l.scale.set(.903,1,.903)
+  }
+ }else if(name==='apple'){
+  lathe(skin,[[0,-.72],[.39,-.81],[.66,-.68],[.88,-.21],[.94,.29],[.8,.65],[.52,.79],[.2,.71],[0,.56]])
+  berry(0,.74,0,.049,.25,mat(0x562914)).rotation.z=-.25
+ }else{
+  const o=berry(0,0,0,name==='orange'?.91:.74,1)
+  o.rotation.z=name==='lemon'?1.13:name==='mango'?-.49:0
+ }
+ if(name!=='watermelon')berry(.26,name==='cherry'?1:.84,.13,.145,.42,leaf).rotation.z=-1.13
+ await save(name,.12)
 }

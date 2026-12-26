@@ -47,7 +47,7 @@ suite('mutual connections and private LiveKit admission',()=>{
     expect((await api('c','POST','/games/quick',{kind:'orbit'})).json().id).not.toBe(id);
     expect((await api('b','POST',p+'/join')).statusCode).toBe(204);
     expect((await api('a','GET',path)).json().items[0]).toMatchObject({status:'active',incoming:false});
-    expect((await api('a','POST',p+'/start')).statusCode).toBe(204);
+    expect((await api('a','POST',p+'/start')).statusCode).toBe(403);
     const g=(await api('b','GET',p)).json();
     expect(g.privateGame).toBe(true);
     expect((await api('a','POST',p+'/action',{type:'resign',version:g.version})).json().winnerUid).toBe('b');

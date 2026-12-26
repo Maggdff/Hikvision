@@ -34,7 +34,7 @@ d('public games outside rooms (Postgres)', () => {
     const id=await match('sun');
     expect(await match('moon')).toBe(id);
     const path='/games/'+id;
-    expect((await call('sun','POST',path+'/start')).statusCode).toBe(204);
+    expect((await call('sun','POST',path+'/start')).statusCode).toBe(403);
     let game=(await call('sun','GET',path)).json();
     const first=game.board.turnUid;
     expect((await call(first,'POST',path+'/action',{type:'drop',column:1})).statusCode).toBe(409);
@@ -71,7 +71,7 @@ d('public games outside rooms (Postgres)', () => {
     const available=(await call('guest','GET','/games')).json().games;
     expect(available[0]).toMatchObject({id:first,joined:true,players:2,max:2});
     expect(available[1]).toMatchObject({id:other,joined:false});
-    expect((await call('host','POST','/games/'+first+'/start')).statusCode).toBe(204);
+    expect((await call('host','POST','/games/'+first+'/start')).statusCode).toBe(403);
     const current=(await call('host','GET','/games/'+first)).json();
     expect((await call('host','POST','/games/'+first+'/action',{type:'resign',version:0})).statusCode).toBe(409);
     expect((await call('host','POST','/games/'+first+'/action',{type:'resign',version:current.version})).statusCode).toBe(200);
@@ -92,11 +92,12 @@ d('public games outside rooms (Postgres)', () => {
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: gid, kind: 'chess', status: 'lobby', players: 1, max: 2 });
     expect((await call('uid-b', 'POST', `/games/${gid}/join`)).statusCode).toBe(204);
-    expect((await call('uid-h', 'POST', `/games/${gid}/start`)).statusCode).toBe(204);
+    expect((await call('uid-h', 'POST', `/games/${gid}/start`)).statusCode).toBe(403);
     const g = (await call('uid-b', 'GET', `/games/${gid}`)).json();
     expect(g.roomId).toBeNull();
     expect(g.status).toBe('playing');
-    expect((await call('uid-h', 'POST', `/games/${gid}/cancel`)).statusCode).toBe(204);
+    expect((await call('uid-h', 'POST', `/games/${gid}/cancel`)).statusCode).toBe(403);
+    expect((await call('uid-h','POST','/games/'+gid+'/action',{type:'resign',version:g.version})).statusCode).toBe(200);
     expect((await call('uid-b', 'GET', '/games')).json().games).toHaveLength(0);
   });
   it('room-bound games still work and are not listed publicly', async () => {
@@ -110,7 +111,8 @@ d('public games outside rooms (Postgres)', () => {
     expect(created.map(r => r.statusCode).sort()).toEqual([201, 409]);
     const path = '/games/' + created.find(r => r.statusCode === 201)!.json().id;
     expect((await call('peer', 'POST', path + '/join')).statusCode).toBe(204);
-    expect((await call('host', 'POST', path + '/start')).statusCode).toBe(204);
+    expect((await call('host', 'POST', path + '/start')).statusCode).toBe(403);
+    await pool.query("UPDATE games SET turn_deadline=now()-interval '1 second' WHERE id=$1",[path.split('/').pop()]);
     const guest = (await call('guest', 'GET', path)).json();
     expect(guest.board.hand).toEqual([]);
     const uid = guest.board.turnUid;

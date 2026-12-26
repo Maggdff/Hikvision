@@ -26,7 +26,9 @@ export class ArcadeAdmin{
   constructor(private readonly db:pg.Pool,private readonly artifacts?:ArcadeArtifactStore){}
   async list(){
     const games=await this.db.query(`SELECT g.slug,g.title,g.is_visible,g.is_enabled,g.sort_order,g.settings,r.version AS active_version,
-      (SELECT count(*)::int FROM games old WHERE old.kind=g.engine_kind AND old.status='finished') AS legacy_finished
+      (SELECT count(*)::int FROM games old WHERE old.kind=g.engine_kind AND old.status='finished') AS legacy_finished,
+      (SELECT count(DISTINCT s.uid)::int FROM arcade_sessions s
+        WHERE s.game_id=g.slug AND s.release_version=r.version AND s.expires_at>now()) AS session_users
       FROM arcade_games g LEFT JOIN arcade_releases r ON r.id=g.active_release_id ORDER BY g.sort_order,g.slug`);
     return {games:games.rows,known:arcadeKinds,artifactPipeline:!!this.artifacts};
   }

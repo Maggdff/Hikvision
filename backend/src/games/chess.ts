@@ -10,9 +10,21 @@ export interface ChessState {
   white: string;
   black: string;
   moves: string[];
+  clocks?: {w:number;b:number};
   lastMove: { from: string; to: string; san: string } | null;
   drawOffer: string | null; // من عرض التعادل
   over: { winner: string | null; reason: 'checkmate' | 'stalemate' | 'draw' | 'resign' | 'timeout' | 'agreement' } | null;
+}
+
+export const CHESS_TIME=600_000;
+export function chessBudget(s:ChessState){
+  return s.clocks?.[s.moves.length%2?'b':'w']??CHESS_TIME;
+}
+// Debit only the color whose clock was running, regardless of who offered a draw.
+export function chargeChess(s:ChessState,deadline:number,now:number){
+  const side=s.moves.length%2?'b':'w';
+  s.clocks??={w:CHESS_TIME,b:CHESS_TIME};
+  s.clocks[side]=Math.max(0,Math.min(s.clocks[side],deadline-now));
 }
 
 const rebuild = (s: ChessState): Chess => {
@@ -33,10 +45,10 @@ export const chessEngine: GameEngine<ChessState> = {
   kind: 'chess',
   min: 2,
   max: 2,
-  turnMs: 180_000,
+  turnMs: CHESS_TIME,
   init(players, rng) {
     const flip = rng() < 0.5;
-    return { white: flip ? players[1]! : players[0]!, black: flip ? players[0]! : players[1]!, moves: [], lastMove: null, drawOffer: null, over: null };
+    return { clocks:{w:CHESS_TIME,b:CHESS_TIME}, white: flip ? players[1]! : players[0]!, black: flip ? players[0]! : players[1]!, moves: [], lastMove: null, drawOffer: null, over: null };
   },
   players: (s) => [s.white, s.black],
   act(s, uid, a) {
@@ -91,6 +103,7 @@ export const chessEngine: GameEngine<ChessState> = {
       for (const m of g.moves({ verbose: true })) (legal[m.from] ??= []).push(m.to);
     }
     return {
+      clocks: s.clocks,
       fen: g.fen(),
       white: s.white,
       black: s.black,

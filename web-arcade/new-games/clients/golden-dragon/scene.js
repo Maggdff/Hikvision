@@ -21,7 +21,7 @@ export async function createCourt(canvas, callbacks={}){
   invalidate:s=>s==='lost'?callbacks.lost?.():callbacks.restored?.()});
  let stage=canvas.getBoundingClientRect(), active=true, reduced=false, round=null,time=()=>0, start=0, frame=null;
  let baseline=null, current={phase:'idle',stageAngle:0,fire:0,visibleWinner:null,deformation:0};
- let pixels=low?.94:Math.min(globalThis.devicePixelRatio||1,1.45);
+ let pixels=low?.82:Math.min(globalThis.devicePixelRatio||1,1.45);
  let loops=0, sluggish=0, check=performance.now();
  const measure=()=>{stage=canvas.getBoundingClientRect()};
  const ro=new ResizeObserver(measure);ro.observe(canvas);

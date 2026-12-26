@@ -68,7 +68,18 @@ export function installGame(k:Kind,t:Transport,m:HTMLElement){
   if(!b.result){button(buttons,'إسقاط',()=>{pull=false;render(false)},side>=0&&!promptType&&!inflight, pull?'':'active');button(buttons,'سحب من الأسفل',()=>{pull=true;render(false)},mayPull&&!promptType,pull?'active':'');}
   history.textContent=b.last?'آخر حركة: '+(b.last.type==='drop'?'إسقاط':'سحب')+' في العمود '+(b.last.column+1):'اختار السيرفر صاحب الدور الأول';
  }
- function updateTime(){if(!s||s.game.deadlineMs===null||s.game.status==='finished'||(s.game.board&&('fen' in s.game.board?s.game.board.over:s.game.board.result))){clock.textContent='—';return;}const left=Math.max(0,Math.ceil((s.game.deadlineMs-now())/1000));clock.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(!left&&!expired){expired=true;render(false);}}
+ function updateTime(){
+  const board=s?.game.board
+  if(board&&'fen' in board){
+   players.querySelectorAll('.dial').forEach((dial,i)=>{
+    const side=i?'b':'w',limit=s?.game.deadlineMs
+    const ms=side===board.turn&&limit!==null&&limit!==undefined?limit-now():board.clocks?.[side]??600000
+    const sec=Math.max(0,Math.ceil(ms/1000)),str=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
+    if(dial.textContent!==str)dial.textContent=str
+    dial.classList.toggle('urgent',sec<=30)
+   })
+  }
+  if(!s||s.game.deadlineMs===null||s.game.status==='finished'||(s.game.board&&('fen' in s.game.board?s.game.board.over:s.game.board.result))){clock.textContent='—';return;}const left=Math.max(0,Math.ceil((s.game.deadlineMs-now())/1000));clock.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(!left&&!expired){expired=true;render(false);}}
  function render(anim:boolean){
   if(dead)return;
   const foc=(document.activeElement as HTMLElement)?.dataset??{},b=s?.game.board;
@@ -77,7 +88,7 @@ export function installGame(k:Kind,t:Transport,m:HTMLElement){
   history.hidden=false;grid.hidden=false;
   const ids='fen' in b?[b.white,b.black]:b.players,over='fen'in b?b.over?.reason:b.result,active=b.turnUid;
   phase.textContent=!s.connected?'انقطع الاتصال':over?(b.winnerUid?(b.winnerUid===s.viewerUid?'فزت':'فاز '+label(b.winnerUid,b)):'تعادل')+' · '+(reasons[over]??'انتهت الجولة'):s.game.status==='finished'?'انتهت الجولة':active===s.viewerUid?'دورك الآن':'الدور: '+label(active,b);
-  for(const [i,id] of ids.entries()){const ply=elem('span','vu-player'+(active===id?' current':''),('fen'in b?(i?'♟':'♙'):symbol(i))+' '+label(id,b));players.append(ply);}
+  for(const [i,id] of ids.entries()){const ply=elem('span','vu-player'+(active===id?' current':''),('fen'in b?(i?'♟':'♙'):symbol(i))+' '+label(id,b));if('fen' in b){const dial=elem('b','dial');dial.dir='ltr';ply.append(dial)}players.append(ply);}
   if('fen'in b)chess(b,anim);else orbit(b,anim);
   if(!over&&ids.includes(s.viewerUid))button(buttons,'انسحاب',()=>{promptType='resign';render(false)},allowed({type:'resign'})&&!promptType);
   panel(); updateTime();const square=foc.square,col=foc.column;if(square||col){const found=grid.querySelector<HTMLButtonElement>(square?'[data-square="'+square+'"]':'[data-column="'+col+'"]');found?.focus({preventScroll:true});}

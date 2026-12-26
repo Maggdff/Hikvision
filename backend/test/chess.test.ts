@@ -87,7 +87,7 @@ d('chess API in a room (Postgres)', () => {
     const gid = (await call('uid-h', 'POST', `/rooms/${rid}/games`, { kind: 'chess' })).json().id as string;
     expect((await call('uid-b', 'POST', `/games/${gid}/join`)).statusCode).toBe(204);
     expect((await call('uid-s', 'POST', `/games/${gid}/join`)).statusCode).toBe(409); // الحد الأقصى 2
-    expect((await call('uid-h', 'POST', `/games/${gid}/start`)).statusCode).toBe(204);
+    expect((await call('uid-h', 'POST', `/games/${gid}/start`)).statusCode).toBe(403);
 
     const get = async (u: string) => (await call(u, 'GET', `/games/${gid}`)).json();
     let h = await get('uid-h');

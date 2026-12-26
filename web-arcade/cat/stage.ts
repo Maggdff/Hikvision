@@ -74,7 +74,7 @@ export function buildScene(host:HTMLElement){
     for(let i=0;i<8;i++){highlights[i]!.visible=i===drawn||!!v.myBets[i];highlights[i]!.alpha=i===drawn?1:.7;
       const f=hshots[i]!;f.alpha=1;f.tint=0xffffff}
     chips.forEach((c,i)=>{const n=values[i]!;const yes=v.allowed.includes(n);
-      c.alpha=yes?1:.65;c.tint=yes?0xffffff:0xb7ac9a;const old=c as Sprite&{baseY?:number};old.baseY??=c.y;c.y=old.baseY+(n===v.selected?-4:0)});
+      c.visible=yes;if(yes)c.x=288+72*(v.allowed.indexOf(n)-(v.allowed.length-1)/2)-c.width*(.5-c.anchor.x);c.alpha=1;c.tint=yes?0xffffff:0xb7ac9a;const old=c as Sprite&{baseY?:number};old.baseY??=c.y;c.y=old.baseY+(n===v.selected?-4:0)});
     const key=v.history.join(',');if(key!==lastHist){lastHist=key;histGroup.removeChildren().forEach(n=>n.destroy());for(const [j,n] of v.history.slice(-5).reverse().entries()){
       const x=91+j*57,y=970;const rim=detailHistory(m,tx);if(rim){const med=put(histGroup,rim,x,y,49,49);med.anchor.set(.5)}
       const tex=tx['food/'+foods[n]];if(!tex)continue;const sc=Math.min(38/tex.width,35/tex.height);const e=put(histGroup,'food/'+foods[n],x,y,tex.width*sc,tex.height*sc);e.anchor.set(.5)

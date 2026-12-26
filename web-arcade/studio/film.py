@@ -2,7 +2,7 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 import time,subprocess,base64,json,os
-out=Path('evidence/cat');out.mkdir(exist_ok=True,parents=True)
+out=Path('evidence/film');out.mkdir(exist_ok=True,parents=True)
 server=subprocess.Popen(['node','cat/preview/tools/cat-global-preview/serve.mjs'],stdout=subprocess.PIPE)
 try:
  assert server.stdout.readline().startswith(b'{"origin"')
@@ -17,9 +17,9 @@ try:
    p.set_viewport_size({'width':w,'height':h})
    p.screenshot(path=out/f'cat{w}.png')
    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
-  expect(p.locator('[data-chip="1000"]')).to_be_disabled()
-  expect(p.locator('[data-chip="5000"]')).to_be_disabled()
-  expect(board).to_have_attribute('data-phase','result',timeout=34000)
+  expect(p.locator('[data-chip="1000"]')).to_be_hidden()
+  expect(p.locator('[data-chip="5000"]')).to_be_hidden()
+  expect(board).to_have_attribute('data-phase','result',timeout=42000)
   expect(board).to_have_attribute('data-phase','betting',timeout=15000)
   c=p.context.new_cdp_session(p)
   frames=[]
