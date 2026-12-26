@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomInt } from 'node:crypto';
 import type pg from 'pg';
 import { badRequest, conflict } from '../errors.js';
 import { CHIPS, ITEMS, MAX_ROUND_BET } from './cat.js';
@@ -17,7 +17,7 @@ export const GROUPS: Record<string, number[]> = { veg: [1, 3, 5, 7], meat: [0, 2
 export class CatTableService {
   constructor(
     private readonly pool: pg.Pool,
-    private readonly rng: () => number = Math.random,
+    private readonly rng: () => number = () => randomInt(0x100000000) / 0x100000000,
     private readonly clock: (() => number) | null = null, // للاختبار فقط
   ) {}
 

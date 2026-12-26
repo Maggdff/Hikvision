@@ -1,0 +1,21 @@
+{
+  "name": "voiceup-greedy-cat-farm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test cat.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "art": "python3 scripts/package_assets.py",
+    "preview": "node preview/tools/cat-global-preview/serve.mjs",
+    "test:fixture": "node --test preview/tools/cat-global-preview/fixture.test.mjs"
+  },
+  "dependencies": {
+    "pixi.js": "^8.19.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^8.0.0"
+  }
+}

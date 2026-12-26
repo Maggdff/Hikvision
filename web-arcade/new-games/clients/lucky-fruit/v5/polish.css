@@ -1,0 +1,178 @@
+/* V5 Airship bridge: art modules mount onto the existing controls and engine. */
+.deluxe .cockpit{--v5-frame:url("../v4/frame.webp");--v5-frame-fallback:url("../v4/frame.webp")}
+.deluxe .cockpit::after{background:var(--v5-frame) center/100% 100% no-repeat}
+.deluxe .award-super{background:url("../v4/super-lucky.webp") center/100% 100% no-repeat}
+.deluxe .award-lucky{background:url("../v4/lucky.webp") center/100% 100% no-repeat}
+.deluxe .award-super strong,.deluxe .award-lucky strong{
+ color:#fff0a7;position:relative;z-index:2;text-shadow:0 1px #5b2c11,0 2px #28150d,0 3px 3px #080c10;letter-spacing:.04em
+}
+.deluxe .award-super strong{padding:.08em .24em;background:#41230dba;border-radius:5px}
+.deluxe .lucky-rotor, .deluxe .cabinet-rotor,.deluxe .mechanic-gear{
+ position:absolute;display:block;pointer-events:none;transform-origin:50% 50%;aspect-ratio:1; z-index:5;
+}
+.deluxe .lucky-rotor{
+ top:31%;left:29%;width:42%;background:url("lucky-rotor.webp") center/contain no-repeat;
+ filter:drop-shadow(0 2px 2px #33150ebe);z-index:1
+}
+.deluxe .cabinet-rotor{
+ top:50%;width:19.6%;height:auto;transform:translate(-50%,-50%);aspect-ratio:1;
+ background:url("rotor.webp") center/contain no-repeat;
+}
+.deluxe .cabinet-rotor.left {left:5.194%}.deluxe .cabinet-rotor.right{left:94.806%}
+.deluxe .mechanic-gear{width:14%;height:auto;background:url("twin-gears.svg") center/contain no-repeat;right:7%;top:10%;z-index:0;opacity:.9;transform:rotate(-8deg)}
+.deluxe .mechanic-gear.left{left:8%;top:72%}
+.deluxe .cockpit{overflow:visible}
+.deluxe .gem{background:url("../v4/pedestal.webp") center bottom/100% 100% no-repeat}
+.deluxe .gem::before{opacity:.61;inset:35% 9% 8%;mix-blend-mode:color}
+.deluxe .gem::after{background:#10131db0;top:24%;height:11%}
+.deluxe .fruit::before{opacity:.98;background:radial-gradient(ellipse 50% 19% at 50% 75%,color-mix(in srgb,var(--gem) 91%,transparent),transparent 92%),radial-gradient(ellipse 50% 49% at 50% 74%,color-mix(in srgb,var(--gem) 62%,transparent),transparent 94%)}
+.deluxe .fruit img,.deluxe .fruit canvas{filter:saturate(1.04) drop-shadow(0 4px 3px #0c111ac9) drop-shadow(0 3px 2px color-mix(in srgb,var(--gem) 31%,transparent))}
+/* One shell for controls, readouts and power lights. All artwork remains passive. */
+.deluxe .engine-deck{position:relative;width:100%;min-inline-size:0;margin-top:2.7cqw}
+.deluxe .deck-core{
+ position:relative;isolation:isolate;display:grid;grid-template-rows:auto auto auto;
+ padding:clamp(11px,3.1cqw,17px) clamp(13px,6cqw,33px) clamp(14px,5.2cqw,29px);width:100%;
+ row-gap:clamp(3px,1.03cqw,6px);
+}
+.deluxe .deck-core::before{
+ content:"";position:absolute;z-index:-1;inset:0;pointer-events:none;
+ background:url("deck.webp") center/100% 100% no-repeat;
+ filter:drop-shadow(0 5px 5px #38251185);
+}
+.deluxe .engine-deck .deluxe-controls{width:100%;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;row-gap:2px}
+.deluxe .engine-deck .deluxe-controls::before{display:none}
+.deluxe .engine-deck .stake-title{margin:0 0 2px;padding:0 7px;border:0;background:#20160edc;min-height:19px;align-items:center;color:#ffe5b0;font-size:clamp(.68rem,2.7cqw,.81rem);box-shadow:0 0 0 1px #9a622e;border-radius:20px}
+.deluxe .engine-deck .stake-title small{font-size:clamp(.57rem,2.38cqw,.7rem);font-weight:500}
+.deluxe .engine-deck .rubies{width:100%;gap:2px;align-items:center;grid-template-columns:repeat(4,minmax(44px,1fr))}
+.deluxe .engine-deck .chip{width:100%;height:auto;min-height:44px;max-height:clamp(45px,14.3cqw,78px);aspect-ratio:1.53}
+.deluxe .engine-deck .start{
+ width:clamp(160px,62%,370px);margin:1px 0 0;min-height:44px;max-height:56px;position:relative;
+ background:url("start-lever.webp") center/100% 100% no-repeat,linear-gradient(#42301e,#24150f);
+ border:1px solid transparent;box-shadow:none;color:#fff2bb;text-shadow:0 1px #3d200d,0 0 4px #1b100d;font-size:clamp(.77rem,3.1cqw,.97rem);
+}
+
+.deluxe .engine-deck .start:enabled:hover{filter:brightness(1.17)}
+.deluxe .deck-instruments{display:grid;grid-template-columns:clamp(27px,6.8cqw,38px) minmax(0,1fr) clamp(27px,6.8cqw,38px);gap:clamp(5px,2cqw,10px);align-items:center;direction:ltr;padding:0 clamp(7px,4.2cqw,22px);}
+.deluxe .small-gauge{width:100%;aspect-ratio:1;background:url("glass-dial.svg") center/contain no-repeat;display:block;pointer-events:none}
+.deluxe .power-lamps{display:flex;align-items:center;justify-content:center;gap:clamp(3px,1.2cqw,7px);min-height:16px;border:1px solid #c69353;border-radius:5px;box-shadow:inset 0 1px 3px #000c;background:linear-gradient(#242018,#442b1b);padding:2px 6px}
+.deluxe .power-lamps i{display:block;width:clamp(8px,2.6cqw,16px);height:clamp(6px,1.65cqw,11px);background:radial-gradient(ellipse at 40% 20%,#fff3c4,#c78d4f 55%,#553323 100%);border-radius:2px;box-shadow:0 0 4px #fab96f55}
+.deluxe .power-lamps i:nth-child(-n+3){background:radial-gradient(ellipse at 40% 20%,#dbffce,#67b07d 50%,#28504e 100%);box-shadow:0 0 5px #91f2ac88}
+.deluxe .power-lamps i:nth-child(n+6){filter:brightness(.52)}
+.deluxe .engine-deck .foot{width:100%;margin:0;background:none;box-shadow:none;border:0;padding:0;gap:clamp(3px,1.3cqw,7px);align-self:end}
+.deluxe .engine-deck .foot>div{min-height:44px;padding:4px 2px;background:linear-gradient(130deg,#553320db,#2b160fef);box-shadow:inset 0 0 0 1px #b786426b,0 1px 3px #140e0c;line-height:1.16;border:1px solid #e0ae61;border-radius:5px;font-size:clamp(.65rem,2.6cqw,.84rem)}
+.deluxe .engine-deck .foot b{font-size:clamp(.9rem,3.8cqw,1.24rem);color:#ffe8a9}
+.deluxe .engine-deck .foot .pos{color:#bcfacf}
+.deluxe .engine-deck .foot .neg{color:#ffd5bc}
+.deluxe .engine-deck .refill{min-height:44px;margin:2px auto}
+.deluxe .engine-deck .feedback{width:86%;margin:2px auto 4px;border:0;background:#173247ef;color:#fff1cb;}
+/* True outcomes, presented as gold medallions rather than rectangular cards. */
+.deluxe .engine-deck .result-ribbon{
+ width:94%;margin:3px auto 0;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:4px;
+ border-radius:11px;border:2px solid #d6a059;padding:3px 5px;
+ box-shadow:inset 0 0 0 2px #3d2418,inset 0 0 10px #0b2539,0 4px 9px #47312199;
+ background:linear-gradient(180deg,#8d6138,#3d2519 9%,#26495e 20%,#112b41 73%,#4d2d1b 92%,#be8b51);
+}
+.deluxe .engine-deck .ledger-head{display:grid;margin:0;padding:0 4px;border:0;line-height:1.1}
+.deluxe .engine-deck .ledger-head h2{font-size:clamp(.66rem,2.62cqw,.88rem);max-width:4.8em}
+.deluxe .engine-deck .ledger-head span{font-size:.57rem;color:#ffdfa5}
+.deluxe .engine-deck #history{margin:0;padding:0 3px 1px;gap:4px;align-items:center;min-height:45px;}
+.deluxe .engine-deck #history .history-result{
+ position:relative;isolation:isolate;display:grid;place-items:center;flex:0 0 clamp(43px,10.8cqw,62px);
+ height:clamp(43px,10.8cqw,62px);min-height:0;border:0;box-shadow:none;padding:0;border-radius:0;
+ background:url("result-medal.svg") center/100% 100% no-repeat;overflow:visible
+}
+.deluxe .engine-deck #history .history-result[data-latest="true"]{filter:drop-shadow(0 0 4px #ffffbca8)}
+.deluxe .engine-deck #history .history-result:focus-visible{outline:2px solid #b2ecff;outline-offset:-1px;border-radius:50%}
+.deluxe .engine-deck #history .history-fruit{width:72%;height:72%;max-width:38px;object-fit:contain;padding:1px}
+.deluxe .engine-deck #history .history-result:not(.no-art) .history-label,.deluxe .engine-deck #history .history-result:not(.no-art) .history-net{position:absolute;width:1px;height:1px;padding:0;margin:-1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;z-index:-1}
+.deluxe .engine-deck #history .history-result.no-art .history-label,.deluxe .engine-deck #history .history-result.no-art .history-net{font-size:.55rem;max-width:85%;white-space:normal;text-align:center;}
+.deluxe #history-detail{grid-column:1/-1;text-align:center;color:#ffdfab;font-size:clamp(.61rem,2.3cqw,.76rem);min-height:0;line-height:1.22}
+.deluxe #history-detail:empty{display:none}
+@media(max-width:365px){
+ .deluxe .deck-core{padding-inline:clamp(14px,6.1cqw,22px)}
+ .deluxe .engine-deck .stake-title{flex-wrap:nowrap}
+ .deluxe .engine-deck .chip{height:47px}
+ .deluxe .engine-deck .power-lamps{gap:3px}
+ .deluxe .engine-deck .foot>div{font-size:.66rem}
+}
+@media(prefers-reduced-motion:no-preference){
+ .deluxe .cockpit .lucky-rotor{animation:cabinet-rotor 2.5s linear infinite}
+ .deluxe .cockpit .cabinet-rotor{animation:side-rotor 2.05s linear infinite}
+ .deluxe .cockpit .cabinet-rotor.right{animation-direction:reverse}
+ .deluxe .cockpit[data-phase="countdown"] .mechanic-gear{animation:badge-rotor 3.1s linear 3}
+ .deluxe .cockpit[data-phase="countdown"] .mechanic-gear.left{animation-direction:reverse}
+ .deluxe:has(.cockpit[data-phase="countdown"]) .power-lamps i{animation:deck-power .8s alternate 10}
+ .deluxe:has(.cockpit[data-phase="countdown"]) .power-lamps i:nth-child(2n){animation-delay:120ms}
+ .deluxe .fruit.match-glint .gem{animation:plinth-flare .62s ease-out 1}
+ @keyframes badge-rotor{to{transform:rotate(360deg)}}
+ @keyframes cabinet-rotor{from{transform:translate(-50%,-50%) rotate(0)}to{transform:translate(-50%,-50%) rotate(360deg)}}
+ /* Side props are viewed obliquely, so the full turn stays inside the narrow frame. */
+ @keyframes side-rotor{
+   from{transform:translate(-50%,-50%) scaleX(.44) rotate(0)}
+   to{transform:translate(-50%,-50%) scaleX(.44) rotate(360deg)}
+ }
+ @keyframes deck-power{to{filter:brightness(1.50);box-shadow:0 0 6px #ffd275}}
+}
+@media(prefers-reduced-motion:reduce){
+ .deluxe .lucky-rotor,.deluxe .mechanic-gear,.deluxe .cabinet-rotor,.deluxe .power-lamps i,.deluxe .match-glint .gem{animation:none!important;transition:none!important}
+}
+/* Positions match registration points in the modeled deck plate. */
+.deluxe .deck-core{display:block;block-size:clamp(217px,52cqw,292px);padding:0}
+.deluxe .engine-deck .deluxe-controls{display:contents}
+.deluxe .engine-deck .stake-title{position:absolute;top:4%;left:50%;transform:translateX(-50%);max-width:88%;width:max-content;white-space:nowrap}
+.deluxe .engine-deck .rubies{position:absolute;top:22.55%;left:7.25%;width:85.5%;transform:translateY(-42%);gap:4px;direction:ltr}
+.deluxe .engine-deck .chip{min-height:44px;max-height:clamp(49px,13.2cqw,75px);}
+.deluxe .engine-deck .start{position:absolute;left:50%;top:47.75%;transform:translate(-50%,-50%);width:70%;max-width:none;min-height:44px;margin:0;padding:0 6px;transition:filter .18s}
+.deluxe .engine-deck .start:active:not(:disabled){transform:translate(-50%,-50%);filter:brightness(.87)}
+.deluxe .deck-instruments{position:absolute;left:18%;width:64%;top:61.3%;transform:translateY(-50%);padding:0;gap:9px;pointer-events:none}
+.deluxe .small-gauge{width:88%;height:100%;max-height:25px}
+.deluxe .small-gauge.mirror{justify-self:end;transform:scaleX(-1)}
+.deluxe .engine-deck .foot{position:absolute;top:79.9%;left:8.3%;width:83.4%;transform:translateY(-50%);grid-template-columns:repeat(3,minmax(0,1fr));gap:5.2%;padding:0;}
+.deluxe .engine-deck .foot>div{min-height:40px;align-content:center;line-height:1.06;}
+.deluxe .engine-deck .foot>div:has(> .history-jump){min-height:44px;}
+.deluxe .engine-deck .refill:not([hidden]){position:absolute;top:100%;left:9%;width:82%;margin:3px 0 0}
+.deluxe .deck-core:has(#refill:not([hidden])){margin-bottom:50px}
+/* Eight separately shaded cast-glass plinths; the fruit is still a separate sprite. */
+.deluxe .engine-deck #history .history-result.history-active{filter:drop-shadow(0 0 3px #8be8f4) drop-shadow(0 0 4px #fccb75)}
+/* Exact alpha registration in the Blender-rendered Lucky badge. */
+.deluxe .award-lucky{background:none}
+.deluxe .badge-shell{
+ display:block;pointer-events:none;position:absolute;left:50%;top:50%;width:112%;aspect-ratio:412/216;
+ transform:translate(-50%,-56%);background:url("../v4/lucky.webp") center/100% 100% no-repeat;
+}
+.deluxe .lucky-rotor{left:50%;top:55.3571%;width:35.9223%;transform:translate(-50%,-50%)}
+.deluxe .award-lucky strong{align-self:end;margin-top:41%;line-height:1}
+.deluxe .award-super{background-size:112% auto;padding-bottom:0;align-content:center}
+.deluxe .award-super strong{margin-top:18%;background:#41230db0}
+.deluxe .engine-deck .rubies{direction:rtl}
+.deluxe .engine-deck .start:enabled{outline:0}
+.deluxe .engine-deck .start:focus-visible{outline:3px solid #bdf5ff;outline-offset:2px}
+.deluxe .engine-deck .foot>div{overflow-wrap:anywhere}
+.deluxe .cabinet-rotor{width:19.636%;height:23.226%;aspect-ratio:auto;background-size:100% 100%}
+.deluxe .cockpit::after{background-size:100% 100%}
+/* Same actual actuator in both states; disabled must not fall back to the V4 flat button. */
+.deluxe .engine-deck .start,.deluxe .engine-deck .start:disabled{
+ background:url("start-lever.webp") center/100% 100% no-repeat,#201d2b;
+ color:#fff0c1; text-shadow:0 1px 1px #120b17;
+ border:none;box-shadow:none
+}
+.deluxe .engine-deck .start:disabled{opacity:.82;filter:brightness(.88);cursor:not-allowed}
+.deluxe .engine-deck .start:enabled{filter:drop-shadow(0 0 3px #ffcd6f94)}
+.deluxe .engine-deck .start:enabled:focus-visible{outline:3px solid #bdf5ff;}
+/* Final cast shadows preserve depth against the slate cabinet at small sizes. */
+.deluxe .badge-shell{width:118%;filter:drop-shadow(0 4px 2px #0a141fb3)}
+.deluxe .award-super{background-size:118% auto;filter:drop-shadow(0 3px 2px #0a141fc0)}
+.deluxe .fruit .gem{
+ filter:drop-shadow(0 4px 2px #050a14ef) drop-shadow(0 0 4px color-mix(in srgb,var(--gem) 70%,transparent))
+}
+.deluxe .engine-deck .small-gauge{filter:drop-shadow(0 2px 1px #1e120f9c)}
+.deluxe .engine-deck #commit.start,.deluxe .engine-deck #commit.start:disabled {
+ background:url("start-lever.webp") center/100% 100% no-repeat,linear-gradient(#293342,#16131b);
+ color:#fff0c1;text-shadow:0 1px 1px #100d18;border:0;box-shadow:none;
+}
+.deluxe .engine-deck #commit.start:disabled{opacity:.86;filter:brightness(.84)}
+.deluxe .engine-deck #history .history-result{grid-template:1fr / minmax(0,1fr)}
+.deluxe .engine-deck #history .history-fruit{
+ inline-size:clamp(27px,7.9cqw,42px);block-size:clamp(27px,7.9cqw,42px);
+ max-inline-size:none;max-block-size:none;margin:0;padding:0
+}

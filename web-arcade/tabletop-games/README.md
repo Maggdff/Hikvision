@@ -1,0 +1,10 @@
+# VoiceUp · Ludo and Carrom independent web ports
+Two standalone entries share TypeScript and one bundle. Publish the same built distribution at /g/ludo/ and /g/carrom/, or pass ?kind=ludo / ?kind=carrom. No substitute game loop or wallet on the client. Original Native Flutter games remain untouched.
+
+**Transport.** Before startup set window.voiceUpGameTransport or call window.mountVoiceUpTabletop(kind, transport, mount). The transport subscribe listener receives {viewerUid,connected,game:{id,kind,version,status,serverTimeMs,deadlineMs,board}}. Its action method receives versioned roll / move(piece) / shoot(x,angle,power) / resign. The disposer is callable and also exposes .destroy(). No credentials, microphone, audio routing or wallet access inside these packages.
+
+**Ludo.** Exact native 52-cell track, home lanes, and original transparent board/tokens/dice. Highlights only server-legal choices, including labeled controls for stacked pieces. Authoritative rolls, hops, capture/reset visuals and server score; no browser dice or client win handling.
+
+**Carrom.** Vector hardwood court re-created from the original Flutter board markings, independent shaded piece textures with PixiJS on WebGL and complete Canvas2D fallback. Server-produced 30 Hz frames are interpolated in the local seat's coordinate plane. Drag from the striker down and release to shoot. Tap the baseline or use the position slider to move it; optional manual angle and power sliders remain in a disclosure.; audio routing is untouched and optional device haptics follow authoritative collisions. Deduplicates late/reconnect playback.
+
+**Verification.** npm ci, npm run typecheck, npm test, npm run build. For the isolated native-engine mobile-viewport smoke test build ../../backend, install Python Playwright and run CHROMIUM=/path/to/chromium python qa/mobile.py. It uses ephemeral synthetic players and a loopback-only HTTP fixture; it never calls an account, ledger, deployment or production database. Browser snapshots are in evidence/. Physical Android audio/microphone, actual WebView bridge and production parity remain separate release checks.

@@ -1,0 +1,69 @@
+/* Main crest is an original Blender render that includes its two lines of lettering. */
+.deluxe .sign .en{opacity:0}
+@media(forced-colors:active){.deluxe .sign .en{opacity:1;color:CanvasText;text-shadow:none}}
+.deluxe .award-super strong{font-size:1.08em;line-height:.94}
+/* New Blender fruit sprites include light-direction-correct cast/contact shadows;
+   avoid stacking a second large shadow on the painted platform. */
+.material-study.deluxe .fruit .gem::after{opacity:.28}
+.material-study.deluxe .fruit img,.material-study.deluxe .fruit canvas{filter:drop-shadow(0 1.25px .7px #0a0a13b5)}
+/* Only secondary labels gain type size; enclosing mechanical positions stay fixed. */
+.deluxe .engine-deck .stake-title small{
+ font-size:clamp(.67rem,2.62cqw,.77rem);font-weight:700;line-height:1.23;letter-spacing:normal
+}
+.deluxe .gauge small{font-size:clamp(.64rem,2.46cqw,.82rem);line-height:1.23}
+
+/* Server result reveal: one gold cursor moves over fixed tiles, then the normal result badge holds. */
+.deluxe .fruit.roulette-step,
+.deluxe .fruit.roulette-step:disabled{
+  opacity:1;border-color:#fff0a9;background-color:#b082303d;z-index:4;
+  outline:2px solid #ffda83;outline-offset:-2px;
+  box-shadow:inset 0 0 0 1px #fff7c6,inset 0 0 14px #eab75c65,0 0 10px #ffce7975;
+}
+.deluxe .fruit.roulette-step .gem{filter:drop-shadow(0 0 4px #ffd47db0)}
+@media(prefers-reduced-motion:reduce){
+  .deluxe .fruit.roulette-step{transition:none;box-shadow:none}
+}
+
+/* Retain the right-hand sound position; the independent music switch sits beside it. */
+.deluxe .top .audio-controls{display:flex;align-items:center;gap:5px;flex:none}
+.deluxe .top .audio-controls .sound{min-inline-size:44px;min-block-size:44px}
+.deluxe .top .music span{line-height:1.35}
+@media(max-width:360px){
+ .deluxe .top{gap:5px}
+ .deluxe .top .audio-controls{gap:4px}
+ .deluxe .top .audio-controls .sound{gap:3px;padding-inline:5px}
+ .deluxe .top .audio-controls .sound svg{inline-size:16px;block-size:16px}
+}
+
+/* One value window under each existing ruby in the original four-column grid. */
+.deluxe .engine-deck .point-values{
+ position:absolute;left:7.25%;width:85.5%;top:47.75%;transform:translateY(-50%);height:19%;
+ display:grid;grid-template-columns:repeat(4,minmax(44px,1fr));gap:4px;align-items:center;
+ pointer-events:none;background:url("entry-panel.webp") center/100% 100% no-repeat;
+ color:#f8e2a9;text-shadow:0 1px 2px #14111b;
+ font:700 clamp(.86rem,4.15cqw,1.37rem)/1 "VoiceUp Arabic UI",Tahoma,sans-serif;
+ font-variant-numeric:tabular-nums;
+}
+.deluxe .engine-deck .point-values span{
+ position:relative;display:grid;place-items:center;height:68%;border-radius:6px;direction:ltr;
+}
+.deluxe .engine-deck .point-values span:not(:last-child)::after{
+ content:"";position:absolute;left:-3px;top:14%;height:72%;width:1px;background:#e5b86b5c;
+}
+.deluxe .engine-deck .point-values[data-selected="10"] [data-value="10"],
+.deluxe .engine-deck .point-values[data-selected="25"] [data-value="25"],
+.deluxe .engine-deck .point-values[data-selected="50"] [data-value="50"],
+.deluxe .engine-deck .point-values[data-selected="100"] [data-value="100"]{
+ color:#fff2bd;background:#8062315c;box-shadow:inset 0 0 0 1px #ffd6798f,0 0 8px #ffd87a45;
+}
+.deluxe .engine-deck .chip::after{
+ content:"◆";color:#ffe49d;font-size:clamp(.62rem,2.9cqw,.92rem);
+ text-shadow:0 1px 1px #3d2114;
+}
+
+/* x8 payout captions retain the same plinth and fruit anchors. */
+.deluxe .fruit .payout-caption{
+ font-size:clamp(.73rem,3.13cqw,1rem);
+ color:#ffebbb;direction:ltr;unicode-bidi:isolate;
+ font-variant-numeric:tabular-nums;
+}

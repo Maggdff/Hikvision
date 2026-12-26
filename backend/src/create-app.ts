@@ -9,6 +9,14 @@ import { Connections } from './social/connections.js';
 import { SocialService } from './social/service.js';
 import { DmService } from './dm/service.js';
 import { GameService } from './games/service.js';
+import { ArcadeCatalog, arcadeSdkVersion } from './arcade/catalog.js';
+import { ArcadeAccess, arcadeOriginFor } from './arcade/access.js';
+import { PgAccessStore } from './arcade/pg-access-store.js';
+import { PgLaunchGrantStore } from './arcade/pg-launch-grants.js';
+import { LaunchGrantService } from './arcade/launch-grants.js';
+import { registerArcadeGateway } from './arcade/gateway.js';
+import { ArcadeWallet } from './arcade/wallet.js';
+import type { ArcadeArtifactStore } from './arcade/admin-artifacts.js';
 import { CatTableService } from './games/cat-table.js';
 import { TrackService } from './tracks/service.js';
 import { CommunityService } from './community/service.js';
@@ -38,6 +46,11 @@ export interface AppDeps {
   presenceSweepMs?: number;
   /** تحقق مشتريات Google Play. غير مضبوط = الشحن معطل (503). */
   playVerifier?: PlayVerifier;
+  /** Staged metadata discovery. Not wired to production configuration. */
+  arcadeCatalogEnabled?: boolean;
+  arcadeArtifactStore?: ArcadeArtifactStore;
+  /** Explicit staging injection; never initialized by the ordinary server boot. */
+  arcadeGatewayZone?: string;
 }
 
 declare module 'fastify' {
@@ -106,6 +119,11 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
   const social = new SocialService(deps.pool);
   const dm = new DmService(deps.pool, (p) => deps.photoStore?.publicUrl(p) ?? null);
   const games = new GameService(deps.pool, rooms);
+  const arcadeAccess = deps.arcadeCatalogEnabled && deps.arcadeGatewayZone
+    ? new ArcadeAccess(new PgAccessStore(deps.pool),
+      new LaunchGrantService(new PgLaunchGrantStore(deps.pool)), games, arcadeOriginFor(deps.arcadeGatewayZone))
+    : null;
+  if (arcadeAccess) registerArcadeGateway(app, arcadeAccess, new ArcadeWallet(economy));
   const catTable = new CatTableService(deps.pool);
   const tracks = new TrackService(deps.pool, rooms, deps.photoStore);
 
@@ -159,6 +177,17 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
     });
 
     if (deps.consoleRoles) registerConsole(api, deps, rooms, tracks, economy);
+    if (deps.arcadeCatalogEnabled === true) {
+      const arcade = new ArcadeCatalog(deps.pool);
+      api.get('/arcade/catalog', async (_req, reply) => {
+        reply.header('Cache-Control', 'private, no-store');
+        return { sdkVersion: arcadeSdkVersion, games: await arcade.list() };
+      });
+      if (arcadeAccess) api.post('/arcade/launch',{bodyLimit:2048},async(req,reply)=>{
+        reply.header('Cache-Control','private, no-store');
+        return arcadeAccess.launch(req.uid,req.body);
+      });
+    }
     api.get('/me/room', async (req) => ({ room: await rooms.myOpenRoom(req.uid) }));
 
     api.get('/me/room-profile', async (req) => ({ profile: await rooms.myRoomProfile(req.uid) }));

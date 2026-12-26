@@ -1,0 +1,61 @@
+/* V7 layer finish: no changes to order, grid topology or game controls. */
+:root{font-family:"Noto Sans Arabic",Tahoma,"Arial",sans-serif}
+.deluxe .gauge{
+  background-image:url("brass-clock-body.webp");
+  background-size:100% 100%;background-position:center;
+  filter:drop-shadow(0 3px 2px #10151cd9);
+}
+.deluxe .gauge #timer{
+  position:relative;inset-block-start:1px;
+  font-family:Tahoma,"Noto Sans Arabic",Arial,sans-serif;
+  font-size:clamp(1.61rem,7.25cqw,2.72rem);
+  color:#fff3b3;line-height:1.13;text-shadow:0 2px #4f2916,0 0 7px #dfa15596;
+  font-variant-numeric:tabular-nums;unicode-bidi:isolate;
+}
+.deluxe .gauge small{font-size:clamp(.56rem,2.43cqw,.78rem);line-height:1.2;color:#ffe7ab}
+.deluxe .gauge .clock-needle{left:44%;width:12%;top:18%;height:37%}
+.deluxe .gauge .clock-glass{width:30%;height:50%;right:-5%}
+.deluxe .mechanic-gear{width:15%;top:6%;right:5%;opacity:.7}
+.deluxe .mechanic-gear.left{left:7%;top:74%}
+.deluxe .award-super strong,.deluxe .award-lucky strong{
+ color:#fff0ba;text-shadow:-1px 0 #2f1809,1px 0 #2f1809,0 2px #251407,0 3px 6px #101215;
+}
+.deluxe .award-super strong{background:#332114b8;box-shadow:inset 0 0 0 1px #c78f4236}
+.deluxe .award-lucky strong{transform:translateY(1px)}
+/* Inner jade panes are already colored in the render. Avoid thermally bright fluorescent bloom. */
+.material-study.deluxe .fruit .gem::before{filter:hue-rotate(var(--glass-hue,0deg)) saturate(.87) brightness(1.04)}
+.material-study.deluxe .fruit::before{opacity:.81}
+.material-study.deluxe .fruit img,.material-study.deluxe .fruit canvas{
+ filter:saturate(1.025) drop-shadow(0 2px 1.15px #050a13d9) drop-shadow(0 4px 1.7px color-mix(in srgb,var(--gem) 35%,#09131c))
+}
+.deluxe .fruit .caption{
+ line-height:1.27;font-size:clamp(.72rem,2.94cqw,.93rem);color:#fff4d2;
+ text-shadow:0 1px 2px #120b0a,0 0 2px #4b2714;
+}
+.deluxe .pendant{font-size:clamp(.84rem,3.4cqw,1.09rem);line-height:1.25}
+.deluxe .engine-deck .stake-title{color:#fff1c6;line-height:1.18}
+.deluxe .engine-deck .chip{font-size:clamp(.87rem,3.57cqw,1.12rem);font-weight:850}
+.deluxe .engine-deck .foot>div{font-size:clamp(.69rem,2.9cqw,.89rem); color:#fff2d1}
+.deluxe .engine-deck .foot b{font-weight:900;font-variant-numeric:tabular-nums;line-height:1.2}
+.deluxe .engine-deck .result-ribbon{column-gap:5px;padding:4px 7px}
+.deluxe .engine-deck .ledger-head h2{font-size:clamp(.68rem,2.71cqw,.89rem)}
+.deluxe .engine-deck .ledger-head span{font-size:.57rem;line-height:1.2}
+.deluxe .engine-deck #history{gap:5px;padding-inline:3px;min-height:47px}
+.deluxe .engine-deck #history .history-result{flex-basis:clamp(44px,10.9cqw,59px);height:clamp(44px,10.9cqw,59px)}
+.deluxe .engine-deck #history .history-fruit{width:clamp(28px,7.85cqw,41px);height:clamp(28px,7.85cqw,41px)}
+.deluxe .engine-deck #history .history-result[data-latest="true"]{filter:drop-shadow(0 0 3px #fff1a1a2)}
+.deluxe #history-detail{font-size:clamp(.66rem,2.4cqw,.82rem);line-height:1.34}
+.deluxe .engine-deck .start span{font-weight:850;}
+.deluxe .feedback{font-size:clamp(.7rem,2.75cqw,.91rem)}
+@media(max-width:350px){
+ .deluxe .fruit .caption{font-size:.69rem;letter-spacing:0}
+ .deluxe .engine-deck .foot>div{font-size:.64rem}
+ .deluxe .engine-deck .result-ribbon{padding-inline:5px}
+}
+/* Registered localized cast-shadow on the glass: no new request per fruit. */
+.material-study.deluxe .fruit .gem::after{top:42%;height:14%;opacity:.54;filter:blur(1.25px)}
+.material-study.deluxe .fruit[data-item="cherry"] .gem::after,
+.material-study.deluxe .fruit[data-item="orange"] .gem::after{top:39%}
+.material-study.deluxe .fruit[data-item="watermelon"] .gem::after{top:30%}
+.material-study.deluxe .fruit.winner img{filter:saturate(1.08) drop-shadow(0 3px 3px #a7eebfb3)}
+.material-study.deluxe .fruit.sweep img{filter:saturate(1.07) drop-shadow(0 3px 3px #abebffc0)}

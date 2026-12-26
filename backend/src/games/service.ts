@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import type pg from 'pg';
 import { badRequest, conflict, forbidden, notFound, tooManyRequests } from '../errors.js';
 import type { GameEngine } from './engine.js';
@@ -20,7 +21,7 @@ export class GameService {
   constructor(
     private readonly pool: pg.Pool,
     private readonly rooms: RoomChecks,
-    private readonly rng: Rng = Math.random,
+    private readonly rng: Rng = () => randomInt(0x100000000) / 0x100000000,
   ) {}
 
   private async tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
@@ -65,6 +66,10 @@ export class GameService {
     )) throw notFound('game_not_found');
     if (game.room_id) await this.rooms.assertCanEnter(uid, game.room_id, q);
     return game;
+  }
+
+  private requireKind(g: GameRow, requiredKind?: string) {
+    if (requiredKind !== undefined && g.kind !== requiredKind) throw notFound('game_not_found');
   }
 
   private engine(kind: string): GameEngine<any> {
@@ -337,9 +342,10 @@ export class GameService {
     await this.pool.query(`UPDATE games SET status = 'cancelled', updated_at = now() WHERE id = $1 AND status IN ('lobby','playing')`, [gameId]);
   }
 
-  async action(uid: string, gameId: string, b: Record<string, unknown>) {
+  async action(uid: string, gameId: string, b: Record<string, unknown>, opts?: { requiredKind?: string }) {
     const stale = await this.tx(async (c) => {
       const g = await this.accessibleGame(c, uid, gameId, true);
+      this.requireKind(g, opts?.requiredKind);
       if (g.status !== 'playing' || !g.state) throw conflict('game_not_playing');
       const e = this.engine(g.kind);
       if (!e.players(g.state).includes(uid)) throw forbidden('not_a_player');
@@ -351,14 +357,19 @@ export class GameService {
       return false;
     });
     if (stale) throw conflict('game_changed');
-    return this.get(uid, gameId);
+    return this.get(uid, gameId, opts);
   }
 
   /** حالة اللعبة لمشاهد: اللاعب يرى ورقه فقط، والمتفرج لا يرى أي ورق. */
-  async get(uid: string, gameId: string, opts?: { seq?: number }) {
+  async get(uid: string, gameId: string, opts?: { seq?: number; requiredKind?: string }) {
     let g = await this.accessibleGame(this.pool, uid, gameId, false);
+    this.requireKind(g, opts?.requiredKind);
     if (g.status === 'playing' && g.deadline_ms !== null && Number(g.server_ms) > Number(g.deadline_ms)) {
-      g = await this.tx(async (c) => this.expire(c, await this.accessibleGame(c, uid, gameId, true)));
+      g = await this.tx(async (c) => {
+        const locked = await this.accessibleGame(c, uid, gameId, true);
+        this.requireKind(locked, opts?.requiredKind);
+        return this.expire(c, locked);
+      });
     }
     const ps = await this.players(this.pool, gameId);
     const e0 = this.engine(g.kind);

@@ -1,0 +1,2 @@
+import {execFileSync} from 'node:child_process';import {mkdirSync,cpSync} from 'node:fs';import {fileURLToPath} from 'node:url';
+process.chdir(fileURLToPath(new URL('.',import.meta.url)));execFileSync(process.execPath,['node_modules/typescript/bin/tsc','-p','tsconfig.json'],{stdio:'inherit'});mkdirSync('dist',{recursive:true});for(const file of ['assets','index.html','style.css'])cpSync(file,'dist/'+file,{recursive:true});

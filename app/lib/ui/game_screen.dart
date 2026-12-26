@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../arcade/web_game_route.dart';
 import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/profiles.dart';
@@ -707,6 +708,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
     final g = game;
     final host = g?['hostUid'] == me;
     final fullCat = g != null && g['kind'] == 'cat' && g['status'] != 'lobby' && g['board'] != null;
+    final webButton = g != null && canOpenWebTable(g['kind']) && g['status'] == 'playing' && gameId != null
+        ? ArcadeTableButton(key: ValueKey(gameId), slug: g['kind'] as String, matchId: gameId!) : null;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -717,6 +720,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
           iconTheme: const IconThemeData(color: C.cream),
           title: Text(gameKindNames[g?['kind']] ?? 'الألعاب', style: kufi(18)),
           actions: [
+            if (webButton != null) webButton,
             const GraphicsButton(),
             if (g != null && g['status'] == 'playing' && host)
               TextButton(onPressed: () => _do(() => Api.i.post('/games/$gameId/cancel')), child: Text('إنهاء اللعبة', style: plex(13, color: C.red))),

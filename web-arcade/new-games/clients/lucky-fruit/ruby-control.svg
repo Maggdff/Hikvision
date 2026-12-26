@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 256 256" aria-hidden="true">
+  <defs>
+    <linearGradient id="forge" x1="0" x2=".72" y1="0" y2="1">
+      <stop stop-color="#fff0b5"/><stop offset=".17" stop-color="#be8845"/><stop offset=".31" stop-color="#774820"/><stop offset=".43" stop-color="#d9a261"/><stop offset=".56" stop-color="#5c391d"/><stop offset=".78" stop-color="#8c542d"/><stop offset="1" stop-color="#321e14"/>
+    </linearGradient>
+    <linearGradient id="side" x2=".89" y2="1">
+      <stop stop-color="#a06b38"/><stop offset=".34" stop-color="#4d301c"/><stop offset=".81" stop-color="#2e1a12"/><stop offset=".93" stop-color="#6f482a"/><stop offset="1" stop-color="#291911"/>
+    </linearGradient>
+    <linearGradient id="metal" x1=".12" y1=".03" x2=".76" y2=".94">
+      <stop stop-color="#9a6236"/><stop offset=".31" stop-color="#61421f"/><stop offset=".55" stop-color="#9e6739"/><stop offset=".68" stop-color="#835027"/><stop offset="1" stop-color="#422822"/>
+    </linearGradient>
+    <linearGradient id="ring" x1=".25" y1="0" x2=".73" y2=".99">
+      <stop stop-color="#fff7ca"/><stop offset=".105" stop-color="#fbd592"/><stop offset=".23" stop-color="#a97540"/><stop offset=".38" stop-color="#613821"/><stop offset=".51" stop-color="#bb8348"/><stop offset=".64" stop-color="#ffd38a"/><stop offset=".74" stop-color="#a86835"/><stop offset="1" stop-color="#382318"/>
+    </linearGradient>
+    <linearGradient id="ringB" x1="0" y1=".06" x2=".93" y2=".88">
+      <stop stop-color="#a36638"/><stop offset=".24" stop-color="#7c4c27"/><stop offset=".46" stop-color="#392519"/><stop offset=".6" stop-color="#b3814f"/><stop offset=".79" stop-color="#ffd99a"/><stop offset="1" stop-color="#824c2c"/>
+    </linearGradient>
+    <linearGradient id="arr" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#e4b66e"/><stop offset=".56" stop-color="#85522d"/><stop offset="1" stop-color="#472d21"/>
+    </linearGradient>
+    <radialGradient id="dome" cx=".355" cy=".225" r=".76" fx=".29" fy=".11" gradientTransform="matrix(1 0 0 .92 0 .033)">
+      <stop stop-color="#ff8861"/><stop offset=".082" stop-color="#fa5f43"/><stop offset=".235" stop-color="#df392e"/><stop offset=".47" stop-color="#a91620"/><stop offset=".73" stop-color="#630e1b"/><stop offset=".94" stop-color="#430c1b"/><stop offset="1" stop-color="#240b17"/>
+    </radialGradient>
+    <radialGradient id="inner" cx=".55" cy="1.08" r=".59">
+      <stop stop-color="#ffd08c" stop-opacity=".93"/><stop offset=".31" stop-color="#fb714e" stop-opacity=".58"/><stop offset=".79" stop-color="#d53237" stop-opacity=".1"/><stop offset="1" stop-color="#8e2634" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glint" x1=".15" y1="0" x2=".37" y2="1">
+      <stop stop-color="#fff8cf" stop-opacity=".92"/><stop offset=".41" stop-color="#ffc08b" stop-opacity=".53"/><stop offset="1" stop-color="#ffaf85" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2=".72" y2="1">
+      <stop stop-color="#fff5ba" stop-opacity=".8"/><stop offset=".26" stop-color="#ffedb0" stop-opacity=".25"/><stop offset=".55" stop-color="#341116" stop-opacity=".06"/><stop offset=".81" stop-color="#f87553" stop-opacity=".13"/><stop offset="1" stop-color="#ffb275" stop-opacity=".7"/>
+    </linearGradient>
+    <linearGradient id="screw" x1=".17" y1=".12" x2=".73" y2=".9"><stop stop-color="#fff1b7"/><stop offset=".45" stop-color="#b48349"/><stop offset=".57" stop-color="#c09054"/><stop offset="1" stop-color="#533522"/></linearGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="3.5"/></filter>
+    <pattern id="hairs" patternUnits="userSpaceOnUse" width="5" height="5">
+      <path d="M0 1h5M3 3h2" stroke="#fff0be" stroke-width=".45" opacity=".2"/>
+      <path d="M1 2.5h2m-3 2h5" stroke="#211610" stroke-width=".55" opacity=".28"/>
+    </pattern>
+    <path id="socket" d="M44 13H212Q216 13 219 16L239 36Q242 39 242 45V207Q242 213 238 217L219 235Q216 238 210 238H46Q41 238 37 234L16 214Q14 212 14 206V44Q14 39 17 36L38 16Q41 13 44 13Z"/>
+    <g id="bolt">
+      <circle cy="1" r="9" fill="#2a1a15" opacity=".86"/><circle r="8.1" fill="url(#ringB)" stroke="#edba75" stroke-width=".48"/>
+      <circle r="5.9" fill="url(#screw)" stroke="#604125" stroke-width=".4"/>
+      <path d="M-4 1.65 4-1.65" stroke="#382318" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M-3.7 2.88 4.14-.39" stroke="#f7c481" stroke-width=".75" stroke-linecap="round"/>
+    </g>
+    <g id="hash">
+      <path d="M128 34v5.3" stroke="#2d1b14" stroke-width="1.9" stroke-linecap="round"/>
+      <path d="M129 34.5v4.7" stroke="#d79f60" stroke-width=".65" stroke-linecap="round"/>
+    </g>
+    <clipPath id="lens"><circle cx="128" cy="122" r="72"/></clipPath>
+  </defs>
+  <ellipse cx="128" cy="239" rx="105" ry="8" fill="#160b0b" opacity=".52" filter="url(#soft)"/>
+  <use xlink:href="#socket" transform="translate(0 7)" fill="url(#side)" stroke="#241713" stroke-width="2.4"/>
+  <use xlink:href="#socket" fill="url(#forge)" stroke="#472d1a" stroke-width="2.2"/>
+  <use xlink:href="#socket" fill="url(#hairs)" opacity=".56"/>
+  <path d="M19 49v155c0 4 1 6 4 8l18 18c2 2 4 3 8 3h158c4 0 6-1 8-3l18-17c3-2 4-5 4-9V47c0-4-1-6-4-9l-17-17c-3-3-5-3-8-3H49c-3 0-5 1-8 4L22 40c-2 2-3 5-3 9Z" fill="none" stroke="#ffdc95" opacity=".58" stroke-width="1.1"/>
+  <path d="M53 27h150l26 26v146l-23 25H50l-23-24V53Z" fill="url(#metal)" stroke="#42301d" stroke-width="1.5"/>
+  <path d="M53 27h150l26 26v146l-23 25H50l-23-24V53Z" fill="url(#hairs)" opacity=".69"/>
+  <path d="M56 32h144l24 24v140l-21 22H54l-22-21V55Z" fill="none" stroke="#d89e60" opacity=".46" stroke-width=".9"/>
+  <path d="M62 30H194m-133 192h132M28 64v122m200-122v122" stroke="#f9c282" opacity=".42" stroke-width=".72"/>
+  <path d="M44 61h11v146H44zM201 61h11v146h-11z" fill="#543823" opacity=".5"/>
+  <path d="M42 63v134m171-134v134m-6-120v104M49 77v104" stroke="#d99556" stroke-width=".85" opacity=".46"/>
+  <use xlink:href="#bolt" x="40" y="38"/><use xlink:href="#bolt" x="216" y="38"/>
+  <use xlink:href="#bolt" x="40" y="212"/><use xlink:href="#bolt" x="216" y="212"/>
+  <circle cx="128" cy="130" r="98" fill="#28160f" opacity=".48" filter="url(#soft)"/>
+  <circle cx="128" cy="124" r="100" fill="#2a1c13" stroke="#c58a54" stroke-width="2.1"/>
+  <circle cx="128" cy="122" r="97" fill="url(#ring)" stroke="#39251c" stroke-width="1.35"/>
+  <circle cx="128" cy="122" r="93.2" fill="url(#ringB)" stroke="#efbb7e" stroke-width=".82"/>
+  <circle cx="128" cy="122" r="91" fill="url(#hairs)" opacity=".46"/>
+  <circle cx="128" cy="122" r="88.6" fill="none" stroke="#332019" stroke-width=".72" opacity=".82"/>
+  <g>
+    <use xlink:href="#hash"/><use xlink:href="#hash" transform="rotate(15 128 122)"/>
+    <use xlink:href="#hash" transform="rotate(30 128 122)"/><use xlink:href="#hash" transform="rotate(45 128 122)"/>
+    <use xlink:href="#hash" transform="rotate(60 128 122)"/><use xlink:href="#hash" transform="rotate(75 128 122)"/>
+    <use xlink:href="#hash" transform="rotate(90 128 122)"/><use xlink:href="#hash" transform="rotate(105 128 122)"/>
+    <use xlink:href="#hash" transform="rotate(120 128 122)"/><use xlink:href="#hash" transform="rotate(135 128 122)"/>
+    <use xlink:href="#hash" transform="rotate(150 128 122)"/><use xlink:href="#hash" transform="rotate(165 128 122)"/>
+    <use xlink:href="#hash" transform="rotate(180 128 122)"/><use xlink:href="#hash" transform="rotate(195 128 122)"/>
+    <use xlink:href="#hash" transform="rotate(210 128 122)"/><use xlink:href="#hash" transform="rotate(225 128 122)"/>
+    <use xlink:href="#hash" transform="rotate(240 128 122)"/><use xlink:href="#hash" transform="rotate(255 128 122)"/>
+    <use xlink:href="#hash" transform="rotate(270 128 122)"/><use xlink:href="#hash" transform="rotate(285 128 122)"/>
+    <use xlink:href="#hash" transform="rotate(300 128 122)"/><use xlink:href="#hash" transform="rotate(315 128 122)"/>
+    <use xlink:href="#hash" transform="rotate(330 128 122)"/><use xlink:href="#hash" transform="rotate(345 128 122)"/>
+  </g>
+  <circle cx="128" cy="122" r="84" fill="url(#arr)" stroke="#543420" stroke-width="1.1"/>
+  <circle cx="128" cy="122" r="80.7" fill="url(#ring)" stroke="#eab472" stroke-width=".66"/>
+  <circle cx="128" cy="122" r="76.5" fill="#40221d" stroke="#a56e48" stroke-width=".65"/>
+  <circle cx="128" cy="122" r="73.8" fill="#3e130f" stroke="#df9665" stroke-width="1.25"/>
+  <circle cx="128" cy="122" r="72" fill="url(#dome)"/>
+  <g clip-path="url(#lens)">
+    <circle cx="128" cy="122" r="72" fill="url(#inner)"/>
+    <path d="M66 91C75 67 101 52 129 51c23 0 44 10 54 22-19-8-31-11-47-9-30 2-51 14-70 27Z" fill="url(#glint)" opacity=".78"/>
+    <path d="M70 85c11-15 30-27 49-30" fill="none" stroke="#ffebc1" stroke-width="2" stroke-linecap="round" opacity=".6"/>
+    <path d="M60 126c-.7-13 2-22 7-31m-4 47c12 28 29 39 45 43" fill="none" stroke="#ff9970" stroke-width="1.4" stroke-linecap="round" opacity=".3"/>
+    <path d="M156 185c12-4 25-15 32-29" fill="none" stroke="#ffb27b" stroke-width="1.75" stroke-linecap="round" opacity=".55"/>
+    <path d="M85 170c10 9 20 14 28 14" fill="none" stroke="#ffb97d" stroke-linecap="round" stroke-width="1.28" opacity=".25"/>
+    <circle cx="128" cy="122" r="71.2" fill="none" stroke="url(#edge)" stroke-width="1.6"/>
+  </g>
+</svg>

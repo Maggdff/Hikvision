@@ -1,0 +1,1 @@
+{"name":"voiceup-web-boards","private":true,"type":"module","version":"0.1.0","scripts":{"build":"node build.mjs","test":"node --test model.test.mjs"},"devDependencies":{"typescript":"5.9.3"}}

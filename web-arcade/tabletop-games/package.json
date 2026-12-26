@@ -1,0 +1,1 @@
+{"name":"voiceup-tabletop-web","version":"0.2.0","private":true,"type":"module","scripts":{"test":"node --test *.test.mjs","typecheck":"tsc --noEmit","build":"vite build"},"dependencies":{"pixi.js":"8.24.0"},"devDependencies":{"typescript":"5.9.3","vite":"8.4.2"}}

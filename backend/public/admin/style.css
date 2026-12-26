@@ -290,3 +290,5 @@ dialog::backdrop {
     font-size: 24px;
   }
 }
+
+.arcade-head,.arcade-card{padding:16px;border:1px solid currentColor;border-radius:12px}.arcade-head{margin-block:8px 16px}.arcade-head h2,.arcade-card h3{margin-block:0 6px}.arcade-note{border-inline-start:3px solid #b88636;padding-inline-start:9px}.arcade-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:12px}.arcade-card,.arcade-release{min-width:0;overflow-wrap:anywhere}.arcade-actions,.arcade-release{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-block:10px}.arcade-release{border-block-start:1px solid currentColor;padding-block-start:8px}.arcade-release code{direction:ltr}.arcade-registry button{min-height:40px}

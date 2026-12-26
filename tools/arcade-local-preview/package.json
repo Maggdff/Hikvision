@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "ws": "^8.23.4"
+  }
+}

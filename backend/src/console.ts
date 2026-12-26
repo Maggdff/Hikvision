@@ -5,6 +5,7 @@ import type { TrackService } from './tracks/service.js';
 import type { EconomyService } from './economy/service.js';
 import type { TokenVerifier } from './auth.js';
 import { badRequest, conflict, forbidden } from './errors.js';
+import { registerArcadeAdmin } from './arcade/admin-routes.js';
 import { ENGINES } from './games/registry.js';
 
 const moderation = ['rooms', 'pk', 'reports', 'sanctions', 'words'];
@@ -67,6 +68,7 @@ function roleOf(uid: string, deps: AppDeps): Role | undefined {
 const legacy: Record<string, string> = {
   'room-reports': 'reports',
   catalog: 'gifts',
+  arcade: 'games',
   gifts: 'gifts',
   frames: 'frames',
   themes: 'themes',
@@ -239,7 +241,11 @@ export function registerConsole(
         res.statusCode,
       ]);
   });
-  api.get('/admin/session', async (req) => ({ role: req.staffRole, sections: access[req.staffRole!] }));
+  if (deps.arcadeCatalogEnabled === true) registerArcadeAdmin(api, db, deps.arcadeArtifactStore);
+  api.get('/admin/session', async (req) => {
+    const sections=access[req.staffRole!];
+    return {role:req.staffRole,sections:deps.arcadeCatalogEnabled===true && sections.includes('games') ? [...sections,'arcade'] : sections};
+  });
   api.post('/me/deletion-request', async (req) => {
     const result = await db.query(
       'INSERT INTO account_deletion_requests(uid) VALUES($1) ON CONFLICT DO NOTHING RETURNING requested_at',

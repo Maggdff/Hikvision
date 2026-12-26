@@ -1,3 +1,4 @@
+import { renderArcade } from './arcade.js';
 const $ = (s) => document.querySelector(s);
 const login = $('#login'),
   content = $('#content'),
@@ -6,6 +7,7 @@ const login = $('#login'),
   editor = $('#editor');
 const tabs = {
   home: 'نظرة عامة',
+  arcade: 'ألعاب الويب',
   reports: 'بلاغات الغرف',
   gifts: 'الهدايا',
   frames: 'الإطارات',
@@ -80,10 +82,15 @@ async function api(path, method = 'GET', body) {
     method,
     redirect: 'error',
     cache: 'no-store',
-    headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    body: JSON.stringify(body),
+    headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': body instanceof Blob ? 'application/octet-stream' : 'application/json' } : {}) },
+    body: body instanceof Blob ? body : JSON.stringify(body),
   });
   if (session !== token) throw Error('انتهت الجلسة');
+  if (path.startsWith('admin/arcade') && !res.ok && res.status!==401) {
+    const code=(await res.json().catch(()=>({}))).error;
+    const messages={artifact_pipeline_not_configured:'لم يربط مخزن الحزم المعتمد.',artifact_unavailable:'الحزمة المعتمدة غير متاحة.',artifact_not_approved:'لا تطابق الحزمة سجل البناء المعتمد.',independent_review_required:'يلزم مالك غير منشئ المسودة.',release_changed:'تغير الإصدار النشط. حدّث الصفحة.',owner_required:'هذا الإجراء للمالك فقط.'};
+    throw Error(messages[code]||('تعذّر تنفيذ الإجراء ('+res.status+').'));
+  }
   if ([401, 403].includes(res.status)) {
     const msg = res.status === 401 ? 'انتهت الجلسة' : 'لا تملك صلاحية الإدارة';
     logout(msg);
@@ -196,6 +203,8 @@ async function show(k, msg = '') {
         grid.append(tile);
       }
       content.append(grid);
+    } else if (k === 'arcade') {
+      await renderArcade(content, {api,role,modal,current:()=>request===rev});
     } else if (extra[k]) {
       const update = renderTable(k, role, content, () => request === rev);
       await update();

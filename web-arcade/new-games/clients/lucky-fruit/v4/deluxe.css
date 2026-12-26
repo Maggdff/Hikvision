@@ -1,0 +1,167 @@
+/* Airship Deluxe: separate scenic plate, mechanism plates and moving sprite layers. */
+:root{--v4-frame:url("frame.webp");--v4-environment:url("scene.webp");--v4-crest:url("crest.webp");--v4-lucky:url("lucky.webp");--v4-super:url("super-lucky.webp");--v4-plinth:url("pedestal.webp")}
+.visually-hidden{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.deluxe.poster{
+ width:min(100%,540px);padding-inline-start:max(clamp(6px,2.5vw,16px),env(safe-area-inset-right));padding-inline-end:max(clamp(6px,2.5vw,16px),env(safe-area-inset-left));
+ background:var(--v4-environment) center top/100% auto no-repeat,linear-gradient(#276aa3,#83b9d4 50%,#f6dcb3);
+ box-shadow:0 0 90px #3d97b153;
+}
+.deluxe .sign {width:102%;height:clamp(124px,40cqw,209px);background:var(--v4-crest) center/100% 100% no-repeat;margin-top:0}
+.deluxe .sign .en{
+ font-family:Georgia,'Times New Roman',serif;line-height:.79;font-size:clamp(3rem,14cqw,5.8rem);font-weight:900;
+ letter-spacing:-.075em;color:#ffe59a;-webkit-text-stroke:.55px #ffcf6c;
+ text-shadow:0 1px #fff7c8,0 2px #d68d37,0 4px #8d471f,0 5px #5d260e,0 7px 4px #302013,2px 10px 10px #102f4677;
+}
+.deluxe .sign:before{left:25%;bottom:5.4cqw;transform:rotate(-14deg)}
+.deluxe .sign:after{right:23%;bottom:5.3cqw;transform:rotate(15deg)}
+.deluxe .pendant{
+ position:relative;font-size:clamp(.88rem,3.7cqw,1.2rem);padding:.55cqw 7cqw;letter-spacing:.01em;
+ background:linear-gradient(#925a2e,#4c251b);border:2px solid #ffdc8f;
+ box-shadow:inset 0 0 0 2px #713f23,inset 0 0 0 3px #e1bb74,0 0 0 1px #6e3319,0 5px 9px #2b313c66;
+ margin-bottom:-1.9cqw
+}
+.deluxe .pendant::before,.deluxe .pendant::after{position:absolute;content:"";width:6px;height:6px;border:1px solid #ffe0a0;background:radial-gradient(circle at 32% 22%,#fff4b5,#79431d);top:50%;transform:translateY(-50%) rotate(45deg);border-radius:1px}
+.deluxe .pendant::before{left:9px}.deluxe .pendant::after{right:9px}
+.deluxe .cockpit{
+ padding:clamp(22px,6.4cqw,34px) clamp(19px,7cqw,36px) clamp(24px,6.9cqw,37px);gap:clamp(4px,1cqw,6px);
+}
+.deluxe .cockpit::before{
+ inset:3% 4%;border:0;border-radius:8cqw;
+ background:linear-gradient(90deg,#101c29bb,#142b3d00 15% 85%,#0d1a26d9),radial-gradient(ellipse at 50% 42%,#2a6381,#112b43 70%,#0b1828);
+ box-shadow:0 7px 13px #363b4c88,inset 0 0 22px #000b
+}
+.deluxe .cockpit::after {background:var(--v4-frame) center/100% 100% no-repeat;}
+.deluxe .fruit-grid{gap:clamp(3px,1.1cqw,6px)}
+.deluxe .fruit{
+ min-block-size:clamp(91px,24cqw,126px);border:1px solid transparent;border-inline-end-color:#5389a33b;border-radius:8px;
+}
+.deluxe .fruit img,.deluxe .fruit canvas{
+ height:83%;width:102%;left:-1%;top:auto;bottom:21%;object-fit:contain;object-position:center bottom;filter:saturate(1.07) drop-shadow(0 3px 2px #06101bb0);
+}
+.deluxe .fruit[data-item="watermelon"] img{bottom:20%;height:82%;left:0;width:100%}
+.deluxe .gem{
+ height:41%;bottom:9%;left:-1%;right:-1%;
+ background:var(--v4-plinth) center bottom/100% 100% no-repeat;filter:drop-shadow(0 4px 3px #080f1bc0) drop-shadow(0 0 4px color-mix(in srgb,var(--gem) 70%,transparent))
+}
+.deluxe .gem::before{
+ inset:16% 11% 33%;height:auto;mix-blend-mode:screen;background:radial-gradient(ellipse at 50% 65%,color-mix(in srgb,var(--gem) 83%,#ffe9b0),transparent 85%);opacity:.55;clip-path:polygon(8% 10%,90% 7%,100% 66%,79% 97%,20% 100%,0 68%);
+}
+.deluxe .gem::after{top:32%;height:9%;left:24%;right:24%;opacity:.63}
+.deluxe .fruit::before{
+ inset:20% 0 0;opacity:.88;
+ background:radial-gradient(ellipse at 50% 74%,color-mix(in srgb,var(--gem) 62%,transparent),transparent 55%),radial-gradient(ellipse at 50% 74%,color-mix(in srgb,var(--gem) 30%,transparent),transparent 72%)
+}
+.deluxe .fruit .caption{
+ left:7%;right:7%;padding:2px 0;min-block-size:19px;
+ clip-path:polygon(10% 0,90% 0,100% 48%,90% 100%,10% 100%,0 48%);
+ border-radius:5px;box-shadow:inset 0 0 0 1px #d4ac61,0 2px 2px #0a131c; border-color:#ffe098;
+ font-size:clamp(.69rem,2.8cqw,.89rem);
+}
+.deluxe .fruit .indicator{top:2px}
+.deluxe .fruit[aria-pressed=true]{border-color:#f6d684;background-color:#87562f64}
+.deluxe .fruit.winner{border-color:#a6ffe0;background-color:#278d6a61}
+.deluxe .fruit.sweep .gem,.deluxe .fruit.winner .gem{filter:drop-shadow(0 3px 3px #05131a) drop-shadow(0 0 8px color-mix(in srgb,var(--gem),#fff3bd))}
+.deluxe .mid{grid-template-columns:1fr 1.30fr 1fr;gap:clamp(1px,1.6cqw,8px);padding:1.1cqw 0;border-color:#73a8ca3f}
+.deluxe .gauge{
+ position:relative;display:grid;place-content:center;width:100%;height:auto;aspect-ratio:1.07;flex:none;
+ background:url("../v7/brass-clock-body.webp") center/100% 100% no-repeat;
+ border:0;box-shadow:none;border-radius:0;isolation:isolate;overflow:visible;min-inline-size:0;
+}
+.deluxe .gauge span{z-index:3;position:relative;line-height:1;font-size:clamp(1.45rem,6.9cqw,2.7rem);text-shadow:0 2px 1px #3a1b10,0 0 11px #ffb857c9;color:#fff1aa;text-align:center}
+.deluxe .gauge small {z-index:3;text-align:center;position:relative;color:#fff0b4;font-size:clamp(.55rem,2.35cqw,.8rem);margin-top:2px}
+.clock-needle{position:absolute;z-index:2;width:14%;height:39%;top:18.5%;left:43%;transform-origin:50% 78%;transform:rotate(var(--turn,0deg));background:url("clock-needle.svg") center/100% 100% no-repeat;filter:drop-shadow(0 1px 2px #090b0d);pointer-events:none}
+.clock-glass{position:absolute;right:-6%;bottom:0;width:33%;height:53%;z-index:4;pointer-events:none;background:url("hourglass.svg") center/contain no-repeat;filter:drop-shadow(0 2px 2px #05111ac0)}
+.award{position:relative;text-align:center;align-self:center;display:grid;align-content:end;justify-items:center;width:100%;aspect-ratio:1.12;margin:0;padding:0 0 13%;color:#ffe98d;text-shadow:0 1px #633313,0 2px 2px #1c1714; font:900 clamp(.56rem,2.7cqw,.87rem)/.94 system-ui,sans-serif;letter-spacing:.02em;pointer-events:none}
+.award-super{background:var(--v4-super) center/100% 100% no-repeat}
+.award-lucky{background:var(--v4-lucky) center/100% 100% no-repeat;color:#fff4c2}
+.deluxe .deluxe-controls{
+ position:relative;isolation:isolate;width:98%;padding:1.2cqw 7.2cqw 2.8cqw;border:0;box-shadow:none;background:none;margin-top:2.0cqw;
+}
+.deluxe-controls::before{content:"";position:absolute;inset:0;background:url("ruby-console.svg") center/100% 100% no-repeat;z-index:-1;filter:drop-shadow(0 4px 3px #4730209c);pointer-events:none}
+.deluxe .stake-title{color:#fff4cb;gap:3px 9px;line-height:1.1;text-shadow:0 1px #402414,0 2px #301403;min-block-size:21px}
+.deluxe .stake-title small{color:#fff3d1}
+.deluxe .rubies{display:grid;grid-template-columns:repeat(4,minmax(44px,1fr));gap:2px;justify-items:stretch;}
+.deluxe .chip{
+ width:100%;height:auto;min-height:44px;aspect-ratio:1.52;padding:0 0 4px;text-shadow:0 2px 2px #3a1324;
+ border:0;background:url("ruby-button.svg") center/100% 100% no-repeat;outline-offset:-4px;box-shadow:none;filter:none
+}
+.deluxe .chip[aria-pressed=true]{filter:drop-shadow(0 0 4px #ffde91) brightness(1.23);box-shadow:none;background-color:transparent;}
+.deluxe .start{margin-top:4px;min-height:44px;width:86%;border-radius:9px;}
+.deluxe .feedback{width:91%}
+.deluxe .foot{width:92%;box-shadow:inset 0 0 0 2px #8c561d,0 4px 10px #54412e;background:linear-gradient(#cc9c5f,#735030);margin-top:5px}
+.deluxe .result-ribbon{
+ width:94%;margin-top:5px;border:2px solid #e9bc72;border-radius:11px;
+ background:radial-gradient(ellipse at 50% -45%,#3a7c97,#1c3d54 63%,#0d2739);
+ box-shadow:inset 0 0 0 2px #5e361e,0 4px 9px #47312199;padding:5px 8px 8px;
+}
+.deluxe .result-ribbon #history{
+ list-style:none;display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#c49b59 #233a4c;padding:0 0 2px;margin:4px 0 0;max-height:none;min-height:44px;align-items:stretch;scroll-snap-type:x mandatory;
+}
+.deluxe .result-ribbon li{
+ flex:0 0 clamp(48px,13.5cqw,72px); display:grid;grid-template-rows:auto auto auto;justify-items:center;align-content:start;gap:0;scroll-snap-align:start;
+ min-width:0;border:1px solid #ba9350;border-radius:8px;padding:2px;background:radial-gradient(ellipse at 50% 27%,#3f829e,#132f46 95%);box-shadow:inset 0 0 0 1px #5d401d66;line-height:1.14;
+}
+.deluxe .result-ribbon li:first-child{border-color:#ffe5a5;box-shadow:inset 0 0 7px #ffcf7d51}
+.deluxe .history-fruit{width:clamp(26px,7cqw,40px);height:clamp(26px,7cqw,40px);object-fit:contain;filter:drop-shadow(0 1px 2px #050e17a3);}
+.deluxe .history-label,.deluxe .history-net,.deluxe .result-ribbon strong{font-size:clamp(.59rem,2.3cqw,.74rem);white-space:nowrap}
+.deluxe .result-ribbon li.empty{display:grid;place-content:center;flex:1 0 100%;background:none;border:0;box-shadow:none;color:#ffe5ae}
+@media(max-width:370px){
+ .deluxe .cockpit{padding-inline:17px}
+ .deluxe .fruit .caption{left:4%;right:4%}
+ .deluxe .chip{min-height:44px;padding-bottom:2px}
+ .deluxe .deluxe-controls{padding-inline:16px}
+ .deluxe .award{font-size:clamp(.55rem,2.5cqw,.74rem)}
+}
+@media(prefers-reduced-motion:no-preference){
+ .deluxe .clock-needle{transition:transform 90ms linear}
+ .deluxe .fruit.sweep img {transform:translateY(-1px)}
+ .deluxe .fruit.winner .gem{animation:plinth-flare .68s ease-out 1}
+ @keyframes plinth-flare{0%{opacity:.83}35%{opacity:1;filter:brightness(1.6) drop-shadow(0 0 8px #ffe194)}100%{opacity:1}}
+}
+.deluxe #history:focus-visible{outline:2px solid #ffdc8a;outline-offset:2px;border-radius:5px}
+/* Short lighting cues only while the player is actively playing. */
+.deluxe .cockpit[data-phase="countdown"]::before{box-shadow:0 7px 13px #363b4c88,inset 0 0 24px #409fc34b}
+.deluxe .cockpit[data-phase="win"]::before{box-shadow:0 7px 16px #b8ec9d4a,inset 0 0 28px #6cf3aa48}
+.deluxe .fruit.sweep::before{opacity:1;background:radial-gradient(ellipse at 50% 72%,#9eefff75,transparent 70%)}
+@media(prefers-reduced-motion:no-preference){
+ .deluxe .fruit.winner .caption{animation:marquee-glint .65s ease-out 1}
+ @keyframes marquee-glint{35%{text-shadow:0 0 7px #b9ffe7;box-shadow:inset 0 0 0 1px #e1ffbe,0 0 11px #c1ffdb}}
+}
+/* Optical openings measured on the real rendered machine, after phone review. */
+.deluxe .cockpit{
+ padding-block-start:clamp(37px,11.1cqw,59px);
+ padding-block-end:clamp(41px,11.5cqw,61px);
+ padding-inline:clamp(30px,9.9cqw,54px);
+}
+.deluxe .cockpit::before{inset:5% 5.4% 5.1%;border-radius:7cqw}
+.deluxe .fruit{min-block-size:clamp(85px,21.8cqw,115px)}
+.deluxe .fruit img,.deluxe .fruit canvas{width:100%;left:0;height:84%;bottom:23%}
+.deluxe .gem{height:35%;bottom:11%;left:-1%;right:-1%}
+.deluxe .gem::before{opacity:.32}
+.deluxe .award{font-size:clamp(.58rem,2.65cqw,.83rem);padding-bottom:8%}
+/* Ribbon cards use explicit rows and can scroll without leaking labels into neighboring cards. */
+.deluxe .result-ribbon li.history-result{
+ position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+ flex-basis:clamp(53px,14.5cqw,81px);overflow:hidden;padding:2px 2px 4px;min-height:63px
+}
+.deluxe .result-ribbon li.history-result .history-fruit{display:block;flex:none;max-width:100%;margin:0 auto}
+.deluxe .history-label,.deluxe .history-net{display:block;max-width:100%;text-align:center;text-overflow:ellipsis;overflow:hidden}
+.deluxe .history-net{direction:ltr;unicode-bidi:isolate}
+/* Instrument details and fruit-specific bounce light. */
+.deluxe .fruit::before{
+ background:radial-gradient(ellipse 46% 13% at 50% 76%,color-mix(in srgb,var(--gem) 84%,transparent),transparent 95%),radial-gradient(ellipse 42% 43% at 50% 73%,color-mix(in srgb,var(--gem) 52%,transparent),transparent 90%);
+}
+.deluxe .gem{filter:drop-shadow(0 5px 2px #070b14e0) drop-shadow(0 0 4px color-mix(in srgb,var(--gem) 63%,transparent))}
+.deluxe .award{width:110%;transform:translateY(-2px);filter:drop-shadow(0 3px 4px #071621aa)}
+.deluxe .result-ribbon{box-shadow:inset 0 0 0 2px #5e361e,inset 0 0 10px #0b2539,0 4px 9px #47312199}
+/* Final orchestration: warm brass, open cloud plate and exact side positions. */
+.deluxe.poster{background-size:100% 100%,cover}
+.deluxe .mid{direction:ltr}
+.deluxe .gauge small{direction:rtl}
+.deluxe .award-super{grid-column:1}
+.deluxe .award-lucky{grid-column:3}
+.deluxe .deluxe-controls{padding-block-start:2.1cqw;}
+.deluxe .stake-title{padding:2px 8px 3px;border-radius:8px;background:#4c2d20e3;border:1px solid #e2b76c;margin:0 auto 2px;max-width:max-content}
+.deluxe .deluxe-controls .start{border-color:#ffdb9c;box-shadow:0 0 0 2px #6a3d26,0 4px 6px #321c13bf}
+.deluxe .gem::before{opacity:.45;inset:50% 9% 13%;mix-blend-mode:color;clip-path:polygon(0 1%,100% 0,91% 65%,50% 100%,8% 68%);background:var(--gem)}
+/* The pointing hand hugs the brass sill without hiding the apple caption. */

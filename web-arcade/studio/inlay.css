@@ -1,0 +1,5 @@
+.vu-grid.chess{border:5px solid #54321c;box-shadow:0 0 0 1px #f3cf8e,0 0 0 4px #2f190d,0 9px 22px #13080588;background:#54321c}
+.chess .vu-cell:not(.dark){background:repeating-linear-gradient(121deg,#ffffff00 0 22%,#94745214 23%,#f2e7cd00 25% 46%),linear-gradient(45deg,#ddcfb9,#fff4d8)}
+.chess .vu-cell.dark{background:repeating-linear-gradient(83deg,#2e0e0500 0 2px,#42180026 4px,#bf70371c 8px),linear-gradient(113deg,#6d3926,#935837)}
+.chess .vu-cell.sel,.chess .vu-cell.target{box-shadow:inset 0 0 0 3px #60f7bc}
+.chess .vu-cell.in-check{box-shadow:inset 0 0 0 3px #ff475e}

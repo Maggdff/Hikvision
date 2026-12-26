@@ -1,0 +1,112 @@
+/* V08 painting stack. The app's ordinary background remains until a local base art image decodes.
+   No gameplay element is resized/repositioned by this stylesheet. All effects are inert for input. */
+.sanctum[data-palace-active="true"] {
+  background:#261711;
+}
+.sanctum[data-palace-active="true"] > .lantern-pulse {
+  display:none;
+}
+.palace-depth {
+  --pal-lx:0px;
+  --pal-ly:0px;
+  --pal-intensity:0;
+  --pal-light-x:50%;
+  --pal-light-y:35%;
+  position:absolute;
+  z-index:-2;
+  top:0;
+  left:0;
+  width:100%;
+  height:var(--pal-height,177.78cqw);
+  overflow:hidden;
+  isolation:isolate;
+  pointer-events:none;
+  user-select:none;
+  touch-action:auto;
+}
+.palace-depth, .palace-depth * {
+  box-sizing:border-box;
+  pointer-events:none;
+}
+.palace-depth .palace-plane {
+  position:absolute;
+  display:block;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:fill;
+  transform-origin:center 27%;
+  transform:translate3d(var(--pal-x,0px),var(--pal-y,0px),0);
+  contain:layout style;
+}
+.palace-depth .palace-plane--base {
+  transform:translate3d(var(--pal-x,0px),var(--pal-y,0px),0) scale(1.012);
+}
+.palace-depth .palace-plane--fog {
+  object-fit:contain;
+  opacity:var(--pal-haze,.24);
+  mix-blend-mode:screen;
+  transform-origin:center;
+  transform:translate3d(var(--pal-x,0px),var(--pal-y,0px),0) scale(1.015);
+}
+.palace-depth .palace-plane--swing {
+  transform:translate3d(var(--pal-x,0px),var(--pal-y,0px),0) rotate(var(--pal-angle,0deg));
+}
+.palace-depth .palace-light-emitter {
+  display:block;
+  position:absolute;
+  width:var(--pal-lamp-w,11%);
+  aspect-ratio:1;
+  left:var(--pal-lamp-x);
+  top:var(--pal-lamp-y);
+  transform:translate(-50%,-50%) translate3d(var(--pal-lx),var(--pal-ly),0);
+  background:radial-gradient(ellipse,rgba(253,165,80,.58) 0,rgba(216,92,43,.21) 41%,rgba(218,77,21,.08) 57%,transparent 72%);
+  mix-blend-mode:screen;
+  opacity:var(--pal-lamp-opacity,.40);
+}
+.palace-depth .palace-light-sweep {
+  position:absolute;
+  inset:0;
+  background:radial-gradient(ellipse 36% 24% at var(--pal-light-x) var(--pal-light-y),#ffc56696 0,#e17f3b46 45%,transparent 76%);
+  opacity:var(--pal-intensity);
+  mix-blend-mode:screen;
+}
+.palace-depth .palace-dark-foot {
+  /* Transition to the existing dark lower UI surround, not a baked background crop. */
+  position:absolute;
+  z-index:10;
+  inset:auto 0 0;
+  height:37%;
+  background:linear-gradient(180deg,transparent,#261711 100%);
+}
+.palace-depth[data-live="true"] .palace-plane {
+  will-change:transform;
+}
+.palace-depth[data-live="true"] .palace-plane--fog {
+  will-change:transform,opacity;
+}
+.palace-depth[data-live="true"] .palace-light-emitter {
+  will-change:transform,opacity;
+}
+.palace-depth[data-live="true"] .palace-light-sweep {
+  will-change:opacity;
+}
+.palace-depth[data-reduced="true"] .palace-plane:not(.palace-plane--base),
+.palace-depth[data-reduced="true"] .palace-light-emitter {
+  transform:none;
+}
+.palace-depth[data-reduced="true"] .palace-light-emitter {
+  transform:translate(-50%,-50%);
+}
+.palace-depth[data-reduced="true"] .palace-light-sweep,
+.palace-depth[data-effects="false"] .palace-light-sweep {
+  opacity:0;
+}
+@media (prefers-reduced-motion:reduce) {
+  .palace-depth .palace-plane:not(.palace-plane--base) { transform:none; }
+  .palace-depth .palace-plane--base { transform:scale(1.012); }
+  .palace-depth .palace-light-emitter { transform:translate(-50%,-50%); }
+  .palace-depth .palace-light-sweep { opacity:0; }
+}
+/* Same main plate for first paint and moving background: no redundant V07 download. */
+.sanctum:not([data-palace-active="true"]){background-image:url('./art/palace-v08/palace-base.webp')}

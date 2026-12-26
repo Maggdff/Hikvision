@@ -1,0 +1,38 @@
+/* Single original gold relief. Only the physically inset glass changes hue. */
+.material-study.deluxe .fruit .gem {
+ --plinth:url("amethyst-plinth.webp");
+ bottom:7.4%;height:42%;left:-3%;right:-3%;
+ background:var(--plinth) center bottom/100% 100% no-repeat;
+ filter:drop-shadow(0 3px 1.5px #050b14ea) drop-shadow(0 4px 3px #08111bd7);
+}
+.material-study.deluxe .fruit .gem::before {
+ content:""; inset:0; display:block; height:100%;opacity:1;mix-blend-mode:normal;
+ clip-path:url(#cast-glass-shape);
+ background:var(--plinth) center bottom/100% 100% no-repeat;
+ filter:hue-rotate(var(--glass-hue,0deg)) saturate(1.07) brightness(1.05);
+}
+.material-study.deluxe .fruit .gem::after {
+ inset:22% 18% auto;height:16%;filter:blur(2px);opacity:.65;
+ background:radial-gradient(ellipse,#150d203d 0,#110c1caf 28%,#0d132239 70%,transparent 78%);
+}
+.material-study.deluxe [data-item="cherry"]{--glass-hue:18deg}
+.material-study.deluxe [data-item="grapes"]{--glass-hue:-8deg}
+.material-study.deluxe [data-item="lemon"]{--glass-hue:145deg}
+.material-study.deluxe [data-item="orange"]{--glass-hue:85deg}
+.material-study.deluxe [data-item="strawberry"]{--glass-hue:48deg}
+.material-study.deluxe [data-item="mango"]{--glass-hue:101deg}
+.material-study.deluxe [data-item="watermelon"]{--glass-hue:173deg}
+.material-study.deluxe [data-item="apple"]{--glass-hue:151deg}
+.material-study.deluxe .fruit::before {
+ background:radial-gradient(ellipse 52% 15% at 50% 70%,color-mix(in srgb,var(--gem) 88%,transparent),transparent 95%),radial-gradient(ellipse 47% 47% at 50% 77%,color-mix(in srgb,var(--gem) 53%,transparent),transparent 92%);
+}
+.material-study.deluxe .fruit img,.material-study.deluxe .fruit canvas {
+ filter:saturate(1.05) drop-shadow(0 3px 1.1px #050c15ed) drop-shadow(0 4px 2.2px color-mix(in srgb,var(--gem) 47%,#050910));
+}
+.material-study.deluxe .fruit.winner .gem {
+ filter:drop-shadow(0 3px 2px #051016) drop-shadow(0 0 7px color-mix(in srgb,var(--gem) 82%,#fff4a8));
+}
+/* The widened light cue belongs to the bronze lip and stays behind the label. */
+.material-study.deluxe .fruit:not([aria-pressed="true"]) .gem {
+ filter:drop-shadow(0 3px 1.5px #050b14ea) drop-shadow(0 2px 4px color-mix(in srgb,var(--gem) 28%,#030911));
+}
