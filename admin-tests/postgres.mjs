@@ -202,6 +202,26 @@ try {
   const wallet=await http(base+'/v1/wallet',{headers:{authorization:'Bearer member'}});
   assert.equal((await wallet.json()).balance,823);
   console.log('Owner credit from user row verified');
+  for (const grant of [true, false]) {
+    await enter('owner','users');
+    const action=()=>[...document.querySelectorAll('td button')].find(b=>
+      b.textContent===(grant?'منح VIP':'إلغاء VIP') && b.closest('tr').textContent.includes('member'));
+    await wait(action);
+    action().click();
+    if (grant) {
+      $('#editor select[name=vipLevel]').value='12';
+      $('#editor input[name=durationDays]').value='7';
+    }
+    $('#editor input[name=reason]').value='VIP test';
+    globalThis.confirm=msg=>msg.includes('member');
+    await $('#editor').onsubmit({preventDefault(){}});
+    assert(!$('dialog').open, $('#editor output').textContent);
+    await wait(()=>$('#notice').textContent.includes('VIP') || $('#notice').textContent.includes('إلغاء عضوية'));
+    const result=await pool.query("SELECT level FROM user_vip WHERE uid='member' AND expires_at>now()");
+    assert.equal(result.rows[0]?.level,grant?12:undefined);
+    $('#logout').click();
+  }
+  console.log('Owner VIP grant and revoke in users verified');
 } finally {
   $('#logout').click();
   await app.close();

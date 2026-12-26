@@ -77,7 +77,7 @@ export class RoomService {
   /** يُضبط من التطبيق: هل للمستخدم امتياز VIP فعّال بهذا المفتاح؟ */
   perk: (uid: string, key: string) => Promise<boolean> = async () => false;
   entryCar: (uid: string) => Promise<{ carUrl: string | null; carPreset: number | null } | null> = async () => null;
-  entryMode: (uid: string) => Promise<'mystery' | 'invisible' | null> = async () => null;
+  entryStyle: (uid: string) => Promise<{ level:number; perks:string[]; media: Record<string,string>; entryMode: 'mystery' | 'invisible' | null } | null> = async () => null;
 
   // ---------- أدوات داخلية ----------
 
@@ -533,17 +533,21 @@ export class RoomService {
     } else {
       // دخول VIP: «رجل غامض» بلا هوية للنخبة، أو إعلان دخول باسمه لصاحب مؤثرات الدخول
       // «مخفي» لا يُعلن دخوله إطلاقاً
-      const mode = await this.entryMode(uid);
-      const mystery = mode === 'mystery' && (await this.perk(uid, 'elite_stealth'));
+      const style = await this.entryStyle(uid);
+      const mode = style?.entryMode;
+      const mystery = mode === 'mystery';
+      const banner = !mystery && style?.perks.includes('entry_effects') ? {
+        bannerLevel:style.level, bannerUrl:style.media.entry_effects
+      } : null;
       const car = mystery || mode === 'invisible' ? null : await this.entryCar(uid);
       const custom = mystery || mode === 'invisible' ? null : (await this.pool.query(
         `SELECT f.asset_path, f.updated_at FROM user_store_effects e JOIN frames f ON f.id=e.item_id
          WHERE e.uid=$1 AND e.kind='entry' AND f.active AND f.asset_path IS NOT NULL`, [uid])).rows[0];
-      if (mode !== 'invisible' && (mystery || car || custom || (await this.perk(uid, 'entry_effects')))) {
-        const noHide = await this.perk(uid, 'no_hide_entry');
+      if (mode !== 'invisible' && (mystery || car || custom || banner)) {
+        const noHide = style?.perks.includes('no_hide_entry') ?? false;
         const entry = await this.pool.query(
           `INSERT INTO room_messages(room_id, uid, body, kind, meta) VALUES ($1,$2,$3,'entry',$4) RETURNING id`,
-          [roomId, mystery ? 'mystery' : uid, mystery ? 'دخل رجل غامض الغرفة للتو' : 'دخل الغرفة', JSON.stringify({ mystery, noHide, carUrl: car?.carUrl ?? null, carPreset: car?.carPreset ?? null, entryAssetPath: custom?.asset_path, entryUpdatedAt: custom?.updated_at })],
+          [roomId, mystery ? 'mystery' : uid, mystery ? 'دخل رجل غامض الغرفة للتو' : 'دخل الغرفة', JSON.stringify({ ...banner, mystery, noHide, carUrl: car?.carUrl ?? null, carPreset: car?.carPreset ?? null, entryAssetPath: custom?.asset_path, entryUpdatedAt: custom?.updated_at })],
         );
         entryMessageId = Number(entry.rows[0].id);
       }
@@ -867,14 +871,17 @@ export class RoomService {
       await this.openRoom(c, roomId, true);
       // حماية VIP: منع الطرد يحمي من الطرد والحظر، وحماية الحظر تحمي من الحظر فقط
       const actorRole = await this.roleOf(c, roomId, actor);
-      if (actorRole === 'member') {
+      if (actorRole !== 'owner') {
         if (await this.perk(target, 'kick_immunity')) throw forbidden('vip_protected');
         if (ban && (await this.perk(target, 'ban_protection'))) throw forbidden('vip_protected');
       }
       // امتياز «إزالة المستخدمين»: طرد (لا حظر) أي عضو عادي حتى بلا رتبة إشراف
-      const vipKick = !ban && actor !== target && (await this.roleOf(c, roomId, actor)) === 'member'
+      const vipKick = !ban && actor !== target && actorRole === 'member'
         && (await this.roleOf(c, roomId, target)) === 'member' && (await this.perk(actor, 'kick_users'));
       if (!vipKick) await this.assertCanActOn(c, roomId, actor, target);
+      else if (!(await c.query(
+        "SELECT 1 FROM room_presence WHERE room_id=$1 AND uid=$2 AND last_seen > now()-interval '2 minutes'",
+        [roomId, actor])).rowCount) throw forbidden();
       await c.query('DELETE FROM room_seats WHERE room_id = $1 AND uid = $2', [roomId, target]);
       await c.query(`UPDATE seat_requests SET status='rejected', decided_at=now() WHERE room_id=$1 AND uid=$2 AND status='pending'`, [roomId, target]);
       if (ban) {

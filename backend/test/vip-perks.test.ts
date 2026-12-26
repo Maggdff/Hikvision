@@ -36,6 +36,33 @@ d('VIP perks take effect (Postgres)', () => {
     pool.query(`INSERT INTO user_vip(uid, level, expires_at) VALUES ($1,$2, now() + interval '30 days') ON CONFLICT (uid) DO UPDATE SET level = $2, expires_at = now() + interval '30 days'`, [uid, level]);
   const mk = async (owner: string) => (await call(owner, 'POST', '/rooms', { title: 'غرفة ' + owner })).json().id as string;
 
+  it('protects against moderators and members but leaves room owners in control', async () => {
+    const room = await mk('host');
+    await makeVip('protected');
+    await makeVip('member');
+    await call('protected','POST',`/rooms/${room}/join`);
+    await call('member','POST',`/rooms/${room}/join`);
+    expect((await call('host','PUT',`/rooms/${room}/moderators/mod`)).statusCode).toBe(204);
+    const kick = (who:string, ban:boolean) => call(who,'POST',`/rooms/${room}/members/protected/kick`,{ban});
+    for (const who of ['mod','member']) {
+      expect((await kick(who,false)).statusCode).toBe(403);
+      expect((await kick(who,true)).statusCode).toBe(403);
+    }
+    expect((await kick('host',true)).statusCode).toBe(200);
+  });
+  it('applies media, frame and stealth permissions only while enabled', async () => {
+    const update = (perks:object[])=>call('admin','PUT','/admin/vip/11/perks',{perks});
+    const style = async () => (await call('u','GET','/vip/styles?uids=eleven')).json().styles.eleven;
+    await makeVip('eleven',11);
+    const image='https://example.org/royal/gold-bubble.webp';
+    expect((await update([{key:'exclusive_bubble',value:'http://example.org/a.webp'}])).statusCode).toBe(400);
+    expect((await update([{key:'exclusive_bubble',value:image},{key:'invisible'},{key:'premium_profile'}])).statusCode).toBe(204);
+    await call('eleven','PUT','/me/vip-style',{entryMode:'invisible'});
+    expect(await style()).toMatchObject({media:{exclusive_bubble:image},entryMode:'invisible',framePreset:11});
+    await update([]);
+    expect(await style()).toMatchObject({media:{},entryMode:null,framePreset:null,perks:[]});
+  });
+
   it('owner moderation overrides social VIP immunity', async () => {
     const room = await mk('own');
     await makeVip('vipguy');
@@ -67,7 +94,7 @@ d('VIP perks take effect (Postgres)', () => {
     let entries = msgs.filter((m) => m.kind === 'entry');
     expect(entries).toHaveLength(1); // الافتراضي: إعلان باسمه (مؤثرات الدخول)
     expect(entries[0]!.uid).toBe('elite');
-    expect(entries[0]!.meta).toMatchObject({carPreset: 1, carUrl: null});
+    expect(entries[0]!.meta).toMatchObject({carPreset: 1, carUrl: null,bannerLevel:1});
     expect((await call('plain2', 'PUT', '/me/vip-style', { entryMode: 'mystery' })).statusCode).toBe(403);
     expect((await call('elite', 'PUT', '/me/vip-style', { entryMode: 'mystery' })).statusCode).toBe(204);
     await pool.query(`DELETE FROM room_presence WHERE uid = 'elite'`);
@@ -77,6 +104,7 @@ d('VIP perks take effect (Postgres)', () => {
     expect(entries.at(-1)!.meta.mystery).toBe(true);
     expect(entries.at(-1)!.uid).toBe('mystery');
     expect(entries.at(-1)!.meta).toMatchObject({carPreset: null, carUrl: null});
+    expect(entries.at(-1)!.meta).not.toHaveProperty('bannerLevel');
   });
 
   it('exclusive emoji and exclusive gifts require VIP', async () => {
@@ -157,6 +185,7 @@ d('VIP perks take effect (Postgres)', () => {
     expect(l1.framePath).toBe('frames/vip1.svga');
   });
   it('grants the default frame for a current membership and omits expired members from group styles', async () => {
+    await pool.query("INSERT INTO vip_level_perks(level,perk_key) VALUES(3,'premium_profile') ON CONFLICT DO NOTHING");
     await makeVip('current', 3);
     await makeVip('expired', 3);
     await pool.query("UPDATE user_vip SET expires_at=now() - interval '1 second' WHERE uid='expired'");

@@ -211,6 +211,31 @@ describe.skipIf(!url)('console', () => {
     expect((await call('manager', path, { resolution: 'bad' })).statusCode).toBe(409);
     expect((await call('support', path, { resolution: 'done' })).statusCode).toBe(200);
   });
+  it('grants, extends, replaces and revokes VIP with owner and snapshot checks', async () => {
+    const path = 'admin/console/users/royal';
+    const {publicId:current} = (await call('royal','me')).json();
+    const body = {action:'grantVip', current, level:12, durationDays:30, reason:'event',
+      expectedLevel:null, expectedUntil:null};
+    for (const who of ['royal','manager','accountant','owner-password'])
+      expect((await call(who,path,body)).statusCode).toBe(403);
+    for (const durationDays of [0, 1.1, 366])
+      expect((await call('owner',path,{...body,durationDays})).statusCode).toBe(400);
+    const requests = await Promise.all([1,2].map(()=>call('owner',path,body)));
+    expect(requests.map(r=>r.statusCode).sort()).toEqual([200,409]);
+    const first = requests.find(r=>r.statusCode===200)!.json().membership;
+    const extend = {...body,expectedLevel:12,expectedUntil:first.expiresAt};
+    const second = (await call('owner',path,extend)).json().membership;
+    expect(Date.parse(second.expiresAt)-Date.parse(first.expiresAt)).toBe(30*86400000);
+    const third = (await call('owner',path,{...extend,expectedUntil:second.expiresAt,level:2})).json().membership;
+    expect(third.level).toBe(2);
+    expect(Date.parse(third.expiresAt)).toBeLessThan(Date.parse(second.expiresAt));
+    const cancel = {...body,action:'revokeVip',expectedLevel:2,expectedUntil:third.expiresAt};
+    expect((await call('manager',path,cancel)).statusCode).toBe(403);
+    expect((await call('owner',path,cancel)).statusCode).toBe(200);
+    expect((await call('royal','vip')).json().mine).toBeNull();
+    expect((await call('royal','wallet')).json().balance).toBe(0);
+    expect((await pool.query("SELECT 1 FROM console_audit WHERE action IN ('grantVip','revokeVip')")).rowCount).toBe(4);
+  });
   it('credits the selected wallet once, only for owner, with an immutable receipt', async () => {
     const path = 'admin/console/users/customer';
     const {publicId:current,roomPublicId} = (await call('customer','me')).json();

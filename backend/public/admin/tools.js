@@ -38,8 +38,8 @@ const fields = {
   active: 'مفعّل',
   minVip: 'أدنى مستوى VIP (اختياري)',
   durationDays: 'المدة بالأيام',
-  carPath: 'مسار المركبة',
-  framePath: 'مسار الإطار',
+  carPath: 'المركبة · مسار أو رابط HTTPS لملف SVGA',
+  framePath: 'الإطار · مسار أو رابط HTTPS لملف SVGA',
   description: 'الوصف',
   startsAt: 'البداية بالتوقيت المحلي',
   endsAt: 'النهاية بالتوقيت المحلي',
@@ -65,6 +65,8 @@ const fields = {
   amount: 'العملات',
   requester: 'مقدم الطلب',
   reason: 'السبب',
+  vipLevel: 'مستوى العضوية',
+  vip_until: 'تنتهي العضوية',
   name: 'الاسم',
   manager: 'معرّف المدير',
   host: 'معرّف المضيف',
@@ -161,7 +163,7 @@ export function modal(title, save, inputs = []) {
       const result = await save();
       dialog.close();
       if (result?.voiceSynced === false) alert('أُغلقت الغرفة في قاعدة البيانات وتعذرت مزامنة الصوت');
-      reload(result?.creditReceipt);
+      reload(result?.vipReceipt || result?.creditReceipt);
     } catch (err) {
       error.textContent = err.message;
     } finally {
@@ -346,32 +348,60 @@ export function edit(k, row, rows, base, catalog = {}) {
     choices,
   );
 }
-export function editPerks(row, perks) {
-  const inputs = perks.map(({ key, title }) => {
-    const current = row.perks.find((p) => p.key === key);
-    const label = el('label', title),
-      check = el('input'),
-      value = el('input');
-    check.type = 'checkbox';
-    check.checked = !!current;
-    value.disabled = !current;
-    check.onchange = () => (value.disabled = !check.checked);
-    value.value = current?.value ?? '';
-    value.placeholder = 'قيمة اختيارية';
-    value.maxLength = 20;
-    label.append(check, value);
-    return { label, key, check, value };
+export function editPerks(row, perks, levels = []) {
+  const skins = {
+    entry_effects:'شريط دخول الغرفة', animated_cover:'خلفية الملف الشخصي', profile_effect:'سكين البطاقة التعريفية',
+    profile_decor:'زخرفة الملف الشخصي', exclusive_bubble:'خلفية فقاعة الدردشة'
+  };
+  const labels = {...skins, premium_profile:'إطار الصورة', car:'مركبة الدخول', colored_nick:'الاسم المستعار الملون',
+    kick_immunity:'حصانة الطرد والحظر إلا من مالك الغرفة', ban_protection:'حصانة الحظر إلا من مالك الغرفة',
+    more_friends:'حد الأصدقاء بالنسبة المئوية', follow_bonus:'حد المتابعة بالنسبة المئوية'};
+  const search = el('input'), copy = el('select'), count = el('p');
+  search.placeholder = 'بحث في الامتيازات';
+  copy.add(new Option('نسخ امتيازات مستوى آخر…',''));
+  for (const l of levels) if (l.level !== row.level) copy.add(new Option('VIP ' + l.level, l.level));
+  const inputs = perks.map(({key, title}) => {
+    const label = el('label', labels[key] || title), check = el('input'), box = el('div');
+    check.type='checkbox';
+    check.name=key;
+    label.prepend(check);
+    box.append(label);
+    const ratio = ['more_friends','follow_bonus'].includes(key);
+    const value = el('input');
+    if (skins[key] || ratio) {
+      value.type = ratio ? 'number' : 'url';
+      value.dir = 'ltr';
+      value.placeholder = ratio ? '150' : 'https://…/image.webp';
+      if (ratio) {value.min=100;value.max=1000;}
+      else value.maxLength=1024;
+      box.append(value);
+    }
+    function sync() {
+      value.hidden=value.disabled=!check.checked;
+    }
+    check.onchange=()=>{sync();update()};
+    return {key,box,check,value,load(list){
+      const current=list.find(p=>p.key===key);
+      check.checked=!!current;
+      value.value=ratio ? (current?.value || '150').replace(/%$/,'') : current?.value || '';
+      sync();
+    }};
   });
-  modal(
-    'امتيازات VIP ' + row.level,
-    () =>
-      api('admin/vip/' + row.level + '/perks', 'PUT', {
-        perks: inputs
-          .filter((p) => p.check.checked)
-          .map((p) => ({ key: p.key, value: p.value.value.trim() || null })),
-      }),
-    inputs.map((p) => p.label),
-  );
+  function update() {
+    count.textContent=inputs.filter(p=>p.check.checked).length+' من '+inputs.length+' امتياز';
+    for (const p of inputs) p.box.hidden=!p.box.textContent.includes(search.value.trim());
+  }
+  function fill(list){for (const p of inputs) p.load(list); update()}
+  fill(row.perks);
+  search.oninput=update;
+  copy.onchange=()=>{
+    const source=levels.find(l=>l.level===Number(copy.value));
+    if(source && globalThis.confirm('استبدال اختيارات النموذج بامتيازات VIP '+source.level+'؟ لن تحفظ حتى التأكيد.')) fill(source.perks);
+    copy.value='';
+  };
+  modal('امتيازات VIP ' + row.level, () => api('admin/vip/' + row.level + '/perks', 'PUT', {
+    perks: inputs.filter(p=>p.check.checked).map(p=>({key:p.key,value:p.value.value.trim() || null})),
+  }), [el('p','اترك رابط الصورة فارغًا لاستخدام التصميم المدمج أو أضف رابط HTTPS مباشرًا بصيغة WebP أو PNG أو GIF أو JPG. من تعديل المستوى يمكنك تخصيص ملفات SVGA للمركبة والإطار. النسبة الافتراضية للحدود الإضافية 150٪.'),search,copy,count,...inputs.map(p=>p.box)]);
 }
 function packageEditor(row = {}) {
   const existing = !!row.id;
@@ -386,6 +416,27 @@ function actions(k, r, role) {
   const items = [];
   if (k === 'packages' && role === 'owner') items.push(button('تعديل الباقة',()=>packageEditor(r)));
   if (k === 'users' && role === 'owner' && r.public_id) {
+    const label = (r.display_name || r.uid) + ' · ID ' + r.public_id;
+    const snapshot = { current: r.public_id, expectedLevel: r.vip ?? null, expectedUntil: r.vip_until ?? null };
+    items.push(button(r.vip ? 'تعديل أو تمديد VIP' : 'منح VIP', () => {
+      const choices = Array.from({length:12}, (_,i) => [String(i+1), 'VIP ' + (i+1)]);
+      form('عضوية ' + label, ['vipLevel','durationDays','reason'], {vipLevel:r.vip || 1,durationDays:30}, async b => {
+        const level = Number(b.vipLevel);
+        const operation = !r.vip ? 'منح' : r.vip === level ? 'تمديد' : 'استبدال العضوية الحالية وإلغاء مدتها المتبقية ومنح';
+        if (!globalThis.confirm(operation + ' VIP ' + level + ' لمدة ' + b.durationDays + ' يوم لحساب ' + label + '؟'))
+          throw Error('لم يتم تغيير العضوية');
+        const {membership} = await put(k,r.uid,{...snapshot, action:'grantVip',level, durationDays:b.durationDays, reason:b.reason});
+        return {vipReceipt:'تم منح ' + label + ' عضوية VIP ' + level + ' حتى ' + new Date(membership.expiresAt).toLocaleString('ar')};
+      }, null, {vipLevel: choices});
+      document.querySelector('#editor h2').after(el('p', (r.vip ? 'VIP ' + r.vip + ' حتى ' + new Date(r.vip_until).toLocaleString('ar') + '. ' : '') +
+        'نفس المستوى يمدد المدة. تغيير المستوى يبدأ من الآن. لا تخصم أي كوينز.'));
+    }));
+    if (r.vip) items.push(button('إلغاء VIP', () =>
+      form('إنهاء VIP ' + r.vip + ' فورًا · ' + label, ['reason'], {}, async b => {
+        if (!globalThis.confirm('إنهاء عضوية ' + label + ' وإلغاء الامتيازات الآن؟')) throw Error('لم يتم الإلغاء');
+        await put(k,r.uid,{...snapshot, action:'revokeVip',reason:b.reason});
+        return {vipReceipt:'تم إلغاء عضوية ' + label};
+      })));
     items.push(button('شحن كوينز', () => {
       const requestId = crypto.randomUUID();
       const account = (r.display_name || r.uid) + ' · ID ' + r.public_id;
