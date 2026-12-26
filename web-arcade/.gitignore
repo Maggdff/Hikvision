@@ -1,0 +1,9 @@
+node_modules/
+dist/
+review/
+studio/out/
+evidence/
+*.log
+__pycache__/
+*.pyc
+*.db

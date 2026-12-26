@@ -64,19 +64,9 @@
     <string name="err_unknown">حدث خطأ غير متوقع</string>
     <string name="sign_out">تسجيل الخروج</string>
 
-    <string name="auth_title_signin">تسجيل الدخول</string>
-    <string name="auth_title_signup">إنشاء حساب</string>
-    <string name="auth_email">البريد الإلكتروني</string>
-    <string name="auth_password">كلمة المرور</string>
-    <string name="auth_password_hint">8 أحرف على الأقل</string>
-    <string name="auth_action_signin">دخول</string>
-    <string name="auth_action_signup">إنشاء الحساب</string>
-    <string name="auth_switch_to_signup">ليس لديك حساب؟ أنشئ حساباً</string>
-    <string name="auth_switch_to_signin">لديك حساب؟ سجّل الدخول</string>
-    <string name="auth_error_invalid_credentials">البريد أو كلمة المرور غير صحيحة</string>
+    <string name="auth_google">المتابعة عبر Google</string>
+    <string name="auth_error_invalid_credentials">تعذّر الدخول باستخدام Google. أعد اختيار الحساب.</string>
     <string name="auth_error_email_in_use">هذا البريد مستخدم بالفعل</string>
-    <string name="auth_error_weak_password">كلمة المرور يجب ألا تقل عن 8 أحرف</string>
-    <string name="auth_error_invalid_email">البريد الإلكتروني غير صالح</string>
     <string name="auth_error_network">تعذر الاتصال بالإنترنت</string>
     <string name="auth_error_unknown">حدث خطأ غير متوقع. حاول مرة أخرى</string>
 
@@ -133,7 +123,7 @@
     <string name="password_hint">أدخل كلمة السر (6 أرقام)</string>
     <string name="password_enter">دخول</string>
     <string name="create_password">كلمة سر (6 أرقام، اختياري)</string>
-    <string name="auth_error_not_enabled">تسجيل الدخول بالبريد غير مفعّل في إعدادات Firebase</string>
+    <string name="auth_error_not_enabled">تسجيل الدخول بحساب Google غير مفعّل</string>
     <string name="auth_error_detail">التفاصيل التقنية: %1$s</string>
     <string name="gift_title">الهدايا</string>
     <string name="gift_balance">رصيدك: %1$d عملة</string>

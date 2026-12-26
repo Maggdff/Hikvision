@@ -105,8 +105,7 @@ class _HostCenterScreenState extends State<HostCenterScreen> {
 
 /// الفعاليات: الجارية والقادمة، والمشرف يضيف/يحذف.
 class EventsScreen extends StatefulWidget {
-  final bool isAdmin;
-  const EventsScreen({super.key, this.isAdmin = false});
+  const EventsScreen({super.key});
   @override
   State<EventsScreen> createState() => _EventsScreenState();
 }
@@ -133,44 +132,6 @@ class _EventsScreenState extends State<EventsScreen> {
   String _fmt(String iso) {
     final t = DateTime.parse(iso).toLocal();
     return '${t.day}/${t.month} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-  }
-
-  Future<void> _add() async {
-    final title = TextEditingController(), desc = TextEditingController(), start = TextEditingController(text: '1'), dur = TextEditingController(text: '2');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          backgroundColor: Y.card,
-          title: Text('فعالية جديدة', style: kufi(17, color: Y.ink)),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(controller: title, maxLength: 60, decoration: const InputDecoration(labelText: 'العنوان')),
-              TextField(controller: desc, maxLength: 400, maxLines: 2, decoration: const InputDecoration(labelText: 'الوصف')),
-              TextField(controller: start, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'تبدأ بعد (ساعات)')),
-              TextField(controller: dur, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المدة (ساعات)')),
-            ]),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('نشر')),
-          ],
-        ),
-      ),
-    );
-    if (ok != true) return;
-    final s = double.tryParse(start.text) ?? 1, h = double.tryParse(dur.text) ?? 2;
-    final st = DateTime.now().toUtc().add(Duration(minutes: (s * 60).round()));
-    try {
-      await Api.i.post('/admin/events', body: {
-        'title': title.text.trim(), 'description': desc.text.trim(),
-        'startsAt': st.toIso8601String(), 'endsAt': st.add(Duration(minutes: (h * 60).round())).toIso8601String(),
-      });
-      await _load();
-    } on ApiException catch (e) {
-      if (mounted) toast(context, e.message);
-    }
   }
 
   @override
@@ -210,23 +171,10 @@ class _EventsScreenState extends State<EventsScreen> {
                                 Text('${_fmt(e['startsAt'] as String)}  →  ${_fmt(e['endsAt'] as String)}', style: plex(11.5, color: Y.muted)),
                               ]),
                             ),
-                            if (widget.isAdmin)
-                              GestureDetector(
-                                onTap: () async {
-                                  try {
-                                    await Api.i.delete('/admin/events/${e['id']}');
-                                    await _load();
-                                  } on ApiException catch (x) {
-                                    if (mounted) toast(context, x.message);
-                                  }
-                                },
-                                child: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
-                              ),
                           ]),
                         );
                       },
                     ),
-      actions: widget.isAdmin ? [IconButton(onPressed: _add, icon: const Icon(Icons.add_rounded))] : null,
     );
   }
 }

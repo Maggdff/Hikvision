@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 const params=new URL(location.href).searchParams
-const kind=document.body.dataset.game||params.get('kind')||params.get('game')||location.pathname.split('/')[2]||document.body.dataset.game
+const kind=document.body.dataset.game||params.get('kind')||params.get('game')||location.pathname.split('/')[2]
 const names:Record<string,string[]>={chess:[...'prnbqk'],ludo:['t','die'],carrom:['striker','coin'],domino:['domino'],wheel:['wheel'],'royal-gem-wheel':['royal']}
 const light=(navigator.hardwareConcurrency||2)<=4
 async function start(id:string){

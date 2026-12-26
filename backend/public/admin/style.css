@@ -5,6 +5,7 @@ body.dark dialog,
 body.dark article,
 body.dark .tile,
 body.dark input,
+body.dark textarea,
 body.dark select,
 body.dark table {
   background: #182137;
@@ -130,6 +131,7 @@ label {
   font-weight: bold;
 }
 input,
+textarea,
 button,
 select {
   font: inherit;
@@ -137,6 +139,7 @@ select {
   padding: 10px 16px;
 }
 input,
+textarea,
 select {
   width: 100%;
   margin-top: 5px;
@@ -290,5 +293,14 @@ dialog::backdrop {
     font-size: 24px;
   }
 }
+
+textarea { resize: vertical; }
+dialog { max-height: 90vh; overflow: auto; }
+dialog details { display: block; margin-bottom: 18px; }
+dialog summary { color: #634ec7; cursor: pointer; font-weight: bold; }
+body.dark summary { color: #b8d6ff; }
+dialog details div { padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog details img { display: block; border-radius: 12px; }
+dialog input[type='file'] { max-width: 100%; }
 
 .arcade-head,.arcade-card{padding:16px;border:1px solid currentColor;border-radius:12px}.arcade-head{margin-block:8px 16px}.arcade-head h2,.arcade-card h3{margin-block:0 6px}.arcade-note{border-inline-start:3px solid #b88636;padding-inline-start:9px}.arcade-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:12px}.arcade-card,.arcade-release{min-width:0;overflow-wrap:anywhere}.arcade-actions,.arcade-release{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-block:10px}.arcade-release{border-block-start:1px solid currentColor;padding-block-start:8px}.arcade-release code{direction:ltr}.arcade-registry button{min-height:40px}

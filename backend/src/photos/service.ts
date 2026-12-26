@@ -74,9 +74,9 @@ export class PhotoService {
   async set(uid: string, slot: number, bytes: unknown): Promise<Photo> {
     this.checkSlot(slot);
     if (!this.store) throw new HttpError(503, 'storage_not_configured');
-    if (!Buffer.isBuffer(bytes) || bytes.length < 1000 || bytes.length > MAX_BYTES) throw badRequest('invalid_image');
+    if (!Buffer.isBuffer(bytes) || bytes.length < 32 || bytes.length > MAX_BYTES) throw badRequest('invalid_image');
     const kind = sniff(bytes);
-    if (!kind) throw badRequest('invalid_image');
+    if (!kind || (bytes.length < 1000 && kind.ext === 'jpg' && bytes.readUInt16BE(bytes.length - 2) !== 0xffd9)) throw badRequest('invalid_image');
     if (kind.ext === 'gif' && !(await this.canGif(uid))) throw new HttpError(403, 'vip_required');
     const relative = `${uid}/${slot}-${Date.now().toString(36)}.${kind.ext}`;
     const path = this.store.pathForWrite?.(relative) ?? relative;

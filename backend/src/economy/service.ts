@@ -1,3 +1,4 @@
+import { recordGiftNotice } from '../rooms/notices.js';
 import { creditDiamondsForGift } from './diamonds.js';
 import pg from 'pg';
 import { badRequest, conflict, forbidden, notFound, paymentRequired } from '../errors.js';
@@ -127,7 +128,7 @@ export class EconomyService {
 
   async listGifts(): Promise<Gift[]> {
     const r = await this.pool.query(
-      `SELECT id, name_ar, name_en, price_coins, tier, min_vip FROM gifts WHERE active ORDER BY sort_order, price_coins`,
+      `SELECT id, name_ar, name_en, price_coins, tier, min_vip FROM gifts WHERE active AND section_id IN (SELECT id FROM gift_sections WHERE active) ORDER BY sort_order, price_coins`,
     );
     return r.rows.map((x) => ({
       id: x.id, nameAr: x.name_ar, nameEn: x.name_en, priceCoins: x.price_coins, tier: x.tier, minVip: x.min_vip ?? null,
@@ -194,7 +195,7 @@ export class EconomyService {
         throw conflict('recipient_not_on_stage');
       }
 
-      const g = await c.query('SELECT id, name_ar, name_en, price_coins, min_vip FROM gifts WHERE id = $1 AND active', [giftId]);
+      const g = await c.query('SELECT id, name_ar, name_en, price_coins, min_vip FROM gifts WHERE id = $1 AND active AND section_id IN (SELECT id FROM gift_sections WHERE active)', [giftId]);
       if (!g.rows[0]) throw notFound('gift_not_found');
       if (g.rows[0].min_vip) {
         const v = await this.vipInfo(uid);
@@ -228,6 +229,10 @@ export class EconomyService {
         `INSERT INTO room_messages(room_id, uid, body, kind, meta) VALUES ($1,$2,$3,'gift',$4) RETURNING id`,
         [roomId, uid, giftId, JSON.stringify(meta)],
       );
+      await recordGiftNotice(c, {
+        key: 'gift:' + String(txId), roomId, uid, recipientUid, giftId,
+        giftName: g.rows[0].name_ar, amount: price,
+      });
       return { ok: true as const, giftMessageId: Number(msg.rows[0].id), balance: bal - price, replayed: false };
     });
   }
@@ -241,7 +246,9 @@ export class EconomyService {
          FROM frames f
          LEFT JOIN user_frames u ON u.frame_id = f.id AND u.uid = $1
          LEFT JOIN user_equipped_frame e ON e.frame_id = f.id AND e.uid = $1
-        WHERE f.active ORDER BY f.sort_order, f.price_coins`,
+        WHERE f.active AND f.section_id IN
+          (SELECT id FROM store_sections WHERE kind='avatar' AND (active OR u.uid IS NOT NULL))
+        ORDER BY f.sort_order, f.price_coins`,
       [uid],
     );
     return r.rows.map((x) => ({
@@ -258,7 +265,7 @@ export class EconomyService {
       if ((await c.query('SELECT 1 FROM ledger_transactions WHERE idempotency_key = $1', [idem])).rowCount) {
         return { ok: true as const, balance: await this.balanceOf(c, wallet), replayed: true };
       }
-      const f = await c.query('SELECT id, price_coins, min_vip FROM frames WHERE id = $1 AND active', [frameId]);
+      const f = await c.query("SELECT f.id, f.price_coins, f.min_vip FROM frames f JOIN store_sections s ON s.id=f.section_id WHERE f.id=$1 AND f.active AND s.active", [frameId]);
       if (!f.rows[0]) throw notFound('frame_not_found');
       if (f.rows[0].min_vip) {
         const v = await this.vipInfo(uid);
@@ -314,7 +321,10 @@ export class EconomyService {
       await this.pool.query('DELETE FROM user_equipped_frame WHERE uid = $1', [uid]);
       return;
     }
-    if (!(await this.pool.query('SELECT 1 FROM user_frames WHERE uid = $1 AND frame_id = $2', [uid, frameId])).rowCount) {
+    if (!(await this.pool.query(
+      `SELECT 1 FROM user_frames u JOIN frames f ON f.id=u.frame_id
+       JOIN store_sections s ON s.id=f.section_id
+       WHERE u.uid=$1 AND f.id=$2 AND s.kind='avatar'`, [uid, frameId])).rowCount) {
       throw forbidden('frame_not_owned');
     }
     await this.pool.query(

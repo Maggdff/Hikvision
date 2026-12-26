@@ -24,6 +24,9 @@ android {
         val apiUrl = (project.findProperty("VOICEUP_API_URL") as String?)
             ?: System.getenv("VOICEUP_API_URL")
             ?: ""
+        val googleClient = System.getenv("GOOGLE_OAUTH_WEB_CLIENT_ID")?.takeIf { it.isNotBlank() }
+            ?: "764523988239-52tdnapcgo0obnu38e01h0k8vrgbgn2c.apps.googleusercontent.com"
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"" + googleClient + "\"")
         buildConfigField("String", "API_BASE_URL", "\"$apiUrl\"")
     }
 
@@ -73,6 +76,9 @@ dependencies {
 
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation(libs.firebase.firestore)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)

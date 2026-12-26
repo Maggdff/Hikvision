@@ -1,4 +1,4 @@
-import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
+import { AccessToken, DataPacket_Kind, RoomServiceClient } from 'livekit-server-sdk';
 
 export interface VoiceProvider {
   /** رمز اتصال قصير العمر؛ canPublish=true فقط لمن يجلس على مقعد. */
@@ -7,6 +7,7 @@ export interface VoiceProvider {
   muteParticipant(roomId: string, uid: string): Promise<void>;
   removeParticipant(roomId: string, uid: string): Promise<void>;
   closeRoom(roomId: string): Promise<void>;
+  notifyChatCleared?(roomId: string, message: object): Promise<void>;
   readonly publicUrl: string;
 }
 
@@ -65,5 +66,10 @@ export class LiveKitProvider implements VoiceProvider {
 
   async closeRoom(roomId: string) {
     await this.client.deleteRoom(roomId);
+  }
+
+  async notifyChatCleared(roomId: string, message: object) {
+    await this.client.sendData(roomId, Buffer.from(JSON.stringify(message)),
+      DataPacket_Kind.RELIABLE, { topic: 'room-chat-cleared' });
   }
 }

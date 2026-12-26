@@ -14,12 +14,14 @@ class ApiException implements Exception {
   /// رسالة عربية واضحة للمستخدم.
   String get message {
     switch (code) {
-      case 'insufficient_funds': return 'رصيدك لا يكفي لإرسال هذه الهدية';
+      case 'insufficient_funds': return 'رصيد العملات غير كافٍ';
       case 'unauthenticated': return 'انتهت الجلسة، سجّل الدخول مجدداً';
       case 'room_full': return 'الغرفة ممتلئة';
       case 'wrong_password': return 'كلمة مرور الغرفة غير صحيحة';
       case 'banned': return 'تم حظرك من هذه الغرفة';
       case 'already_owned': return 'تملك هذا الإطار بالفعل';
+      case 'ring_not_available': return 'تفعيل خاتم CP يتطلب امتلاك الخاتم ووجود ارتباط مقبول';
+      case 'effect_not_owned': return 'هذا التأثير غير متاح ضمن مقتنياتك';
       case 'frame_not_owned': return 'لا تملك هذا الإطار';
       case 'frame_not_found': return 'الإطار غير موجود';
       case 'chat_locked': return 'الدردشة مقفلة من المضيف';
@@ -73,6 +75,7 @@ class ApiException implements Exception {
 class Api {
   Api._();
   static final Api i = Api._();
+  void Function()? onInsufficientCoins;
   final _client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
 
   Future<Map<String, String>> _headers({String? idemKey}) async {
@@ -111,6 +114,7 @@ class Api {
         if (j is Map && j['error'] is String) code = j['error'] as String;
         if (j is Map && j['message'] is String && j['error'] == null) code = j['message'] as String;
       } catch (_) {}
+      if (code == 'insufficient_funds') onInsufficientCoins?.call();
       throw ApiException(res.statusCode, code);
     } on ApiException {
       rethrow;
@@ -126,6 +130,7 @@ class Api {
       (await _headers()).forEach(req.headers.set);
       req.headers.set('Content-Type', contentType);
       extraHeaders.forEach(req.headers.set);
+      req.contentLength = bytes.length;
       req.add(bytes);
       final res = await req.close().timeout(timeout);
       final text = await res.transform(utf8.decoder).join();

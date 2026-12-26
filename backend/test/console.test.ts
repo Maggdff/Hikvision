@@ -16,11 +16,16 @@ describe.skipIf(!url)('console', () => {
   const app = buildApp({
     pool,
     voice: { closeRoom: async () => {} } as unknown as VoiceProvider,
-    verifier: { verify: async (uid) => ({ uid, name: 'Sample', mfa: uid !== 'weak', signedAt: 1234567890 }) },
-    requireAdminMfa: true,
+    verifier: {
+      verify: async (uid) => ({
+        uid: uid === 'owner-password' ? 'owner' : uid,
+        signInProvider: uid === 'owner-password' ? 'password' : 'google.com',
+        name: 'Sample',
+        signedAt: 1234567890,
+      }),
+    },
     consoleRoles: {
       owner: 'owner',
-      weak: 'owner',
       manager: 'manager',
       accountant: 'accountant',
       moderator: 'moderator',
@@ -48,8 +53,16 @@ describe.skipIf(!url)('console', () => {
     await app.close();
     await pool.end();
   });
-  it('requires staff + second factor', async () => {
-    for (const u of ['member', 'weak']) expect((await call(u, 'admin/session')).statusCode).toBe(403);
+  it('accepts verified staff and rejects members and direct grants', async () => {
+    expect((await call('member', 'admin/session')).statusCode).toBe(403);
+    expect((await call('owner-password', 'admin/session')).statusCode).toBe(403);
+    const session = await call('owner', 'admin/session');
+    expect(session.statusCode).toBe(200);
+    expect(session.json().sections).toEqual(expect.arrayContaining(['banners', 'notices', 'giftSections', 'storeSections']));
+    for (const path of ['banners', 'room-notices']) {
+      expect((await call('manager', 'admin/' + path)).statusCode).toBe(200);
+      expect((await call('support', 'admin/' + path)).statusCode).toBe(403);
+    }
     expect((await call('owner', 'admin/grants', {}, 'POST')).statusCode).toBe(403);
   });
   const all =
@@ -75,6 +88,54 @@ describe.skipIf(!url)('console', () => {
       }
     });
   }
+  it('publishes launch destinations and navigation and restricts Play package changes to the owner', async () => {
+    const ui = 'admin/appearance/';
+    const launch = { enabled:true, title:'Welcome', bannerId:null };
+    expect((await call('manager',ui+'launch',launch)).statusCode).toBe(403);
+    expect((await call('owner',ui+'launch',{...launch,image:'javascript:alert(1)'})).statusCode).toBe(400);
+    expect((await call('owner',ui+'launch',launch)).statusCode).toBe(200);
+    const ad = (await call('member','banners')).json().banners[0];
+    expect((await call('owner',ui+'launch',{ enabled:true,bannerId:ad.id })).statusCode).toBe(200);
+    const nav={ color:'#FADE00',live:'https://example.org/icon.png' };
+    expect((await call('owner',ui+'navigation',nav)).statusCode).toBe(200);
+    expect((await call('member','appearance')).json()).toMatchObject({launch:{bannerId:ad.id},navigation:nav});
+    const pack = {product_id:'coins_test',coins:54321,usd_cents:120,sort_order:5,active:true};
+    for(const who of ['member','accountant','manager']) expect((await call(who,'admin/packages/new',pack)).statusCode).toBe(403);
+    expect((await call('owner','admin/packages/new',{...pack,coins:-1})).statusCode).toBe(400);
+    expect((await call('owner','admin/packages/new',pack)).statusCode).toBe(200);
+    expect((await call('owner','admin/packages/new',pack)).statusCode).toBe(409);
+    const list=async()=> (await call('member','recharge/packages')).json().packages as {id:string;productId:string;coins:number}[];
+    const item=(await list()).find(p=>p.productId===pack.product_id)!;
+    expect(item.coins).toBe(pack.coins);
+    expect((await call('owner','admin/packages/'+item.id,{...pack,active:false})).statusCode).toBe(200);
+    expect((await list()).some(p=>p.id===item.id)).toBe(false);
+  });
+  it('reports database readiness without exposing identities', async () => {
+    const result = await app.inject({ method: 'GET', url: '/health/public-ids' });
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toEqual({ status: 'ok' });
+  });
+  it('only the owner can assign a free ID, with immediate profile refresh and an audit trail', async () => {
+    const path = 'admin/console/users/member';
+    const { publicId: current, roomPublicId } = (await call('member', 'me')).json();
+    const other = (await call('other', 'me')).json();
+    const free = (await pool.query('SELECT n FROM generate_series(111111,111150) n EXCEPT SELECT public_id FROM public_ids LIMIT 1')).rows[0].n;
+    const data = { action: 'assignPublicId', current, publicId: free };
+    for (const role of ['member', 'manager', 'support', 'accountant', 'moderator'])
+      expect((await call(role, path, data)).statusCode).toBe(403);
+    for (const publicId of [0, 99999, 1000000, 111111.5, current])
+      expect((await call('owner', path, { ...data, publicId })).statusCode).toBe(400);
+    for (const publicId of [roomPublicId, other.publicId, other.roomPublicId])
+      expect((await call('owner', path, { ...data, publicId })).statusCode).toBe(409);
+    const saved = await call('owner', path, data);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await call('member', 'me')).json()).toMatchObject({ publicId: free, roomPublicId });
+    expect((await call('other', 'users/member/social')).json().publicId).toBe(free);
+    expect((await call('owner', 'admin/console/users?q=' + free)).json().rows).toContainEqual(
+      expect.objectContaining({ uid: 'member', public_id: free }));
+    expect((await call('owner', path, data)).statusCode).toBe(409);
+    expect((await pool.query("SELECT target FROM console_audit WHERE action='assignPublicId'")).rowCount).toBe(1);
+  });
   it('posts once under competing approvals', async () => {
     const path = 'admin/console/requests/' + randomUUID();
     const body = { action: 'request', recipient: 'member', amount: 77, reason: 'test promotion' };
@@ -119,9 +180,17 @@ describe.skipIf(!url)('console', () => {
     expect((await call('manager', put + 'contracts/new', body)).statusCode).toBe(400);
     expect((await call('manager', put + 'contracts/new', { ...body, pct: 12.75 })).statusCode).toBe(200);
     expect(
-      (await call('manager', put + 'banners/new', { title: 'Test', active: true, sortOrder: 1 })).statusCode,
+      (await call('manager', put + 'banners/new', {
+        title: 'Test', subtitle: 'Banner details', active: true, sortOrder: 1,
+      })).statusCode,
     ).toBe(200);
-    expect((await call('member', 'banners')).body).toContain('Test');
+    const banner = (await call('member', 'banners')).json().banners
+      .find((entry: { title: string }) => entry.title === 'Test');
+    expect(banner).toMatchObject({ id: expect.any(Number), subtitle: 'Banner details' });
+    expect((await call('member', 'banners/' + banner.id)).json()).toMatchObject({
+      pageTitle: 'Test',
+      pageBody: 'Banner details',
+    });
   });
   it('enforces and revokes account ban', async () => {
     const base = 'admin/console/sanctions/';
@@ -141,6 +210,22 @@ describe.skipIf(!url)('console', () => {
     expect((await call('support', path, { action: 'assign' })).statusCode).toBe(200);
     expect((await call('manager', path, { resolution: 'bad' })).statusCode).toBe(409);
     expect((await call('support', path, { resolution: 'done' })).statusCode).toBe(200);
+  });
+  it('credits the selected wallet once, only for owner, with an immutable receipt', async () => {
+    const path = 'admin/console/users/customer';
+    const {publicId:current,roomPublicId} = (await call('customer','me')).json();
+    const body = {action:'ownerCredit', current, amount:349, reason:'manual recharge', requestId:randomUUID()};
+    for (const role of ['manager','accountant','customer','owner-password'])
+      expect((await call(role,path,body)).statusCode).toBe(403);
+    for (const amount of [-1,0,1.2,1000001])
+      expect((await call('owner',path,{...body,amount})).statusCode).toBe(400);
+    expect((await call('owner',path,{...body,current:roomPublicId})).statusCode).toBe(409);
+    const pair = await Promise.all([1,2].map(()=>call('owner',path,body)));
+    expect(pair.map(r=>r.statusCode).sort()).toEqual([200,409]);
+    expect((await call('customer','wallet')).json().balance).toBe(349);
+    const audit = await pool.query("SELECT target FROM console_audit WHERE action='ownerCredit'");
+    expect(audit.rowCount).toBe(1);
+    expect(JSON.parse(audit.rows[0].target)).toMatchObject({recipient:'customer',amount:349,reason:body.reason});
   });
   it('blocks a revoked staff session', async () => {
     expect(

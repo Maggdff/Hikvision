@@ -22,7 +22,7 @@ const db=new PGlite();
 const pool={query:(...x)=>db.query(...x).then(r=>({...r,rowCount:r.rows.length||r.affectedRows||0})),
 connect:async()=>({query:(...x)=>pool.query(...x),release(){}})};
 await db.exec('CREATE TABLE rooms(id uuid PRIMARY KEY); CREATE TABLE dm_blocks(blocker_uid text,blocked_uid text);');
-for (const basename of ['001_ledger','013_games','015_game_kinds','017_public_games','039_private_games','042_arcade_registry','043_arcade_launch_grants','044_arcade_sessions'])
+for (const basename of ['001_ledger','013_games','015_game_kinds','017_public_games','039_private_games','050_arcade_registry','051_arcade_launch_grants','052_arcade_sessions'])
   await db.exec(await readFile(join(root,'backend/migrations',basename+'.sql'),'utf8'));
 await db.exec(`INSERT INTO arcade_games(slug,engine_kind,title) VALUES ('wheel','wheel','Wheel');
  INSERT INTO arcade_releases(game_slug,version,sdk_version,entry_path,sha256,created_by)

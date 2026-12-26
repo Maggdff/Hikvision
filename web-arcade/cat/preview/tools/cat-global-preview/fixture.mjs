@@ -10,6 +10,11 @@ export async function createFixture({now,clock,draw=()=>randomInt(0x100000000)/0
   let clockMs=now??Date.now();
   const ms=clock??(()=>clockMs);
   await db.exec('CREATE TABLE rooms(id uuid PRIMARY KEY)');
+  // Isolated tables for the win notice hooks added in main. No active rule.
+  await db.exec(`CREATE TABLE room_presence(uid text,room_id uuid,last_seen timestamptz);
+    CREATE TABLE user_vip(uid text,entry_mode text,expires_at timestamptz);
+    CREATE TABLE room_notice_rules(id serial,kind text,active boolean,min_win integer,priority integer,asset_path text);
+    CREATE TABLE room_notices(source_key text UNIQUE,room_id uuid,kind text,actor_uid text,amount integer,asset_path text,created_at timestamptz);`);
   for(const name of ['001_ledger','013_games','015_game_kinds','016_game_coins','017_public_games']){
     await db.exec(await readFile(new URL('../../backend/migrations/'+name+'.sql',import.meta.url),'utf8'));
   }

@@ -72,8 +72,8 @@ describe.skipIf(!url && !pgliteModule)('PostgreSQL launch grant SQL', () => {
         return { rows: result.rows, rowCount: result.affectedRows ?? result.rows.length };
       } } as Database;
     }
-    await execute(migration('042_arcade_registry'));
-    await execute(migration('043_arcade_launch_grants'));
+    await execute(migration('050_arcade_registry'));
+    await execute(migration('051_arcade_launch_grants'));
     await database.query(
       'INSERT INTO arcade_games(slug, engine_kind, title) VALUES ($1, $1, $2)', [audience.gameId, 'Golden Dragon'],
     );

@@ -9,8 +9,7 @@ import '../core/icons.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
 import '../core/vip_styles.dart';
-import 'admin_catalog_screen.dart';
-import 'room_reports.dart';
+import 'login_methods.dart';
 import 'edit_profile_screen.dart';
 import 'games_hub_screen.dart';
 import 'moments_screen.dart';
@@ -36,12 +35,11 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   final uid = FirebaseAuth.instance.currentUser!.uid;
-  String name = '', username = '';
+  String name = '', publicId = '';
   int? balance, followers, following, visitors, friends;
   int diamonds = 0;
   LevelInfo? wealth, charm;
   String? frame;
-  bool isAdmin = false;
   String? error;
   bool loading = true;
   bool _loaded = false; // أول تحميل فقط يعرض مؤشر التحميل؛ التحديثات اللاحقة تبقي المحتوى ثابتاً بلا وميض
@@ -58,7 +56,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final d = await FirebaseFirestore.instance.collection('users').doc(uid).get();
       final m = d.data();
       name = (m?['displayName'] ?? '') as String;
-      username = (m?['username'] ?? '') as String;
       Profiles.invalidate(uid);
       await Profiles.get(uid);
       VipStyles.invalidate(uid);
@@ -66,6 +63,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final w = await Api.i.get('/wallet') as Map;
       final lv = await Api.i.get('/levels') as Map;
       final so = await Api.i.get('/users/$uid/social') as Map;
+      publicId = so['publicId']?.toString() ?? '';
       final me = await Api.i.get('/me') as Map;
       final st = await Api.i.get('/users/$uid/stats') as Map;
       try {
@@ -81,7 +79,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         followers = (so['followers'] as num).toInt();
         following = (so['followingCount'] as num).toInt();
         frame = me['frame'] as String?;
-        isAdmin = (me['isAdmin'] ?? false) as bool;
         loading = false;
         _loaded = true;
       });
@@ -99,19 +96,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       toast(context, msg);
     } else {
       setState(() { error = msg; loading = false; });
-    }
-  }
-
-  /// منح عملات تجريبية لحسابي عبر مسار المنح الإداري الموجود (يمرّ بالدفتر ويتطلب ADMIN_UIDS).
-  Future<void> _testCoins() async {
-    try {
-      final r = await Api.i.post('/admin/grants',
-          body: {'uid': uid, 'amount': 50000, 'reason': 'عملات تجريبية للاختبار'}, idemKey: Api.newKey()) as Map;
-      if (!mounted) return;
-      setState(() => balance = (r['balance'] as num).toInt());
-      toast(context, 'تمت إضافة 50,000 عملة تجريبية');
-    } on ApiException catch (e) {
-      if (mounted) toast(context, e.message);
     }
   }
 
@@ -143,9 +127,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     stops: [0, .38, .75],
   );
 
-  static const _shadow = [BoxShadow(color: Color(0x120F2A1F), blurRadius: 16, offset: Offset(0, 5))];
+  static const _shadow = [BoxShadow(color: Color(0x140F2A1F), blurRadius: 18, offset: Offset(0, 6))];
 
-  BoxDecoration get _cardDeco => BoxDecoration(color: Y.card, borderRadius: BorderRadius.circular(16), boxShadow: _shadow);
+  BoxDecoration get _cardDeco => BoxDecoration(
+        color: Y.card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Y.line),
+        boxShadow: _shadow,
+      );
 
   TextStyle _k(double s, {Color? c}) => kufi(s, color: c ?? _ink);
   TextStyle _p(double s, {FontWeight w = FontWeight.w400, Color? c}) => plex(s, w: w, color: c ?? _ink);
@@ -196,7 +185,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       );
 
-  Widget _tile(IconData icon, Color bg, Color fg, String label, VoidCallback onTap) => Expanded(
+  Widget _tile(String iconPath, Color bg, Color fg, String label, VoidCallback onTap) => Expanded(
         child: GestureDetector(
           onTap: onTap,
           behavior: HitTestBehavior.opaque,
@@ -204,7 +193,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Container(
               width: 48, height: 48,
               decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(15)),
-              child: Icon(icon, size: 26, color: fg),
+              child: Center(child: Icn(iconPath, size: 26, color: fg)),
             ),
             const SizedBox(height: 6),
             SizedBox(
@@ -226,7 +215,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ]),
       );
 
-  Widget _row(IconData icon, Color fg, String label, {Widget? trailing, VoidCallback? onTap}) => GestureDetector(
+  Widget _row(String iconPath, Color fg, String label, {Widget? trailing, VoidCallback? onTap}) => GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: ConstrainedBox(
@@ -234,7 +223,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
             child: Row(children: [
-              Icon(icon, size: 26, color: fg),
+              Icn(iconPath, size: 26, color: fg),
               const SizedBox(width: 14),
               Expanded(child: Text(label, style: _p(15.5, w: FontWeight.w600, c: Y.ink))),
               if (trailing != null) ...[const SizedBox(width: 8), trailing, const SizedBox(width: 10)],
@@ -255,8 +244,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
 
   Future<void> _edit() async {
-    final ok = await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditProfileScreen()));
-    if (ok == true) _load();
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const EditProfileScreen()));
+    if (mounted) _load();
   }
 
   Future<void> _open(Widget screen) async {
@@ -288,7 +277,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Container(
                     width: 30, height: 30,
                     decoration: BoxDecoration(color: Y.mint, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2.5)),
-                    child: const Icon(Icons.edit_rounded, size: 15, color: Colors.white),
+                    child: const Center(child: Icn(Ic.edit, size: 14, color: Colors.white)),
                   )),
                 ),
               ]),
@@ -302,12 +291,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 6),
             GestureDetector(
               onTap: () {
-                Clipboard.setData(ClipboardData(text: username));
+                if (publicId.isEmpty) return;
+                Clipboard.setData(ClipboardData(text: publicId));
                 toast(context, 'تم نسخ المعرّف');
               },
               behavior: HitTestBehavior.opaque,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Flexible(child: Text('ID:$username', textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis, style: _p(14, c: Y.muted))),
+                Flexible(child: Text(publicId.isEmpty ? 'ID: —' : 'ID: $publicId', textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis, style: _p(14, c: Y.muted))),
                 const SizedBox(width: 6),
                 const Icon(Icons.copy_rounded, size: 16, color: Y.muted),
               ]),
@@ -337,7 +327,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: GestureDetector(
                     onTap: () => _open(const SettingsScreen()),
                     behavior: HitTestBehavior.opaque,
-                    child: const Padding(padding: EdgeInsets.all(10), child: Icon(Icons.settings_outlined, size: 27, color: Y.ink)),
+                    child: const Padding(padding: EdgeInsets.all(10), child: Icn(Ic.settings, size: 27, color: Y.ink)),
                   ),
                 ),
               ),
@@ -360,42 +350,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ]),
               const SizedBox(height: 8),
               _shortcutsCard([
-                _tile(Icons.storefront_rounded, const Color(0xFFFFE3EF), const Color(0xFFFF4D8D), 'المتجر', () => _open(const StoreScreen())),
-                _tile(Icons.checkroom_rounded, const Color(0xFFE0F2FF), const Color(0xFF2B8CE6), 'مظهري', () => _open(const MyLookScreen())),
-                _tile(Icons.sports_esports_rounded, const Color(0xFFFFE0F7), const Color(0xFFB04DE0), 'ألعاب',
+                _tile(Ic.store, const Color(0xFFFFE3EF), const Color(0xFFFF4D8D), 'المتجر', () => _open(const StoreScreen())),
+                _tile(Ic.shirt, const Color(0xFFE0F2FF), const Color(0xFF2B8CE6), 'مظهري', () => _open(const MyLookScreen())),
+                _tile(Ic.game, const Color(0xFFFFE0F7), const Color(0xFFB04DE0), 'ألعاب',
                     () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: Scaffold(backgroundColor: Y.bg, appBar: AppBar(backgroundColor: Y.bg, elevation: 0, iconTheme: const IconThemeData(color: Y.ink)), body: const GamesHubScreen()))))),
-                _tile(Icons.edit_note_rounded, const Color(0xFFE3F8EE), Y.mintDark, 'تعديل البيانات', _edit),
+                _tile(Ic.edit, const Color(0xFFE3F8EE), Y.mintDark, 'تعديل البيانات', _edit),
               ], [
-                _tile(Icons.workspace_premium_rounded, const Color(0xFF2A2F3F), const Color(0xFFE9C97A), 'VIP', () => _open(const VipScreen())),
-                _tile(Icons.photo_library_outlined, const Color(0xFFE6E9FF), const Color(0xFF5B6CFF), 'لحظاتي', () => Navigator.push(context, MaterialPageRoute(builder: (_) => MomentsScreen(uid: uid)))),
-                _tile(Icons.task_alt_rounded, const Color(0xFFFFF0D6), const Color(0xFFF59E0B), 'المهام اليومية', () => _open(const TasksScreen())),
-                _tile(Icons.card_giftcard_rounded, const Color(0xFFFFE9D6), const Color(0xFFF97316), 'مركز الدعوات', () => _open(const InviteScreen())),
+                _tile(Ic.crown, const Color(0xFF2A2F3F), const Color(0xFFE9C97A), 'VIP', () => _open(const VipScreen())),
+                _tile(Ic.moments, const Color(0xFFE6E9FF), const Color(0xFF5B6CFF), 'لحظاتي', () => Navigator.push(context, MaterialPageRoute(builder: (_) => MomentsScreen(uid: uid)))),
+                _tile(Ic.tasks, const Color(0xFFFFF0D6), const Color(0xFFF59E0B), 'المهام اليومية', () => _open(const TasksScreen())),
+                _tile(Ic.gift, const Color(0xFFFFE9D6), const Color(0xFFF97316), 'مركز الدعوات', () => _open(const InviteScreen())),
               ]),
               const SizedBox(height: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 decoration: _cardDeco,
                 child: Column(children: [
-                  _row(Icons.workspace_premium_outlined, const Color(0xFFFF5C8A), 'مستوى الثروة', trailing: _lvl(wealth?.level ?? 1, Y.mint)),
+                  _row(Ic.crown, const Color(0xFFFF5C8A), 'مستوى الثروة', trailing: _lvl(wealth?.level ?? 1, Y.mint)),
                   _divider,
-                  _row(Icons.favorite_border_rounded, const Color(0xFF8E7CF0), 'مستوى الجاذبية', trailing: _lvl(charm?.level ?? 1, const Color(0xFFFF5C8A))),
+                  _row(Ic.heart, const Color(0xFF8E7CF0), 'مستوى الجاذبية', trailing: _lvl(charm?.level ?? 1, const Color(0xFFFF5C8A))),
                   _divider,
                   // وظائف كانت موجودة كبلاطات؛ نُقلت إلى القائمة دون حذف.
-                  _row(Icons.groups_rounded, const Color(0xFF14A38B), 'العائلة', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FamilyScreen()))),
+                  _row(Ic.family, const Color(0xFF14A38B), 'العائلة', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FamilyScreen()))),
                   _divider,
-                  _row(Icons.insights_rounded, const Color(0xFF3B82F6), 'مركز المضيف', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HostCenterScreen()))),
+                  _row(Ic.insights, const Color(0xFF3B82F6), 'مركز المضيف', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HostCenterScreen()))),
                   _divider,
-                  _row(Icons.celebration_rounded, const Color(0xFFEC4899), 'الفعاليات', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EventsScreen(isAdmin: isAdmin)))),
+                  _row(Ic.events, const Color(0xFFEC4899), 'الفعاليات', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EventsScreen()))),
                   _divider,
-                  _row(Icons.power_settings_new_rounded, Colors.redAccent, 'تسجيل الخروج', onTap: _signOut),
-                  if (isAdmin) ...[
-                    _divider,
-                    _row(Icons.flag_outlined, Y.sub, 'بلاغات الغرف', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RoomReportQueue()))),
-                    _divider,
-                    _row(Icons.card_giftcard_rounded, Y.gold, 'عملات تجريبية (50,000)', onTap: _testCoins),
-                    _divider,
-                    _row(Icons.tune_rounded, Y.sub, 'إدارة المحتوى (هدايا، إطارات، سمات، موسيقى)', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminCatalogScreen()))),
-                  ],
+                  _row(Ic.power, Colors.redAccent, 'تسجيل الخروج', onTap: _signOut),
+                  _divider,
+                  _row(Ic.link, Y.sub, 'طرق تسجيل الدخول',
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LinkedLoginMethodsScreen()))),
                 ]),
               ),
             ],

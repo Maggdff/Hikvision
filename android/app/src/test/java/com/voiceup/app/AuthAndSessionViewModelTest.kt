@@ -32,11 +32,10 @@ class AuthAndSessionViewModelTest {
         val flow = MutableStateFlow(initial)
         var failWith: AuthError? = null
         override val authState = flow
-        override suspend fun signIn(email: String, password: String) {
+        override suspend fun signInWithGoogle(idToken: String) {
             failWith?.let { throw AuthException(it) }
-            flow.value = AuthUser("u1", email)
+            flow.value = AuthUser("u1", null)
         }
-        override suspend fun signUp(email: String, password: String) = signIn(email, password)
         override fun signOut() { flow.value = null }
     }
 
@@ -51,19 +50,21 @@ class AuthAndSessionViewModelTest {
 
     private val profile = UserProfile("u1", "ali", "Ali", "")
 
-    @Test fun invalidEmailBlocksSubmit() {
-        val vm = AuthViewModel(FakeAuth()).apply { onEmail("nope"); onPassword("12345678"); submit() }
-        assertEquals(AuthError.InvalidEmail, vm.state.value.error)
+    @Test fun emptyGoogleTokenIsRejected() {
+        val vm = AuthViewModel(FakeAuth())
+        vm.submit("")
+        assertEquals(AuthError.InvalidCredentials, vm.state.value.error)
     }
 
-    @Test fun shortPasswordBlocksSignUp() {
-        val vm = AuthViewModel(FakeAuth()).apply { toggleMode(); onEmail("a@b.co"); onPassword("123"); submit() }
-        assertEquals(AuthError.WeakPassword, vm.state.value.error)
+    @Test fun googleSignInUpdatesSession() {
+        val auth = FakeAuth()
+        AuthViewModel(auth).submit("test-token")
+        assertEquals("u1", auth.flow.value?.uid)
     }
 
     @Test fun authFailureIsReported() {
         val auth = FakeAuth().apply { failWith = AuthError.InvalidCredentials }
-        val vm = AuthViewModel(auth).apply { onEmail("a@b.co"); onPassword("12345678"); submit() }
+        val vm = AuthViewModel(auth).apply { submit("test-token") }
         assertEquals(AuthError.InvalidCredentials, vm.state.value.error)
         assertEquals(false, vm.state.value.loading)
     }

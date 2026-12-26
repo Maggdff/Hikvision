@@ -1,16 +1,21 @@
 import { renderArcade } from './arcade.js';
 const $ = (s) => document.querySelector(s);
-const login = $('#login'),
-  content = $('#content'),
+const content = $('#content'),
   notice = $('#notice'),
   dialog = $('dialog'),
   editor = $('#editor');
+import { appearancePanel, publishingEditor, productEditor } from './publishing.js';
 const tabs = {
+  appearance: 'إعلان الدخول والشريط السفلي',
   home: 'نظرة عامة',
   arcade: 'ألعاب الويب',
   reports: 'بلاغات الغرف',
   gifts: 'الهدايا',
-  frames: 'الإطارات',
+  giftSections: 'أقسام الهدايا',
+  frames: 'منتجات المتجر',
+  storeSections: 'أقسام المتجر',
+  banners: 'الإعلانات',
+  notices: 'إشعارات الغرف',
   themes: 'خلفيات الغرف',
   tracks: 'الموسيقى',
   vip: 'عضويات VIP',
@@ -23,8 +28,8 @@ let role,
   allowed = [],
   refresh;
 $('#mode').onclick = () => document.body.classList.toggle('dark');
-setup(api, () => show(page, 'تم الحفظ'));
-const routes = { reports: 'admin/room-reports', settings: 'admin/settings', vip: 'vip', events: 'events' };
+setup(api, (message) => show(page, message || 'تم الحفظ'));
+const routes = { banners: 'admin/banners', notices: 'admin/room-notices', reports: 'admin/room-reports', settings: 'admin/settings', vip: 'vip', events: 'events' };
 const settings = {
   follow_limit: 'حد المتابعة',
   friend_limit: 'حد الأصدقاء',
@@ -71,19 +76,25 @@ function logout(reason = '') {
   content.replaceChildren();
   $('#panel').hidden = true;
   $('#gate').hidden = false;
-  login.reset();
+  $('#google-login').hidden = false;
+  globalThis.google?.accounts.id.disableAutoSelect();
   $('output').textContent = reason;
 }
 $('#logout').onclick = () => logout();
-async function api(path, method = 'GET', body) {
+async function api(path, method = 'GET', body, requestId) {
+  const binary = body instanceof Blob;
   const session = token;
   if (!session) throw Error('سجّل الدخول');
   const res = await fetch('/v1/' + path, {
     method,
     redirect: 'error',
     cache: 'no-store',
-    headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': body instanceof Blob ? 'application/octet-stream' : 'application/json' } : {}) },
-    body: body instanceof Blob ? body : JSON.stringify(body),
+    headers: {
+      Authorization: 'Bearer ' + token,
+      ...(body ? { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' } : {}),
+      ...(requestId ? { 'Idempotency-Key': requestId } : {}),
+    },
+    body: binary ? body : JSON.stringify(body),
   });
   if (session !== token) throw Error('انتهت الجلسة');
   if (path.startsWith('admin/arcade') && !res.ok && res.status!==401) {
@@ -96,6 +107,28 @@ async function api(path, method = 'GET', body) {
     logout(msg);
     throw Error(msg);
   }
+  if (!res.ok && path.startsWith('admin/console/users/')) {
+    const { error } = await res.json().catch(() => ({}));
+    throw Error(({
+      duplicate_grant: 'سُجّل هذا الطلب سابقًا. راجع الرصيد وسجل التدقيق قبل إنشاء طلب آخر.',
+      public_id_taken: 'الرقم محجوز لمستخدم أو غرفة. اختر رقمًا آخر.',
+      stale_public_id: 'تغيّر رقم المستخدم. حدّث القائمة وحاول مجددًا.',
+      unchanged_id: 'أدخل رقمًا مختلفًا عن الرقم الحالي.',
+      invalid_number: body?.action === 'ownerCredit' ? 'أدخل من 1 إلى 1,000,000 كوينز' : 'أدخل ستة أرقام تبدأ برقم غير الصفر.',
+    })[error] || 'تعذّر تنفيذ العملية. راجع البيانات وحاول مجددًا.');
+  }
+  if (res.status === 409 && path.startsWith('admin/packages/')) throw Error('معرّف Google Play مستخدم أو تغيّرت الباقة.');
+  if (!res.ok && path === 'admin/appearance/upload') throw Error('تعذّر رفع الصورة. اختر PNG أو JPG أو WebP أو أدخل رابط HTTPS.');
+  if (!res.ok && path.startsWith('admin/frames/')) {
+    const { error } = await res.json().catch(() => ({}));
+    const messages = {
+      storage_not_configured: 'التخزين غير مهيأ. استخدم رابط HTTPS للمنتج.',
+      storage_failed: 'تعذّر رفع الملف. تحقق من إعدادات التخزين أو استخدم رابطًا.',
+      invalid_store_asset: 'تحقق من ملف SVGA أو مساره.',
+      product_exists: 'معرّف المنتج مستخدم. اختر معرّفًا مختلفًا.',
+    };
+    throw Error(messages[error] || 'تعذّر حفظ المنتج. تحقق من البيانات وحاول مجددًا.');
+  }
   if (!res.ok)
     throw Error(
       res.status === 400
@@ -106,54 +139,66 @@ async function api(path, method = 'GET', body) {
     );
   return res.status === 204 ? null : res.json();
 }
-login.onsubmit = async (e) => {
-  e.preventDefault();
-  const submit = $('#login button');
-  submit.disabled = true;
-  $('output').textContent = 'جارٍ التحقق…';
+const googleButton = $('#google-login');
+const retry = $('#retry-login');
+function loadGoogle() {
+  if (globalThis.google?.accounts?.id) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = el('script');
+    script.src = 'https://accounts.google.com/gsi/client?hl=ar';
+    script.onload = resolve;
+    script.onerror = () => reject(Error('تعذّر تحميل تسجيل الدخول عبر Google'));
+    document.head.append(script);
+  });
+}
+async function prepareLogin() {
+  retry.hidden = true;
+  $('output').textContent = 'جارٍ تجهيز تسجيل الدخول…';
   try {
-    const config = await fetch('/api/config', { cache: 'no-store' });
-    if (!config.ok) {
-      const data=await config.json();
-      throw Error(data.error==='database_not_configured'?'قاعدة اختبار اللوحة غير مهيأة في Vercel':'لم يكتمل إعداد Firebase في Vercel');
+    const response = await fetch('/api/config', { cache: 'no-store' });
+    const { key, googleClientId, error } = await response.json();
+    if (!response.ok || !key || !googleClientId) {
+      throw Error(error === 'database_not_configured' ? 'قاعدة البيانات غير مهيأة' : 'تحقق من إعدادات Google وFirebase');
     }
-    const { key } = await config.json();
+    await loadGoogle();
+    const provider = globalThis.google.accounts.id;
+    provider.initialize({
+      client_id: googleClientId,
+      callback: (result) => signIn(key, result.credential),
+      auto_select: false,
+    });
+    googleButton.replaceChildren();
+    provider.renderButton(googleButton, { theme: 'outline', size: 'large', locale: 'ar', text: 'signin_with' });
+    $('output').textContent = '';
+  } catch (err) {
+    $('output').textContent = err.message;
+    retry.hidden = false;
+  }
+}
+retry.onclick = prepareLogin;
+prepareLogin();
+
+async function signIn(key, credential) {
+  if (googleButton.hidden || !credential) return;
+  googleButton.hidden = true;
+  $('output').textContent = 'جارٍ التحقق من صلاحيات الإدارة…';
+  try {
     const res = await fetch(
-      'https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + encodeURIComponent(key),
+      'https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=' + encodeURIComponent(key),
       {
         method: 'POST',
         redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: login.elements.email.value.trim(),
-          password: login.elements.password.value,
+          requestUri: document.location.origin + '/admin/',
+          postBody: new URLSearchParams({ id_token: credential, providerId: 'google.com' }).toString(),
           returnSecureToken: true,
+          autoCreate: false,
         }),
       },
     );
-    let data = await res.json();
-    if (data.mfaPendingCredential) {
-      const factor = data.mfaInfo?.find((x) => x.totpInfo);
-      if (!factor) throw Error('يلزم تسجيل تطبيق المصادقة في Firebase');
-      const verificationCode = prompt('رمز تطبيق المصادقة المكوّن من ستة أرقام');
-      if (!/^\d{6}$/.test(verificationCode || '')) throw Error('رمز غير صالح');
-      const second = await fetch(
-        'https://identitytoolkit.googleapis.com/v2/accounts/mfaSignIn:finalize?key=' +
-          encodeURIComponent(key),
-        {
-          method: 'POST',
-          redirect: 'error',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mfaPendingCredential: data.mfaPendingCredential,
-            mfaEnrollmentId: factor.mfaEnrollmentId,
-            totpVerificationInfo: { verificationCode },
-          }),
-        },
-      );
-      data = await second.json();
-    }
-    if (!data.idToken) throw Error('تعذّر الدخول. تحقق من الحساب وإعدادات Firebase');
+    const data = await res.json();
+    if (!res.ok || !data.idToken) throw Error('تعذّر الدخول. استخدم حساب Google المرتبط بحساب الإدارة.');
     token = data.idToken;
     const session = await api('admin/session');
     role = session.role;
@@ -166,11 +211,8 @@ login.onsubmit = async (e) => {
     show('home');
   } catch (err) {
     logout(err instanceof TypeError ? 'تعذّر الاتصال بالخدمة' : err.message);
-  } finally {
-    login.elements.password.value = '';
-    submit.disabled = false;
   }
-};
+}
 for (const [k, title] of Object.entries(tabs)) {
   const b = btn(title, () => show(k));
   b.dataset.key = k;
@@ -199,10 +241,14 @@ async function show(k, msg = '') {
         const rows =
           { reports: reports?.reports, vip: vip?.levels, events: events?.events }[key] ?? catalog?.[key];
         const tile = btn(tabs[key], () => show(key), 'tile');
-        tile.append(el('b', rows?.length ?? (extra[key] ? '←' : 'غير متاح')));
+        tile.append(el('b', rows?.length ?? (extra[key] || ['appearance', 'notices', 'banners', 'settings'].includes(key) ? '←' : 'غير متاح')));
         grid.append(tile);
       }
       content.append(grid);
+    } else if (k === 'appearance') {
+      const [data, ads] = await Promise.all([api('appearance'), api(allowed.includes('banners') ? 'admin/banners' : 'banners')]);
+      if (request !== rev) return;
+      appearancePanel(content,api,data,ads.banners);
     } else if (k === 'arcade') {
       await renderArcade(content, {api,role,modal,current:()=>request===rev});
     } else if (extra[k]) {
@@ -222,15 +268,21 @@ async function show(k, msg = '') {
             ? Object.entries(data.settings)
                 .filter(([id]) => Object.hasOwn(settings, id))
                 .map(([id, value]) => ({ id, value, title: settings[id] }))
-            : data[k];
-      list(k, rows, data.perkCatalog, data.assetsBaseUrl);
+            : k === 'notices' ? data.rules : data[k];
+      list(k, rows, data);
     }
     notice.textContent = msg;
   } catch (err) {
     if (request === rev) notice.textContent = err.message + ' · حاول التحديث';
   }
 }
-function list(k, rows, perks, assetsBaseUrl) {
+function list(k, rows, data) {
+  const publishing = k === 'notices' || k === 'banners';
+  function openEditor(row) {
+    if (k === 'frames') return productEditor(api, row, data);
+    if (publishing) return publishingEditor(k, api, row, data);
+    return edit(k, row, rows, data.assetsBaseUrl, data);
+  }
   const tools = el('div', null, 'tools'),
     search = el('input'),
     results = el('div');
@@ -243,15 +295,27 @@ function list(k, rows, perks, assetsBaseUrl) {
     filter.onchange=()=>search.oninput();
     tools.append(filter);
   }
-  if (!routes[k] || k === 'events') tools.append(btn('إضافة +', () => edit(k, {}, rows,assetsBaseUrl)));
+  const sectionFilter = el('select');
+  if (k === 'frames') {
+    sectionFilter.setAttribute('aria-label', 'تصفية حسب القسم');
+    sectionFilter.add(new Option('كل الأقسام', ''));
+    for (const section of data.storeSections) {
+      if (section.kind !== 'home') sectionFilter.add(new Option(section.nameAr, section.id));
+    }
+    sectionFilter.onchange = () => search.oninput();
+    tools.append(sectionFilter, btn('إضافة منتج', () => openEditor({ sectionId: sectionFilter.value })));
+  } else if (publishing || !routes[k] || k === 'events') {
+    tools.append(btn(k === 'storeSections' ? 'إضافة قسم' : 'إضافة +', () => openEditor({})));
+  }
   content.append(tools, results);
   search.oninput = () => {
     results.replaceChildren();
     for (const r of rows) {
+      if (sectionFilter.value && r.sectionId !== sectionFilter.value) continue;
       if(filter.value && String(r.active)!==filter.value)continue;
-      const title = r.nameAr || r.title || 'VIP ' + r.level;
+      const title = r.nameAr || r.title || r.name || 'VIP ' + r.level;
       const date = (t) => new Date(t).toLocaleString('ar');
-      const detail =
+      let detail =
         k === 'reports'
           ? [r.roomId, r.reason, r.note, date(r.createdAt)].join('\n')
           : k === 'events'
@@ -266,6 +330,19 @@ function list(k, rows, perks, assetsBaseUrl) {
                 ]
                   .filter(Boolean)
                   .join(' · ');
+      const active = r.active ? 'مفعّل' : 'متوقف';
+      if (k === 'banners') {
+        detail = [active, r.targetUrl || r.pageTitle, 'الترتيب ' + r.sortOrder,
+          r.startsAt && 'من ' + date(r.startsAt), r.endsAt && 'إلى ' + date(r.endsAt)].filter(Boolean).join(' · ');
+      }
+      if (k === 'notices') {
+        detail = [active, r.kind === 'win' ? 'ربح ' + r.minWin + ' عملة' : r.giftName,
+          'الأولوية ' + r.priority, r.assetPath].join(' · ');
+      }
+      if (r.sectionId) {
+        const sections = k === 'gifts' ? data.giftSections : data.storeSections;
+        detail += ' · ' + (sections?.find((section) => section.id === r.sectionId)?.nameAr || r.sectionId);
+      }
       if (
         !(title + ' ' + detail + ' ' + (r.nameEn || ''))
           .toLowerCase()
@@ -292,8 +369,11 @@ function list(k, rows, perks, assetsBaseUrl) {
         card.append(
           btn('حذف', () => modal('حذف فعالية «' + title + '»؟', () => api('admin/events/' + r.id, 'DELETE'))),
         );
-      else card.append(btn('تعديل', () => edit(k, r, rows,assetsBaseUrl)));
-      if (k === 'vip') card.append(btn('الامتيازات', () => editPerks(r, perks), 'secondary'));
+      else card.append(btn('تعديل', () => openEditor(r)));
+      if (k === 'storeSections' && r.kind !== 'home') {
+        card.append(btn('إضافة منتج', () => productEditor(api, { sectionId: r.id }, data), 'secondary'));
+      }
+      if (k === 'vip') card.append(btn('الامتيازات', () => editPerks(r, data.perkCatalog), 'secondary'));
       results.append(card);
     }
     if (!results.childElementCount)

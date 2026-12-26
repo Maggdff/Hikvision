@@ -12,21 +12,12 @@
         <h1>مركز الإدارة</h1>
         <p>إدارة محتوى الغرف والعضويات ومراجعة البلاغات</p>
       </section>
-      <form id="login">
+      <section id="login">
         <h2>دخول المشرفين</h2>
-        <label
-          >البريد الإلكتروني<input name="email" type="email" dir="ltr" autocomplete="username" required
-        /></label>
-        <label
-          >كلمة المرور<input
-            name="password"
-            type="password"
-            dir="ltr"
-            autocomplete="current-password"
-            required
-        /></label>
-        <button>تسجيل الدخول</button><output role="alert"></output>
-      </form>
+        <div id="google-login"></div>
+        <button type="button" id="retry-login" hidden>إعادة المحاولة</button>
+        <output role="alert"></output>
+      </section>
     </main>
     <main id="panel" hidden>
       <aside>

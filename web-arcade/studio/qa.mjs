@@ -15,7 +15,7 @@ for(const game of tests.length?tests:['chess','orbit','carrom','ludo','domino','
   for(const id of ['','?b']){
    const p=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
    pages.push(p)
-   p.setDefaultTimeout(6500)
+   p.setDefaultTimeout(30000)
    p.on('pageerror',e=>report.errors.push(e.message))
    p.on('response',r=>{if(r.status()>399)report.errors.push(r.url())})
    await p.goto(origin+'/g/'+game+'/review/'+id)

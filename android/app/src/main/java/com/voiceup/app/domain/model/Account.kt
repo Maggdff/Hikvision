@@ -21,7 +21,7 @@ data class ProfileDraft(
     val birthDate: LocalDate,
 )
 
-enum class AuthError { InvalidCredentials, EmailInUse, WeakPassword, InvalidEmail, Network, NotEnabled, Unknown }
+enum class AuthError { InvalidCredentials, EmailInUse, Network, NotEnabled, Unknown }
 
 /** detail: رمز/وصف تقني للمطوّر (مثل ERROR_OPERATION_NOT_ALLOWED)، لا يحوي بيانات المستخدم. */
 class AuthException(val error: AuthError, val detail: String? = null) : Exception(error.name)

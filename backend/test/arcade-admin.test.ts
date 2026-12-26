@@ -30,9 +30,11 @@ it('only accepts the exact preapproved package; cannot verify an uploaded digest
 });
 
 it('feature gating and existing console roles protect all management routes',async()=>{
-  const pool={query:vi.fn(async()=>({rows:[],rowCount:0}))} as unknown as pg.Pool;
-  const deps:AppDeps={pool,consoleRoles:{help:'support',boss:'owner'},verifier:{verify:async(uid:string)=>({uid})},voice:{} as AppDeps['voice']};
-  for(const [flag,uid,status] of [[false,'boss',404],[true,'help',403],[true,'boss',200]] as const){
+  const pool={query:vi.fn(async(sql:string)=>sql.includes('reserve_public_id(')
+    ? {rows:[{publicId:123456,roomPublicId:654321}],rowCount:1}
+    : {rows:[],rowCount:0})} as unknown as pg.Pool;
+  const deps:AppDeps={pool,consoleRoles:{help:'support',boss:'owner',password:'owner'},verifier:{verify:async(uid:string)=>({uid,signInProvider:uid==='password'?'password':'google.com'})},voice:{} as AppDeps['voice']};
+  for(const [flag,uid,status] of [[false,'boss',404],[true,'help',403],[true,'password',403],[true,'boss',200]] as const){
     const app=buildApp({...deps,arcadeCatalogEnabled:flag});
     try {const result=await app.inject({url:'/v1/admin/arcade',headers:{authorization:'Bearer '+uid}});
       expect(result.statusCode).toBe(status);
@@ -53,7 +55,7 @@ describe.skipIf(!mod)('actual SQL lifecycle in a disposable Postgres database',(
   beforeAll(async()=>{
     const {PGlite}=await import(mod!);
     db=new PGlite();
-    await db.exec(await readFile(new URL('../migrations/042_arcade_registry.sql',import.meta.url),'utf8'));
+    await db.exec(await readFile(new URL('../migrations/050_arcade_registry.sql',import.meta.url),'utf8'));
     await db.exec('CREATE TABLE console_audit(actor text,role text,action text,target text,status int); CREATE TABLE games(kind text,status text);');
     const query=async(text:string,values?:unknown[])=>{const r=await db.query(text,values);return {...r,rowCount:r.rows.length||r.affectedRows||0}};
     pool={query,connect:async()=>({query,release(){}})} as unknown as pg.Pool;

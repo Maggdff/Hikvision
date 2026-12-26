@@ -21,6 +21,7 @@ export const MAX_MODERATORS = 12;
 export const SEAT_MODES = [2, 5, 8, 9, 12, 15, 20];
 
 export interface RoomSummary {
+  publicId: number;
   id: string;
   title: string;
   topic: string | null;
@@ -112,11 +113,11 @@ export class RoomService {
 
   private async openRoom(q: pg.Pool | pg.PoolClient, roomId: string, lock = false) {
     const r = await q.query(
-      `SELECT id, owner_uid, max_seats, (password_hash IS NOT NULL) AS is_private FROM rooms WHERE id = $1 AND status = 'open' ${lock ? 'FOR UPDATE' : ''}`,
+      `SELECT id, owner_uid, title, max_seats, entry_locked, (password_hash IS NOT NULL) AS is_private FROM rooms WHERE id = $1 AND status = 'open' ${lock ? 'FOR UPDATE' : ''}`,
       [roomId],
     );
     if (!r.rows[0]) throw notFound('room_not_found');
-    return r.rows[0] as { id: string; owner_uid: string; max_seats: number; is_private: boolean };
+    return r.rows[0] as { id: string; owner_uid: string; title: string; max_seats: number; entry_locked: boolean; is_private: boolean };
   }
 
   private async assertNotBanned(q: pg.Pool | pg.PoolClient, roomId: string, uid: string) {
@@ -177,7 +178,7 @@ export class RoomService {
         const r = await c.query(
           `INSERT INTO rooms(owner_uid, title, topic, max_seats, country, password_hash, theme_id)
            VALUES ($1,$2,$3,$4,$5,$6, COALESCE((SELECT id FROM room_themes WHERE id = $7 AND active), (SELECT id FROM room_themes WHERE id LIKE 'bg\\_%' AND active ORDER BY random() LIMIT 1)))
-           RETURNING id, created_at, theme_id`,
+           RETURNING id, created_at, theme_id, reserve_public_id(owner_uid, 'room') AS public_id`,
           [uid, cleanTitle, cleanTopic, maxSeats, cleanCountry, passwordHash, prev?.theme_id ?? null],
         );
         if (prev) {
@@ -198,6 +199,7 @@ export class RoomService {
         await c.query(`INSERT INTO room_presence(room_id, uid) VALUES ($1,$2) ON CONFLICT (room_id, uid) DO UPDATE SET last_seen = now()`, [id, uid]);
         return {
           id,
+          publicId: r.rows[0].public_id,
           title: cleanTitle,
           topic: cleanTopic,
           ownerUid: uid,
@@ -217,18 +219,19 @@ export class RoomService {
   }
 
   /** غرفة هذا المستخدم المفتوحة الآن إن وُجدت (غرفة واحدة مفتوحة لكل مالك). */
-  async myOpenRoom(uid: string): Promise<{ id: string; title: string; isPrivate: boolean } | null> {
+  async myOpenRoom(uid: string): Promise<{ id: string; publicId: number; title: string; isPrivate: boolean } | null> {
     await this.maybeSweep();
-    const r = await this.pool.query(`SELECT id, title, (password_hash IS NOT NULL) AS is_private FROM rooms WHERE owner_uid = $1 AND status = 'open' LIMIT 1`, [uid]);
+    const r = await this.pool.query(`SELECT id, room_public_id(owner_uid) AS public_id, title, (password_hash IS NOT NULL) AS is_private FROM rooms WHERE owner_uid = $1 AND status = 'open' LIMIT 1`, [uid]);
     const x = r.rows[0];
-    return x ? { id: x.id as string, title: x.title as string, isPrivate: x.is_private as boolean } : null;
+    return x ? { id: x.id as string, publicId: x.public_id, title: x.title as string, isPrivate: x.is_private as boolean } : null;
   }
 
   /** آخر إعدادات محفوظة لغرفة هذا المالك (لتعبئة نافذة الإنشاء). */
   async myRoomProfile(uid: string) {
-    const r = (await this.pool.query('SELECT * FROM room_profiles WHERE owner_uid = $1', [uid])).rows[0];
+    const r = (await this.pool.query('SELECT *, room_public_id(owner_uid) AS public_id FROM room_profiles WHERE owner_uid = $1', [uid])).rows[0];
     if (!r) return null;
     return {
+      publicId: r.public_id,
       title: r.title as string,
       topic: (r.topic as string | null) ?? null,
       country: (r.country as string | null) ?? null,
@@ -248,7 +251,7 @@ export class RoomService {
     await this.maybeSweep();
     // لا تُعرض غرفة مالكها منقطع (بعد فترة سماح من إنشائها) ولا مقاعد أصحابها منقطعون
     const r = await this.pool.query(
-      `SELECT r.id, r.title, r.topic, r.owner_uid, r.max_seats, r.country, r.created_at, r.theme_id, r.image_path, (r.password_hash IS NOT NULL) AS is_private,
+      `SELECT r.id, room_public_id(r.owner_uid) AS public_id, r.title, r.topic, r.owner_uid, r.max_seats, r.country, r.created_at, r.theme_id, r.image_path, (r.password_hash IS NOT NULL) AS is_private,
               (SELECT g.kind FROM games g WHERE g.room_id = r.id AND g.status IN ('lobby','playing') LIMIT 1) AS game_kind,
               (SELECT count(*) FROM room_seats s WHERE s.room_id = r.id AND ${LIVE_SEAT})::int AS seated,
               COALESCE((SELECT json_agg(t.uid ORDER BY t.seat_no) FROM (SELECT s2.uid, s2.seat_no FROM room_seats s2 WHERE s2.room_id = r.id AND ${LIVE_SEAT.replaceAll('s.', 's2.')}
@@ -263,6 +266,7 @@ export class RoomService {
     );
     return r.rows.map((x) => ({
       id: x.id,
+      publicId: x.public_id,
       title: x.title,
       topic: x.topic,
       ownerUid: x.owner_uid,
@@ -282,7 +286,7 @@ export class RoomService {
   async getRoomState(uid: string, roomId: string) {
     await this.maybeSweep();
     const room = await this.pool.query(
-      `SELECT id, title, topic, owner_uid, max_seats, created_at, theme_id, chat_locked, entry_locked, seat_approval, image_path, (password_hash IS NOT NULL) AS is_private
+      `SELECT id, room_public_id(owner_uid) AS public_id, title, topic, owner_uid, max_seats, created_at, theme_id, chat_locked, entry_locked, seat_approval, image_path, (password_hash IS NOT NULL) AS is_private
          FROM rooms WHERE id = $1 AND status = 'open'`,
       [roomId],
     );
@@ -311,6 +315,7 @@ export class RoomService {
     const mine = seats.rows.find((x) => x.uid === uid);
     return {
       id: room.rows[0].id as string,
+      publicId: room.rows[0].public_id,
       title: room.rows[0].title as string,
       topic: (room.rows[0].topic as string | null) ?? null,
       ownerUid: room.rows[0].owner_uid as string,
@@ -440,11 +445,23 @@ export class RoomService {
   }
 
   /** مسح الدردشة: للمضيف والمشرفين. تُحذف رسائل النص فقط، وتبقى إشعارات الهدايا في الدفتر. */
-  async clearChat(actor: string, roomId: string): Promise<{ ok: true }> {
-    await this.openRoom(this.pool, roomId);
-    await this.requireStaff(this.pool, roomId, actor);
-    await this.pool.query(`DELETE FROM room_messages WHERE room_id = $1 AND kind = 'text'`, [roomId]);
-    return { ok: true };
+  async clearChat(actor: string, roomId: string): Promise<{ ok: true; message: ChatMessage }> {
+    const message = await this.tx(async (c): Promise<ChatMessage> => {
+      await this.openRoom(c, roomId, true);
+      const role = await this.requireStaff(c, roomId, actor);
+      await c.query(`DELETE FROM room_messages WHERE room_id = $1 AND kind = 'text'`, [roomId]);
+      const body = role === 'owner' ? 'قام المضيف بمسح الدردشة' : 'قام المشرف بمسح الدردشة';
+      const meta = { chatCleared: true, actorRole: role };
+      const result = await c.query(
+        'INSERT INTO room_messages(room_id, uid, body, meta) VALUES ($1,$2,$3,$4) RETURNING id, created_at',
+        [roomId, actor, body, meta],
+      );
+      return { id: Number(result.rows[0].id), uid: actor, body, kind: 'text', meta,
+        createdAt: (result.rows[0].created_at as Date).toISOString() };
+    });
+    const notify = this.voice.notifyChatCleared;
+    if (notify) await this.sync(() => notify.call(this.voice, roomId, message));
+    return { ok: true, message };
   }
 
   /** قفل/فتح الغرفة بكلمة سر من 6 أرقام (المضيف فقط). تغيير الكلمة يُبطل إذن من دخلوا قبلها. */
@@ -493,15 +510,25 @@ export class RoomService {
 
   // ---------- الانضمام ----------
 
-  async join(uid: string, roomId: string, password: string | null = null) {
+  private async admit(uid: string, roomId: string, password?: string | null) {
     const room = await this.openRoom(this.pool, roomId);
     await this.assertNotBanned(this.pool, roomId, uid);
     const role = await this.roleOf(this.pool, roomId, uid);
-    if (room.is_private && role !== 'owner') await this.checkPassword(roomId, uid, password);
-    if (role === 'member' && !(await this.hasAccess(this.pool, roomId, uid))) {
-      const lk = await this.pool.query('SELECT entry_locked FROM rooms WHERE id = $1', [roomId]);
-      if (lk.rows[0]?.entry_locked) throw forbidden('room_closed_to_new');
+    if (room.entry_locked && role === 'member' && !(await this.hasAccess(this.pool, roomId, uid))) {
+      throw forbidden('room_closed_to_new');
     }
+    const requiresPassword = room.is_private && role !== 'owner';
+    if (requiresPassword && password !== undefined) await this.checkPassword(roomId, uid, password);
+    return { room, role, requiresPassword };
+  }
+
+  async noticeDestination(uid: string, roomId: string, password?: string | null) {
+    const { room, requiresPassword } = await this.admit(uid, roomId, password);
+    return { id: room.id, title: room.title, requiresPassword };
+  }
+
+  async join(uid: string, roomId: string, password: string | null = null) {
+    const { role } = await this.admit(uid, roomId, password);
     await this.pool.query(
       'INSERT INTO room_access(room_id, uid) VALUES ($1,$2) ON CONFLICT DO NOTHING',
       [roomId, uid],
@@ -521,11 +548,14 @@ export class RoomService {
       const mode = await this.entryMode(uid);
       const mystery = mode === 'mystery' && (await this.perk(uid, 'elite_stealth'));
       const car = mystery || mode === 'invisible' ? null : await this.entryCar(uid);
-      if (mode !== 'invisible' && (mystery || car || (await this.perk(uid, 'entry_effects')))) {
+      const custom = mystery || mode === 'invisible' ? null : (await this.pool.query(
+        `SELECT f.asset_path, f.updated_at FROM user_store_effects e JOIN frames f ON f.id=e.item_id
+         WHERE e.uid=$1 AND e.kind='entry' AND f.active AND f.asset_path IS NOT NULL`, [uid])).rows[0];
+      if (mode !== 'invisible' && (mystery || car || custom || (await this.perk(uid, 'entry_effects')))) {
         const noHide = await this.perk(uid, 'no_hide_entry');
         const entry = await this.pool.query(
           `INSERT INTO room_messages(room_id, uid, body, kind, meta) VALUES ($1,$2,$3,'entry',$4) RETURNING id`,
-          [roomId, mystery ? 'mystery' : uid, mystery ? 'دخل رجل غامض الغرفة للتو' : 'دخل الغرفة', JSON.stringify({ mystery, noHide, carUrl: car?.carUrl ?? null, carPreset: car?.carPreset ?? null })],
+          [roomId, mystery ? 'mystery' : uid, mystery ? 'دخل رجل غامض الغرفة للتو' : 'دخل الغرفة', JSON.stringify({ mystery, noHide, carUrl: car?.carUrl ?? null, carPreset: car?.carPreset ?? null, entryAssetPath: custom?.asset_path, entryUpdatedAt: custom?.updated_at })],
         );
         entryMessageId = Number(entry.rows[0].id);
       }
@@ -572,11 +602,14 @@ export class RoomService {
       [roomId, uid],
     );
     if (recent.rows[0].n >= 5) throw tooManyRequests('rate_limited');
-    const r = await this.pool.query(
-      'INSERT INTO room_messages(room_id, uid, body) VALUES ($1,$2,$3) RETURNING id, created_at',
-      [roomId, uid, text],
-    );
-    return { id: Number(r.rows[0].id), uid, body: text, kind: 'text', meta: {}, createdAt: (r.rows[0].created_at as Date).toISOString() };
+    return this.tx(async (c): Promise<ChatMessage> => {
+      await this.openRoom(c, roomId, true);
+      const r = await c.query(
+        'INSERT INTO room_messages(room_id, uid, body) VALUES ($1,$2,$3) RETURNING id, created_at',
+        [roomId, uid, text],
+      );
+      return { id: Number(r.rows[0].id), uid, body: text, kind: 'text', meta: {}, createdAt: (r.rows[0].created_at as Date).toISOString() };
+    });
   }
 
   /** after=null: آخر 50 رسالة. after=n: ما بعد المعرّف n بترتيب تصاعدي (حتى 100). */

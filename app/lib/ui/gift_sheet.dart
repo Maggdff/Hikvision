@@ -9,6 +9,7 @@ import '../core/vip_styles.dart';
 import '../core/catalog.dart';
 import 'svga.dart';
 import 'widgets.dart';
+import 'recharge_screen.dart';
 
 /// ورقة الهدايا: اختيار المستلم من أصحاب المقاعد ثم الهدية ثم إرسال (الخصم من الخادم/الدفتر).
 class GiftSheet extends StatefulWidget {
@@ -29,17 +30,29 @@ class _GiftSheetState extends State<GiftSheet> {
   Gift? picked;
   String? recipient;
   bool sending = false;
-  String? tier;
+  List<StoreSection> sections = [];
+  String? sectionId;
 
   @override
   void initState() {
     super.initState();
+    RechargeScreen.creditedBalance.addListener(_afterRecharge);
     final others = widget.seats.where((s) => s.uid != widget.myUid).toList();
     if (others.isNotEmpty) recipient = others.first.uid;
     for (final s in widget.seats) {
       Profiles.get(s.uid).then((_) => mounted ? setState(() {}) : null);
     }
     _load();
+  }
+
+  void _afterRecharge() {
+    if (mounted) setState(() => balance = RechargeScreen.creditedBalance.value);
+  }
+
+  @override
+  void dispose() {
+    RechargeScreen.creditedBalance.removeListener(_afterRecharge);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -49,7 +62,18 @@ class _GiftSheetState extends State<GiftSheet> {
       if (!mounted) return;
       setState(() {
         error = null;
-        gifts = (g['gifts'] as List).map((e) => Gift.fromJson(e as Map)).toList();
+        final items = (g['gifts'] as List).cast<Map>().map(Gift.fromJson).toList();
+        final rows = g['sections'] as List? ?? [
+          for (final tier in items.map((gift) => gift.tier).toSet())
+            {'id': tier, 'nameAr': const {'small': 'خفيفة', 'medium': 'متوسطة', 'large': 'كبيرة'}[tier] ?? tier},
+        ];
+        sections = rows.cast<Map>().map(StoreSection.fromJson).toList();
+        gifts = items;
+        if (!sections.any((section) => section.id == sectionId)) sectionId = null;
+        if (picked != null) {
+          picked = items.where((gift) => gift.id == picked!.id &&
+              (sectionId == null || gift.sectionId == sectionId)).firstOrNull;
+        }
         balance = (w['balance'] as num).toInt();
       });
     } on ApiException catch (e) {
@@ -70,7 +94,7 @@ class _GiftSheetState extends State<GiftSheet> {
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => sending = false);
-        toast(context, e.message);
+        if (e.code != 'insufficient_funds') toast(context, e.message);
       }
     }
   }
@@ -113,42 +137,39 @@ class _GiftSheetState extends State<GiftSheet> {
               decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.amber, width: 2))),
               child: Text('الهدايا', style: plex(14, w: FontWeight.w600)),
             ),
-            const Spacer(),
-            TextButton(
+            Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: TextButton(
               onPressed: picked == null || sending ? null : () => showGiftPreview(context, picked!),
-              child: const Text('معاينة التأثير'),
-            ),
+              child: const FittedBox(fit: BoxFit.scaleDown, child: Text('معاينة التأثير')),
+            ))),
           ]),
         ),
-        if ((gifts ?? []).map((g) => g.tier).toSet().length > 1)
-          SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-            for (final value in <String?>[null, ...gifts!.map((g) => g.tier).toSet()])
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3),
-                child: ChoiceChip(
-                  label: Text(const {'small': 'خفيفة', 'medium': 'متوسطة', 'large': 'كبيرة'}[value] ?? value ?? 'الكل'),
-                  selected: tier == value,
-                  onSelected: sending ? null : (_) => setState(() {
-                    tier = value;
-                    if (value != null && picked?.tier != value) picked = null;
-                  }),
-                ),
-              ),
-          ])),
+        if (sections.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              _sectionChip(null),
+              for (final section in sections) _sectionChip(section),
+            ]),
+          ),
         Expanded(child: _grid()),
         Padding(
           padding: EdgeInsets.fromLTRB(4, 8, 4, 12 + MediaQuery.of(context).padding.bottom),
-          child: Row(children: [
-            Container(
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween,children: [
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Container(
               height: 46,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Row(children: [
                 Text(balance == null ? '—' : groupedNumber(balance!), style: plex(15, w: FontWeight.w600)),
                 const SizedBox(width: 8),
                 const CoinIcon(18),
               ]),
+            ))),
+            IconButton(
+              tooltip: 'شحن',
+              icon: const Icon(Icons.add_circle_rounded, color: C.amber),
+              onPressed: () => RechargeScreen.showQuick(context),
             ),
-            const Spacer(),
+            const SizedBox(width: 8),
             GestureDetector(
               onTap: (picked == null || recipient == null) ? null : _send,
               child: Opacity(
@@ -170,18 +191,49 @@ class _GiftSheetState extends State<GiftSheet> {
     );
   }
 
+  Widget _sectionChip(StoreSection? section) {
+    final value = section?.id;
+    final icon = section?.iconUrl;
+    const fallback = Icon(Icons.card_giftcard_rounded, size: 15, color: C.amber);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: ChoiceChip(
+        label: Text(section?.name ?? 'الكل', style: plex(12)),
+        avatar: section == null ? null : icon == null ? fallback : SizedBox.square(
+          dimension: 18,
+          child: Image.network(icon, fit: BoxFit.contain,
+              errorBuilder: (_, error, stack) => fallback),
+        ),
+        showCheckmark: false,
+        selected: sectionId == value,
+        onSelected: sending ? null : (_) => setState(() {
+          sectionId = value;
+          if (value != null && picked?.sectionId != value) picked = null;
+        }),
+      ),
+    );
+  }
+
   Widget _grid() {
     if (error != null) return ErrorBox(message: error!, onRetry: _load);
     if (gifts == null) return const Loading();
-    final visible = gifts!.where((g) => tier == null || g.tier == tier).toList();
+    final visible = gifts!.where((g) => sectionId == null || g.sectionId == sectionId).toList();
+    if (visible.isEmpty) {
+      return Center(child: Text('لا توجد هدايا في هذا القسم', style: plex(13, color: C.muted)));
+    }
     return GridView.builder(
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, crossAxisSpacing: 4, mainAxisSpacing: 4, mainAxisExtent: 124),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 4,
+        crossAxisSpacing: 4,
+        mainAxisSpacing: 4,
+        mainAxisExtent: 100 + MediaQuery.textScalerOf(context).scale(35),
+      ),
       itemCount: visible.length,
       itemBuilder: (_, i) {
         final g = visible[i];
         final on = picked?.id == g.id;
         return GestureDetector(
-          onTap: () => setState(() => picked = g),
+          onTap: sending ? null : () => setState(() => picked = g),
           child: Container(
             padding: const EdgeInsets.fromLTRB(2, 12, 2, 10),
             decoration: BoxDecoration(

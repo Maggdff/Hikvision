@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/colors.dart';
 import 'core/config.dart';
 import 'ui/auth_screen.dart';
+import 'ui/account_profile_gate.dart';
 import 'ui/shell.dart';
 import 'ui/tabletop/view.dart';
 import 'ui/widgets.dart';
@@ -24,6 +25,7 @@ Future<void> main() async {
           appId: Config.fbAppId,
           messagingSenderId: Config.fbSenderId,
           projectId: Config.fbProjectId,
+          authDomain: '${Config.fbProjectId}.firebaseapp.com',
           storageBucket: Config.fbStorageBucket,
         ),
       );
@@ -51,6 +53,7 @@ class VoiceUpApp extends StatelessWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       theme: ThemeData(
+        fontFamily: 'Tajawal',
         brightness: Brightness.dark,
         scaffoldBackgroundColor: C.ink,
         colorScheme: const ColorScheme.dark(primary: C.amber, onPrimary: C.onAmber, surface: C.surface),
@@ -64,7 +67,10 @@ class VoiceUpApp extends StatelessWidget {
                 if (snap.connectionState == ConnectionState.waiting) {
                   return const Scaffold(body: Loading());
                 }
-                return snap.data == null ? const AuthScreen() : const Shell();
+                final user = snap.data;
+                return user == null
+                    ? const AuthScreen()
+                    : AccountProfileGate(key: ValueKey(user.uid), uid: user.uid, child: const Shell());
               },
             ),
     );

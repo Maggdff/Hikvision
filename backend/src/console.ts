@@ -1,3 +1,4 @@
+import { registerAppearance } from './appearance.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppDeps } from './create-app.js';
 import type { RoomService } from './rooms/service.js';
@@ -19,6 +20,9 @@ const management = [
   'agencies',
   'contracts',
   'banners',
+  'notices',
+  'giftSections',
+  'storeSections',
   'gifts',
   'frames',
   'themes',
@@ -33,6 +37,7 @@ const access = {
   owner: [
     ...management,
     ...finance,
+    'appearance',
     'audit',
     'deletions',
     'activity',
@@ -68,6 +73,10 @@ function roleOf(uid: string, deps: AppDeps): Role | undefined {
 const legacy: Record<string, string> = {
   'room-reports': 'reports',
   catalog: 'gifts',
+  'gift-sections': 'giftSections',
+  'store-sections': 'storeSections',
+  'room-notices': 'notices',
+  banners: 'banners',
   arcade: 'games',
   gifts: 'gifts',
   frames: 'frames',
@@ -75,8 +84,16 @@ const legacy: Record<string, string> = {
   tracks: 'tracks',
   vip: 'vip',
   settings: 'settings',
+  appearance: 'appearance',
+  packages: 'packages',
   events: 'events',
 };
+function sectionsFor(role: Role, uid: string, deps: AppDeps) {
+  const sections = access[role];
+  if (!deps.bannerAdminUid || uid === deps.bannerAdminUid) return sections;
+  return sections.filter((key) => key !== 'banners' && key !== 'notices');
+}
+
 export async function enforceConsole(
   req: FastifyRequest,
   identity: Awaited<ReturnType<TokenVerifier['verify']>>,
@@ -91,9 +108,8 @@ export async function enforceConsole(
     const resource = route.split('/')[3];
     const section = resource === 'console' ? (req.params as { section?: string }).section : legacy[resource];
     const allowed =
-      role &&
-      (!deps.requireAdminMfa || identity.mfa) &&
-      (route === '/v1/admin/session' || (typeof section === 'string' && access[role].includes(section)));
+      role && identity.signInProvider === 'google.com' &&
+      (route === '/v1/admin/session' || (typeof section === 'string' && sectionsFor(role, uid, deps).includes(section)));
     const target = req.params as { id?: string; level?: string; key?: string };
     await pool.query('INSERT INTO console_audit(actor,role,action,target,status) VALUES ($1,$2,$3,$4,$5)', [
       uid,
@@ -186,10 +202,10 @@ const reports: Record<string, string> = {
  sum(CASE WHEN e.direction='credit' THEN e.amount ELSE -e.amount END) AS net
  FROM ledger_transactions t JOIN ledger_entries e ON e.transaction_id=t.id JOIN ledger_accounts a ON e.account_id=a.id
  WHERE a.kind='revenue' GROUP BY 1,2,3 ORDER BY day DESC`,
-  users: `SELECT u.uid,u.display_name,u.email,u.phone,u.first_seen,u.last_seen,v.level AS vip,
- (SELECT coalesce(sum(CASE WHEN e.direction='credit' THEN e.amount ELSE -e.amount END),0) FROM ledger_accounts a JOIN ledger_entries e ON a.id=e.account_id WHERE a.code='wallet:'||u.uid) coins,
- (SELECT max(level) FROM level_thresholds WHERE kind='wealth' AND min_points<=(SELECT coalesce(sum(price_coins),0) FROM room_gifts WHERE sender_uid=u.uid)) wealth
- FROM console_accounts u LEFT JOIN user_vip v ON v.uid=u.uid AND v.expires_at>now() ORDER BY last_seen DESC`,
+  users: `SELECT p.public_id,p.owner_uid AS uid,u.display_name,u.email,u.phone,u.first_seen,u.last_seen,v.level AS vip,
+ (SELECT coalesce(sum(CASE WHEN e.direction='credit' THEN e.amount ELSE -e.amount END),0) FROM ledger_accounts a JOIN ledger_entries e ON a.id=e.account_id WHERE a.code='wallet:'||p.owner_uid) coins,
+ (SELECT max(level) FROM level_thresholds WHERE kind='wealth' AND min_points<=(SELECT coalesce(sum(price_coins),0) FROM room_gifts WHERE sender_uid=p.owner_uid)) wealth
+ FROM public_ids p LEFT JOIN console_accounts u ON u.uid=p.owner_uid LEFT JOIN user_vip v ON v.uid=u.uid AND v.expires_at>now() WHERE p.kind='user' ORDER BY last_seen DESC NULLS LAST,p.owner_uid`,
   rooms: `SELECT r.id,r.title,r.owner_uid,r.featured_rank,count(p.uid)::int AS online,
  (SELECT string_agg(uid,', ') FROM room_roles WHERE room_id=r.id AND role='moderator') moderators
  FROM rooms r LEFT JOIN room_presence p ON p.room_id=r.id AND p.last_seen>now()-interval '45 seconds' WHERE r.status='open' GROUP BY r.id ORDER BY online DESC`,
@@ -231,6 +247,7 @@ export function registerConsole(
   economy: EconomyService,
 ) {
   const db = deps.pool;
+  registerAppearance(api, deps);
   api.addHook('onResponse', async (req, res) => {
     if (req.staffRole && req.routeOptions.url?.startsWith('/v1/admin/'))
       await db.query('INSERT INTO console_audit(actor,role,action,target,status) VALUES($1,$2,$3,$4,$5)', [
@@ -243,7 +260,7 @@ export function registerConsole(
   });
   if (deps.arcadeCatalogEnabled === true) registerArcadeAdmin(api, db, deps.arcadeArtifactStore);
   api.get('/admin/session', async (req) => {
-    const sections=access[req.staffRole!];
+    const sections=sectionsFor(req.staffRole!,req.uid,deps);
     return {role:req.staffRole,sections:deps.arcadeCatalogEnabled===true && sections.includes('games') ? [...sections,'arcade'] : sections};
   });
   api.post('/me/deletion-request', async (req) => {
@@ -307,6 +324,59 @@ export function registerConsole(
     const b = req.body;
     if (!b || typeof b !== 'object') throw badRequest('invalid_field');
     const actor = req.uid;
+    if (k === 'users' && b.action === 'ownerCredit') {
+      if (req.staffRole !== 'owner') throw forbidden();
+      const current = num(b.current, 100000, 999999);
+      const amount = num(b.amount, 1, 1000000);
+      const reason = str(b.reason);
+      const requestId = str(b.requestId, 36);
+      if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)) throw badRequest('invalid_key');
+      const c = await db.connect();
+      try {
+        await c.query('BEGIN');
+        const user = await c.query(
+          "SELECT 1 FROM public_ids WHERE kind='user' AND owner_uid=$1 AND public_id=$2 FOR UPDATE",
+          [id, current],
+        );
+        if (!user.rowCount) throw conflict('stale_public_id');
+        const result = await economy.grant(actor, id, amount, reason, 'owner_' + requestId, c);
+        if (result.replayed) throw conflict('duplicate_grant');
+        await c.query(
+          "INSERT INTO console_audit(actor,role,action,target,status) VALUES($1,'owner','ownerCredit',$2,200)",
+          [actor, JSON.stringify({ recipient: id, publicId: current, amount, reason, requestId })],
+        );
+        await c.query('COMMIT');
+        return result;
+      } catch (err) {
+        await c.query('ROLLBACK');
+        if ((err as { code?: string }).code === '23505') throw conflict('duplicate_grant');
+        throw err;
+      } finally {
+        c.release();
+      }
+    }
+    if (k === 'users' && b.action === 'assignPublicId') {
+      if (req.staffRole !== 'owner') throw forbidden();
+      const current = num(b.current, 100000, 999999);
+      const next = num(b.publicId, 100000, 999999);
+      if (current === next) throw badRequest('unchanged_id');
+      try {
+        // Compare-and-set and audit in one statement. The shared primary key protects room IDs too.
+        const result = await db.query(
+          `WITH changed AS (
+             UPDATE public_ids SET public_id=$3 WHERE owner_uid=$1 AND kind='user' AND public_id=$2
+             RETURNING owner_uid
+           )
+           INSERT INTO console_audit(actor,role,action,target,status)
+           SELECT $4,'owner','assignPublicId',json_build_object('uid',owner_uid,'old',$2::integer,'new',$3::integer)::text,200
+           FROM changed`, [uid(id), current, next, actor]);
+        if (!result.rowCount) throw conflict('stale_public_id');
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') throw conflict('public_id_taken');
+        throw error;
+      }
+      return { ok: true, publicId: next };
+    }
     if (k === 'sessions' && b.action === 'revoke') {
       const result = await db.query(
         'UPDATE console_sessions SET revoked_at=now() WHERE uid=$1 AND signed_at=$2 AND revoked_at IS NULL',
@@ -472,7 +542,10 @@ export function registerConsole(
         num(b.sortOrder, -1000, 1000),
       ];
       if (id === 'new')
-        await db.query('INSERT INTO banners(title,subtitle,active,sort_order) VALUES($1,$2,$3,$4)', values);
+        await db.query(
+          'INSERT INTO banners(title,subtitle,active,sort_order,page_title,page_body) VALUES($1,$2,$3,$4,$1,$2)',
+          values,
+        );
       else if (
         !(
           await db.query('UPDATE banners SET title=$1,subtitle=$2,active=$3,sort_order=$4 WHERE id=$5', [

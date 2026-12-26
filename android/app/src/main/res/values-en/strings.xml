@@ -64,19 +64,9 @@
     <string name="err_unknown">Something went wrong</string>
     <string name="sign_out">Sign out</string>
 
-    <string name="auth_title_signin">Sign in</string>
-    <string name="auth_title_signup">Create account</string>
-    <string name="auth_email">Email</string>
-    <string name="auth_password">Password</string>
-    <string name="auth_password_hint">At least 8 characters</string>
-    <string name="auth_action_signin">Sign in</string>
-    <string name="auth_action_signup">Create account</string>
-    <string name="auth_switch_to_signup">New here? Create an account</string>
-    <string name="auth_switch_to_signin">Have an account? Sign in</string>
-    <string name="auth_error_invalid_credentials">Incorrect email or password</string>
+    <string name="auth_google">Continue with Google</string>
+    <string name="auth_error_invalid_credentials">Google sign-in failed. Choose an account again.</string>
     <string name="auth_error_email_in_use">This email is already in use</string>
-    <string name="auth_error_weak_password">Password must be at least 8 characters</string>
-    <string name="auth_error_invalid_email">Invalid email address</string>
     <string name="auth_error_network">No internet connection</string>
     <string name="auth_error_unknown">Something went wrong. Please try again</string>
 
@@ -133,7 +123,7 @@
     <string name="password_hint">Enter the password (6 digits)</string>
     <string name="password_enter">Enter</string>
     <string name="create_password">Password (6 digits, optional)</string>
-    <string name="auth_error_not_enabled">Email sign-in is not enabled in Firebase settings</string>
+    <string name="auth_error_not_enabled">Google sign-in is not enabled</string>
     <string name="auth_error_detail">Technical details: %1$s</string>
     <string name="gift_title">Gifts</string>
     <string name="gift_balance">Balance: %1$d coins</string>

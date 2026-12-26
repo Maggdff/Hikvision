@@ -41,14 +41,37 @@ d('social: follows, followed-rooms feed, banners (Postgres)', () => {
   const call = (uid: string | null, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object) =>
     app.inject({ method, url: `/v1${path}`, headers: uid ? { authorization: `Bearer ${uid}` } : {}, payload: body });
 
+  it('reserves distinct six-digit pairs across simultaneous logins and room sessions', async () => {
+    const users = Array.from({ length: 20 }, (_, i) => 'number-' + i);
+    const pairs = await Promise.all([...users, ...users].map(async uid => (await call(uid, 'GET', '/me')).json()));
+    expect(pairs.slice(20)).toEqual(pairs.slice(0, 20));
+    const values = pairs.flatMap(p => [p.publicId, p.roomPublicId]);
+    expect(new Set(values).size).toBe(40);
+    for (const value of values) expect(String(value)).toMatch(/^[1-9][0-9]{5}$/);
+    const uid = 'number-0';
+    const { publicId, roomPublicId } = pairs[0];
+    expect((await call('number-1', 'GET', '/users/number-0/social')).json().publicId).toBe(publicId);
+    const room = (await call(uid, 'POST', '/rooms', { title: 'First' })).json();
+    expect(room.publicId).toBe(roomPublicId);
+    expect((await call(uid, 'GET', '/rooms/' + room.id)).json().publicId).toBe(roomPublicId);
+    expect((await call(uid, 'GET', '/rooms')).json().rooms[0].publicId).toBe(roomPublicId);
+    await call(uid, 'POST', '/rooms/' + room.id + '/close');
+    await app.close();
+    app = buildApp({ pool, verifier: new FakeVerifier(), voice: new FakeVoice() });
+    expect((await call(uid, 'GET', '/me')).json()).toMatchObject({ publicId, roomPublicId });
+    const next = (await call(uid, 'POST', '/rooms', { title: 'Second' })).json();
+    expect(next.id).not.toBe(room.id);
+    expect(next.publicId).toBe(roomPublicId);
+  }, 15000);
+
   it('follow is idempotent and counts are real', async () => {
     expect((await call('uid-a', 'PUT', '/follows/uid-b')).statusCode).toBe(204);
     expect((await call('uid-a', 'PUT', '/follows/uid-b')).statusCode).toBe(204);
     expect((await call('uid-c', 'PUT', '/follows/uid-b')).statusCode).toBe(204);
     const b = (await call('uid-a', 'GET', '/users/uid-b/social')).json();
-    expect(b).toEqual({ followers: 2, followingCount: 0, iFollow: true, frame: null });
+    expect(b).toEqual({ publicId: null, followers: 2, followingCount: 0, iFollow: true, frame: null, effects: [] });
     const a = (await call('uid-b', 'GET', '/users/uid-a/social')).json();
-    expect(a).toEqual({ followers: 0, followingCount: 1, iFollow: false, frame: null });
+    expect(a).toEqual({ publicId: expect.any(Number), followers: 0, followingCount: 1, iFollow: false, frame: null, effects: [] });
   });
 
   it('cannot follow yourself; unfollow removes', async () => {
@@ -75,14 +98,17 @@ d('social: follows, followed-rooms feed, banners (Postgres)', () => {
     expect((await call('uid-nobody', 'GET', '/rooms?scope=following')).json().rooms).toEqual([]);
   });
 
-  it('banners: empty by default, only active ones inside their window are listed', async () => {
+  it('banners: empty with no rows, only active ones inside their window are listed', async () => {
     expect((await call('uid-a', 'GET', '/banners')).json().banners).toEqual([]);
-    await pool.query(`INSERT INTO banners(title, subtitle, sort_order) VALUES ('فعالة', 'تفاصيل', 1)`);
-    await pool.query(`INSERT INTO banners(title, active) VALUES ('معطلة', false)`);
-    await pool.query(`INSERT INTO banners(title, ends_at) VALUES ('منتهية', now() - interval '1 day')`);
-    await pool.query(`INSERT INTO banners(title, starts_at) VALUES ('لم تبدأ', now() + interval '1 day')`);
+    await pool.query(`INSERT INTO banners(title, page_title, subtitle, sort_order) VALUES ('فعالة', 'فعالة', 'تفاصيل', 1)`);
+    await pool.query(`INSERT INTO banners(title, page_title, active) VALUES ('معطلة', 'معطلة', false)`);
+    await pool.query(`INSERT INTO banners(title, page_title, ends_at) VALUES ('منتهية', 'منتهية', now() - interval '1 day')`);
+    await pool.query(`INSERT INTO banners(title, page_title, starts_at) VALUES ('لم تبدأ', 'لم تبدأ', now() + interval '1 day')`);
     const b = (await call('uid-a', 'GET', '/banners')).json().banners;
-    expect(b).toEqual([{ id: expect.any(Number), title: 'فعالة', subtitle: 'تفاصيل' }]);
+    expect(b).toEqual([{
+      id: expect.any(Number), title: 'فعالة', subtitle: 'تفاصيل',
+      art: 'events', imageUrl: null, targetUrl: null,
+    }]);
   });
   it('accepts empty JSON on follow/unfollow and rejects malformed JSON on send', async () => {
     const send = (uid: string, method: 'PUT' | 'DELETE' | 'POST', path: string) =>

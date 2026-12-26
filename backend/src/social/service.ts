@@ -6,12 +6,6 @@ export interface FollowCounts {
   following: number;
 }
 
-export interface Banner {
-  id: number;
-  title: string;
-  subtitle: string | null;
-}
-
 /** المتابعة: علاقة بسيطة وآمنة للتكرار (متابعة موجودة ← لا شيء يتغير). */
 export class SocialService {
   constructor(private readonly pool: pg.Pool) {}
@@ -65,15 +59,5 @@ export class SocialService {
       [uid],
     );
     return { followers: r.rows[0].followers, following: r.rows[0].following };
-  }
-
-  /** اللافتات الفعالة الآن فقط (ضمن نافذة البدء والانتهاء إن وُجدت). */
-  async activeBanners(): Promise<Banner[]> {
-    const r = await this.pool.query(
-      `SELECT id, title, subtitle FROM banners
-        WHERE active AND (starts_at IS NULL OR starts_at <= now()) AND (ends_at IS NULL OR ends_at > now())
-        ORDER BY sort_order, id LIMIT 10`,
-    );
-    return r.rows.map((x) => ({ id: Number(x.id), title: x.title, subtitle: x.subtitle ?? null }));
   }
 }

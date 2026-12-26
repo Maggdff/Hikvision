@@ -1,12 +1,14 @@
 import Fastify, { type FastifyRequest } from 'fastify';
 import type pg from 'pg';
 import type { TokenVerifier } from './auth.js';
-import { HttpError, badRequest } from './errors.js';
+import { HttpError, badRequest, forbidden } from './errors.js';
 import { EconomyService } from './economy/service.js';
 import { DiamondService, COINS_PER_DIAMOND, DIAMOND_EARN_RATE, type PlayVerifier } from './economy/diamonds.js';
 import { CatalogService } from './catalog/service.js';
 import { Connections } from './social/connections.js';
 import { SocialService } from './social/service.js';
+import { BannerService, bannerId } from './social/banners.js';
+import { renderAdvertisementPage } from './social/banner-page.js';
 import { DmService } from './dm/service.js';
 import { GameService } from './games/service.js';
 import { ArcadeCatalog, arcadeSdkVersion } from './arcade/catalog.js';
@@ -26,6 +28,8 @@ import { ExtrasService } from './extras/service.js';
 import { PhotoService, type ObjectStore } from './photos/service.js';
 import { RoomService } from './rooms/service.js';
 import { RoomReports } from './rooms/reports.js';
+import { uploadSvga } from './photos/svga.js';
+import { RoomNotices } from './rooms/notices.js';
 import { registerConsole, type Role, enforceConsole } from './console.js';
 import { PkService } from './rooms/pk.js';
 import type { VoiceProvider } from './voice.js';
@@ -36,8 +40,8 @@ export interface AppDeps {
   voice: VoiceProvider;
   /** معرّفات Firebase لمشرفي النظام (يمنحون عملات ترويجية). فارغة = لا مشرفين. */
   adminUids?: string[];
+  bannerAdminUid?: string;
   consoleRoles?: Record<string, Role>;
-  requireAdminMfa?: boolean;
   /** أساس روابط أصول الهدايا/الإطارات (Cloudflare R2/CDN)، مثل https://cdn.example.com */
   assetsBaseUrl?: string;
   /** تخزين صور الملف (Supabase). غير مضبوط = ميزة الصور معطلة (503). */
@@ -56,6 +60,8 @@ export interface AppDeps {
 declare module 'fastify' {
   interface FastifyRequest {
     uid: string;
+    publicId: number;
+    roomPublicId: number;
     staffRole?: Role;
   }
 }
@@ -99,6 +105,32 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
   });
 
   if (!deps) return app;
+
+  app.get('/health/appearance', async (_req, reply) => {
+    reply.header('Cache-Control','no-store');
+    try {
+      await deps.pool.query('SELECT section,config FROM app_appearance LIMIT 0');
+      await deps.pool.query('SELECT product_id,coins,usd_cents FROM recharge_packages LIMIT 0');
+      return { status: 'ok', uploadsConfigured: !!deps.photoStore, playVerifierConfigured: !!deps.playVerifier };
+    } catch {
+      return reply.status(503).send({ status: 'unavailable' });
+    }
+  });
+
+  app.get('/health/public-ids', async (_req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      const result = await deps.pool.query(`SELECT
+        EXISTS (SELECT 1 FROM schema_migrations WHERE name='048_public_ids.sql')
+        AND to_regclass('public.app_appearance') IS NOT NULL
+        AND to_regprocedure('reserve_public_id(text,text)') IS NOT NULL
+        AND room_public_id(NULL::text) IS NULL
+        AND has_table_privilege('public_ids','UPDATE') AND has_table_privilege('public_ids','INSERT')
+        AND has_table_privilege('console_audit','INSERT') AS ok`);
+      if (result.rows[0]?.ok) return { status: 'ok' };
+    } catch { /* Never expose connection or schema details. */ }
+    return reply.status(503).send({ status: 'unavailable' });
+  });
 
   const links = new Connections(deps.pool, deps.voice);
   const rooms = new RoomService(deps.pool, deps.voice, (e) => app.log.error({ err: e }, 'voice sync failed'));
@@ -163,10 +195,31 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
     app.addContentTypeParser(t, { parseAs: 'buffer', bodyLimit: 1_550_000 }, (_req, body, done) => done(null, body));
   }
   const catalog = new CatalogService(deps.pool, deps.assetsBaseUrl ?? '');
+  const notices = new RoomNotices(deps.pool, (path, at) => catalog.url(path, at));
+  const banners = new BannerService(deps.pool, (path, at) => catalog.url(path, at));
+  app.get<{ Params: { id: string } }>('/ads/:id', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const page = await banners.detail(bannerId(req.params.id));
+    if (page.targetUrl) throw new HttpError(404, 'banner_page_not_hosted');
+    return reply
+      .header('content-security-policy', "default-src 'none'; img-src https:; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+      .header('referrer-policy', 'no-referrer')
+      .header('x-content-type-options', 'nosniff')
+      .type('text/html; charset=utf-8')
+      .send(renderAdvertisementPage(page));
+  });
   const admins = new Set(deps.adminUids ?? []);
+  const canManageBanners = (uid: string) =>
+    admins.has(uid) && (!deps.bannerAdminUid || deps.bannerAdminUid === uid);
+  const requireBannerAdmin = (uid: string) => {
+    if (!deps.consoleRoles && !canManageBanners(uid)) throw forbidden('admin_only');
+  };
 
   // كل مسارات /v1 تتطلب Firebase ID Token صالحاً
   app.register(async (api) => {
+    const ids = new Map<string, { publicId: number; roomPublicId: number }>();
+    api.decorateRequest('publicId', 0);
+    api.decorateRequest('roomPublicId', 0);
     api.decorateRequest('uid', '');
     api.addHook('preHandler', async (req: FastifyRequest) => {
       const h = req.headers.authorization;
@@ -174,6 +227,24 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       const identity = await deps.verifier.verify(h.slice(7)).catch(() => { throw new HttpError(401, 'unauthenticated'); });
       req.uid = identity.uid;
       if (deps.consoleRoles) await enforceConsole(req, identity, deps);
+      // A special ID can be assigned on another server. Refresh it on every profile read.
+      const profile = req.routeOptions.url === '/v1/me' || req.routeOptions.url === '/v1/users/:uid/social';
+      let pair = profile ? undefined : ids.get(req.uid);
+      if (!pair) {
+        // Both reservations commit together. Only verified identities can allocate IDs.
+        try {
+          const result = await deps.pool.query<{ publicId: number; roomPublicId: number }>(
+            `SELECT reserve_public_id($1,'user') AS "publicId", reserve_public_id($1,'room') AS "roomPublicId"`, [req.uid]);
+          pair = result.rows[0]!;
+        } catch (error) {
+          if ((error as { code?: string }).code === 'P6001') throw new HttpError(503, 'public_ids_exhausted');
+          throw error;
+        }
+        if (ids.size >= 10000) ids.delete(ids.keys().next().value!);
+        ids.set(req.uid, pair);
+      }
+      req.publicId = pair.publicId;
+      req.roomPublicId = pair.roomPublicId;
     });
 
     if (deps.consoleRoles) registerConsole(api, deps, rooms, tracks, economy);
@@ -218,7 +289,7 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       const r = await diamonds.withdraw(req.uid, b.amount, key);
       return { ...r, balance: await economy.getBalance(req.uid), diamondBalance: await diamonds.balance(req.uid) };
     });
-    api.get('/recharge/packages', async () => ({ packages: await diamonds.packages() }));
+    api.get('/recharge/packages', async () => ({ packages: await diamonds.packages(), billingEnabled: !!deps.playVerifier }));
     api.post('/recharge/google', async (req) => {
       const b = (req.body ?? {}) as { productId?: unknown; purchaseToken?: unknown };
       if (typeof b.productId !== 'string' || typeof b.purchaseToken !== 'string') throw badRequest('invalid_request');
@@ -231,7 +302,10 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
     api.get('/levels', async (req) => economy.getLevels(req.uid));
     api.get<{ Params: { uid: string } }>('/users/:uid/levels', async (req) => economy.getLevels(uidParam(req.params.uid)));
 
-    api.get('/gifts', async () => ({ gifts: (await catalog.publicCatalog()).gifts }));
+    api.get('/gifts', async () => {
+      const [gifts, sections] = await Promise.all([catalog.publicGifts(), catalog.giftSections()]);
+      return { gifts, sections };
+    });
     // كتالوج عام بروابط الأصول (للأجهزة لتحميل أيقونات الهدايا وتأثيراتها وإطاراتها من CDN)
     api.get('/catalog', async () => catalog.publicCatalog());
 
@@ -254,11 +328,16 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       return reply.status(204).send();
     });
     api.get('/admin/catalog', async (req) => { adminOnly(req.uid); return catalog.adminCatalog(); });
+    api.put<{ Params: { id: string } }>('/admin/gift-sections/:id', async (req, reply) => {
+      adminOnly(req.uid);
+      await catalog.upsertGiftSection(req.params.id, (req.body ?? {}) as Record<string, unknown>);
+      return reply.status(204).send();
+    });
     api.put<{ Params: { id: string } }>('/admin/gifts/:id', async (req, reply) => {
       adminOnly(req.uid);
       const body = (req.body ?? {}) as Record<string, unknown>;
       await catalog.upsertGift(req.params.id, body);
-      await catalog.setMinVip('gifts', req.params.id, body.minVip);
+      await catalog.setGiftMinVip(req.params.id, body.minVip);
       purgeCdn(deps.assetsBaseUrl ?? '', [body.iconPath, body.effectPath]);
       return reply.status(204).send();
     });
@@ -276,11 +355,19 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       purgeCdn(deps.assetsBaseUrl ?? '', [body.path]);
       return reply.status(204).send();
     });
+    api.put<{ Params: { id: string } }>('/admin/store-sections/:id', async (req, reply) => {
+      adminOnly(req.uid);
+      await catalog.upsertStoreSection(req.params.id, (req.body ?? {}) as Record<string, unknown>);
+      return reply.status(204).send();
+    });
+    api.post('/admin/frames/upload', { bodyLimit: 4_000_000 }, async (req, reply) => {
+      adminOnly(req.uid);
+      return reply.status(201).send(await uploadSvga(deps.photoStore, req.body, 'store'));
+    });
     api.put<{ Params: { id: string } }>('/admin/frames/:id', async (req, reply) => {
       adminOnly(req.uid);
       const body = (req.body ?? {}) as Record<string, unknown>;
       await catalog.upsertFrame(req.params.id, body);
-      await catalog.setMinVip('frames', req.params.id, body.minVip);
       purgeCdn(deps.assetsBaseUrl ?? '', [body.assetPath]);
       return reply.status(204).send();
     });
@@ -363,7 +450,9 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
     api.get<{ Params: { uid: string } }>('/users/:uid/social', async (req) => {
       const target = uidParam(req.params.uid);
       const c = await social.counts(target);
-      return { followers: c.followers, followingCount: c.following, iFollow: await social.isFollowing(req.uid, target), frame: await economy.frameOf(target) };
+      const publicId = target === req.uid ? req.publicId : (await deps.pool.query(
+        "SELECT public_id FROM public_ids WHERE owner_uid=$1 AND kind='user'", [target])).rows[0]?.public_id ?? null;
+      return { publicId, followers: c.followers, followingCount: c.following, iFollow: await social.isFollowing(req.uid, target), frame: await economy.frameOf(target), effects: await catalog.equippedEffects([target]) };
     });
     // إحصاءات الملف: زوّار، أصدقاء (متابعة متبادلة)، متابَعون، معجبون. زيارة ملف غيرك تُسجَّل مرة لكل زائر.
     api.get<{ Params: { uid: string } }>('/users/:uid/stats', async (req) => {
@@ -382,6 +471,12 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       return r.rows[0];
     });
     // المتجر: الإطارات المتحركة (SVGA). الشراء عبر الدفتر، والتفعيل لما يملكه المستخدم فقط
+    api.get('/store/catalog', async (req) => catalog.storeItems(req.uid));
+    api.put<{ Params: { kind: string } }>('/me/store-effects/:kind', async (req, reply) => {
+      const b = (req.body ?? {}) as { itemId?: unknown };
+      await catalog.equipStoreEffect(req.uid, req.params.kind, b.itemId);
+      return reply.status(204).send();
+    });
     api.get('/store/frames', async (req) => {
       const urls = new Map((await catalog.publicCatalog()).frames.map((f) => [f.id, f.assetUrl]));
       const mine = await economy.listFrames(req.uid);
@@ -398,7 +493,7 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       await economy.equipFrame(req.uid, b.frameId as string | null);
       return reply.status(204).send();
     });
-    api.get('/me', async (req) => ({ uid: req.uid, isAdmin: admins.has(req.uid), frame: await economy.frameOf(req.uid), vip: (await vip.mine(req.uid))?.level ?? null }));
+    api.get('/me', async (req) => ({ uid: req.uid, publicId: req.publicId, roomPublicId: req.roomPublicId, isAdmin: admins.has(req.uid), canManageBanners: canManageBanners(req.uid), frame: await economy.frameOf(req.uid), vip: (await vip.mine(req.uid))?.level ?? null }));
 
     api.get<{ Querystring: { kind?: string } }>('/leaderboard', async (req) => {
       const kind = req.query.kind === 'wealth' ? 'wealth' : req.query.kind === 'charm' ? 'charm' : null;
@@ -407,7 +502,7 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
     });
 
     // صور الملف الشخصي (حتى 4؛ الخانة 0 = الصورة الرمزية)
-    api.get<{ Params: { uid: string } }>('/users/:uid/photos', async (req) => ({ photos: await photos.list(uidParam(req.params.uid)) }));
+    api.get<{ Params: { uid: string } }>('/users/:uid/photos', async (req) => ({ photos: await photos.list(uidParam(req.params.uid)), storageEnabled: !!deps.photoStore }));
     api.post<{ Params: { slot: string } }>('/me/photos/:slot', async (req, reply) =>
       reply.status(201).send(await photos.set(req.uid, Number(req.params.slot), req.body)));
     api.delete<{ Params: { slot: string } }>('/me/photos/:slot', async (req, reply) => {
@@ -592,11 +687,65 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       return reply.status(204).send();
     });
 
-    api.get('/banners', async () => ({ banners: await social.activeBanners() }));
+    api.get('/banners', async () => ({ banners: await banners.active() }));
+    api.get<{ Params: { id: string } }>('/banners/:id', async (req) =>
+      banners.detail(bannerId(req.params.id)));
+    api.get('/admin/room-notices', async (req) => {
+      requireBannerAdmin(req.uid);
+      return notices.settings();
+    });
+    api.put('/admin/room-notices/win', async (req, reply) => {
+      requireBannerAdmin(req.uid);
+      await notices.saveWin((req.body ?? {}) as Record<string, unknown>);
+      return reply.status(204).send();
+    });
+    api.put<{ Params: { id: string } }>('/admin/room-notices/gifts/:id', async (req, reply) => {
+      requireBannerAdmin(req.uid);
+      await notices.saveGift(req.params.id, (req.body as { assetPath?: unknown } | undefined)?.assetPath);
+      return reply.status(204).send();
+    });
+    api.post('/admin/room-notices/upload', { bodyLimit: 4_000_000 }, async (req, reply) => {
+      requireBannerAdmin(req.uid);
+      return reply.status(201).send(await uploadSvga(deps.photoStore, req.body, 'room-notices'));
+    });
+    api.post('/admin/room-notices/rules', async (req, reply) => {
+      requireBannerAdmin(req.uid);
+      const key = req.headers['idempotency-key'];
+      if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(key)) throw badRequest('invalid_key');
+      const result = await notices.saveRule(null, (req.body ?? {}) as Record<string, unknown>, req.uid + ':' + key);
+      return reply.status(201).send(result);
+    });
+    api.put<{ Params: { id: string } }>('/admin/room-notices/rules/:id', async (req) => {
+      requireBannerAdmin(req.uid);
+      return notices.saveRule(req.params.id, (req.body ?? {}) as Record<string, unknown>);
+    });
+    api.get<{ Params: { id: string } }>('/rooms/:id/notice-destination', async (req) =>
+      rooms.noticeDestination(req.uid, uuidParam(req.params.id)));
+    api.post<{ Params: { id: string } }>('/rooms/:id/notice-destination', async (req) => {
+      const { password } = (req.body ?? {}) as { password?: unknown };
+      if (typeof password !== 'string') throw badRequest('invalid_password');
+      return rooms.noticeDestination(req.uid, uuidParam(req.params.id), password);
+    });
+    api.get('/admin/banners', async (req) => {
+      requireBannerAdmin(req.uid);
+      return { banners: await banners.list(), assetsBaseUrl: deps.assetsBaseUrl ?? '' };
+    });
+    api.post('/admin/banners', async (req, reply) => {
+      requireBannerAdmin(req.uid);
+      const key = req.headers['idempotency-key'];
+      if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(key)) throw badRequest('invalid_key');
+      return reply.status(201).send(await banners.save(null, (req.body ?? {}) as Record<string, unknown>, req.uid + ':' + key));
+    });
+    api.put<{ Params: { id: string } }>('/admin/banners/:id', async (req) => {
+      requireBannerAdmin(req.uid);
+      return banners.save(bannerId(req.params.id), (req.body ?? {}) as Record<string, unknown>);
+    });
 
-    api.get<{ Params: { id: string } }>('/rooms/:id', async (req) =>
-      withMusicUrl(await rooms.getRoomState(req.uid, uuidParam(req.params.id))));
-
+    api.get<{ Params: { id: string } }>('/rooms/:id', async (req) => {
+      const room = withMusicUrl(await rooms.getRoomState(req.uid, uuidParam(req.params.id)));
+      const effects = await catalog.equippedEffects([room.ownerUid, ...room.seats.map((seat) => seat.uid)]);
+      return { ...room, effects: effects.filter((effect) => effect.kind === 'mic' || effect.kind === 'wave' || effect.kind === 'title') };
+    });
     api.post<{ Params: { id: string } }>('/rooms/:id/join', async (req) => {
       const b = (req.body ?? {}) as { password?: unknown };
       if (b.password !== undefined && b.password !== null && typeof b.password !== 'string') throw badRequest('invalid_password');
@@ -616,7 +765,19 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
         if (!/^[0-9]{1,15}$/.test(raw)) throw badRequest('invalid_after');
         after = Number(raw);
       }
-      return { messages: await rooms.listMessages(req.uid, uuidParam(req.params.id), after) };
+      const messages = await rooms.listMessages(req.uid, uuidParam(req.params.id), after);
+      const senders = [...new Set(messages.filter((message) => message.kind === 'text').map((message) => message.uid))];
+      const titles = new Map((await catalog.equippedEffects(senders))
+        .filter((effect) => effect.kind === 'title').map((effect) => [effect.uid, effect.nameAr]));
+      return { notices: await notices.feed(req.uid), messages: messages.map((message) => {
+        if (message.kind === 'text') {
+          const title = titles.get(message.uid);
+          return title ? { ...message, meta: { ...message.meta, storeTitle: title } } : message;
+        }
+        if (message.kind !== 'entry' || typeof message.meta.entryAssetPath !== 'string') return message;
+        const { entryAssetPath, entryUpdatedAt, ...meta } = message.meta;
+        return { ...message, meta: { ...meta, entryEffectUrl: catalog.url(entryAssetPath, new Date(String(entryUpdatedAt))) } };
+      }) };
     });
 
     api.delete<{ Params: { id: string } }>('/rooms/:id/messages', async (req) =>

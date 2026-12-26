@@ -5,6 +5,7 @@ import '../core/colors.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
 import 'widgets.dart';
+import 'store_effects.dart';
 
 int _rank(String r) => r == 'owner' ? 3 : (r == 'moderator' ? 2 : 1);
 
@@ -20,6 +21,7 @@ class UserSheet extends StatefulWidget {
 class _UserSheetState extends State<UserSheet> {
   String name = '';
   LevelInfo? wealth, charm;
+  List<StoreEffect> _storeEffects = [];
   bool? follows;
   bool busy = false;
   late String role = widget.seat.role;
@@ -45,6 +47,7 @@ class _UserSheetState extends State<UserSheet> {
         wealth = LevelInfo.fromJson(lv['wealth'] as Map);
         charm = LevelInfo.fromJson(lv['charm'] as Map);
         follows = (so['iFollow'] ?? false) as bool;
+        _storeEffects = StoreEffect.decode(so['effects']);
       });
     } catch (_) {}
   }
@@ -85,13 +88,21 @@ class _UserSheetState extends State<UserSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final card = _storeEffects.where((e) => e.kind == 'card').firstOrNull?.url;
+    final badges = _storeEffects.where((e) => e.kind == 'ring' || e.kind == 'title');
+    final content = Container(
       padding: EdgeInsets.fromLTRB(18, 16, 18, 18 + MediaQuery.of(context).padding.bottom),
-      decoration: const BoxDecoration(color: C.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      decoration: BoxDecoration(color: card == null ? C.surface : null, borderRadius: const BorderRadius.vertical(top: Radius.circular(24))),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Avatar(name: name, key2: uid, size: 64, frame: widget.seat.frame),
         const SizedBox(height: 12),
         Text(name, style: kufi(18)),
+        if (badges.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            for (final effect in badges) StoreEffectBadge(effect: effect),
+          ]),
+        ],
         if (role != 'member') ...[
           const SizedBox(height: 4),
           Text(role == 'owner' ? 'المضيف' : 'مشرف', style: plex(11.5, color: C.amber)),
@@ -133,6 +144,17 @@ class _UserSheetState extends State<UserSheet> {
               }, done: 'تم الطرد', close: true), danger: true),
         ],
       ]),
+    );
+    if (card == null) return content;
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      child: ColoredBox(
+        color: C.surface,
+        child: Stack(children: [
+          Positioned.fill(child: StoreCardBackdrop(url: card)),
+          content,
+        ]),
+      ),
     );
   }
 }
