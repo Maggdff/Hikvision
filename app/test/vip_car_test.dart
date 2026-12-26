@@ -19,6 +19,11 @@ void main() {
     for(var level=1;level<=12;level++){
       final id=level.toString().padLeft(2,'0');
       final preset={'carPreset':level};
+      if (level == 12) {
+        expect(vipCarUrl(preset),'assets/vip/eclipse_ride.webp');
+        expect(vipCarUrl(preset,thumbnail:true),'assets/vip/eclipse.webp');
+        continue;
+      }
       expect(vipCarUrl(preset), '$voiceUpMedia/rides/vip$id.svga');
       expect(vipCarUrl(preset,thumbnail:true), '$voiceUpMedia/rides/vip$id.webp');
     }

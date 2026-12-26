@@ -200,10 +200,10 @@ const reports: Record<string, string> = {
  sum(CASE WHEN e.direction='credit' THEN e.amount ELSE -e.amount END) AS net
  FROM ledger_transactions t JOIN ledger_entries e ON e.transaction_id=t.id JOIN ledger_accounts a ON e.account_id=a.id
  WHERE a.kind='revenue' GROUP BY 1,2,3 ORDER BY day DESC`,
-  users: `SELECT p.public_id,p.owner_uid AS uid,u.display_name,u.email,u.phone,u.first_seen,u.last_seen,v.level AS vip,
+  users: `SELECT p.public_id,p.owner_uid AS uid,u.display_name,u.email,u.phone,u.first_seen,u.last_seen,v.level AS vip,v.expires_at AS vip_until,
  (SELECT coalesce(sum(CASE WHEN e.direction='credit' THEN e.amount ELSE -e.amount END),0) FROM ledger_accounts a JOIN ledger_entries e ON a.id=e.account_id WHERE a.code='wallet:'||p.owner_uid) coins,
  (SELECT max(level) FROM level_thresholds WHERE kind='wealth' AND min_points<=(SELECT coalesce(sum(price_coins),0) FROM room_gifts WHERE sender_uid=p.owner_uid)) wealth
- FROM public_ids p LEFT JOIN console_accounts u ON u.uid=p.owner_uid LEFT JOIN user_vip v ON v.uid=u.uid AND v.expires_at>now() WHERE p.kind='user' ORDER BY last_seen DESC NULLS LAST,p.owner_uid`,
+ FROM public_ids p LEFT JOIN console_accounts u ON u.uid=p.owner_uid LEFT JOIN user_vip v ON v.uid=p.owner_uid AND v.expires_at>now() WHERE p.kind='user' ORDER BY last_seen DESC NULLS LAST,p.owner_uid`,
   rooms: `SELECT r.id,r.title,r.owner_uid,r.featured_rank,count(p.uid)::int AS online,
  (SELECT string_agg(uid,', ') FROM room_roles WHERE room_id=r.id AND role='moderator') moderators
  FROM rooms r LEFT JOIN room_presence p ON p.room_id=r.id AND p.last_seen>now()-interval '45 seconds' WHERE r.status='open' GROUP BY r.id ORDER BY online DESC`,
@@ -318,6 +318,51 @@ export function registerConsole(
     const b = req.body;
     if (!b || typeof b !== 'object') throw badRequest('invalid_field');
     const actor = req.uid;
+    if (k === 'users' && (b.action === 'grantVip' || b.action === 'revokeVip')) {
+      if (req.staffRole !== 'owner') throw forbidden();
+      const current = num(b.current, 100000, 999999);
+      const reason = str(b.reason);
+      const grant = b.action === 'grantVip';
+      const level = grant ? num(b.level, 1, 12) : null;
+      const days = grant ? num(b.durationDays, 1, 365) : null;
+      const c = await db.connect();
+      try {
+        await c.query('BEGIN');
+        const found = await c.query(
+          "SELECT 1 FROM public_ids WHERE kind='user' AND owner_uid=$1 AND public_id=$2 FOR UPDATE", [id, current]);
+        if (!found.rowCount) throw conflict('stale_public_id');
+        await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [id]);
+        const previous = (await c.query(
+          'SELECT level,expires_at FROM user_vip WHERE uid=$1 AND expires_at>now() FOR UPDATE', [id])).rows[0];
+        const before = previous ? { level: previous.level, expiresAt: previous.expires_at.toISOString() } : null;
+        if ((before?.level ?? null) !== b.expectedLevel || (before?.expiresAt ?? null) !== b.expectedUntil || (!grant && !before))
+          throw conflict('stale_vip');
+        let membership = null;
+        if (grant) {
+          const result = await c.query(
+            `INSERT INTO user_vip(uid,level,expires_at,gifted_by)
+             VALUES ($1,$2,COALESCE($3::timestamptz,now())+make_interval(days=>$4),$5)
+             ON CONFLICT(uid) DO UPDATE SET level=EXCLUDED.level, expires_at=EXCLUDED.expires_at,
+               gifted_by=EXCLUDED.gifted_by,ledger_tx_id=NULL,
+               entry_mode=CASE WHEN $3 IS NOT NULL THEN user_vip.entry_mode END,
+               name_color=CASE WHEN $3 IS NOT NULL THEN user_vip.name_color END
+             RETURNING expires_at`, [id, level, before?.level === level ? previous.expires_at : null, days, actor]);
+          membership = { level, expiresAt: result.rows[0].expires_at.toISOString() };
+        } else {
+          await c.query('UPDATE user_vip SET expires_at=now(),entry_mode=NULL,name_color=NULL WHERE uid=$1', [id]);
+        }
+        await c.query(
+          "INSERT INTO console_audit(actor,role,action,target,status) VALUES($1,'owner',$2,$3,200)",
+          [actor, b.action, JSON.stringify({ recipient: id, publicId: current, before, membership, days, reason })]);
+        await c.query('COMMIT');
+        return { membership };
+      } catch (err) {
+        await c.query('ROLLBACK');
+        throw err;
+      } finally {
+        c.release();
+      }
+    }
     if (k === 'users' && b.action === 'ownerCredit') {
       if (req.staffRole !== 'owner') throw forbidden();
       const current = num(b.current, 100000, 999999);

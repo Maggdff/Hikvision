@@ -92,7 +92,9 @@ class SvgaMovie {
   /// يحمّل الملف من الرابط (قرص ثم شبكة) ويحلّله في isolate منفصل. الإطارات تُخزَّن في الذاكرة؛ الهدايا لا (كبيرة).
   static Future<SvgaMovie> loadUrl(String url, {bool keep = true}) {
     Future<SvgaMovie> run() async {
-      final bytes = await RemoteAssets.bytes(url);
+      final bytes = url.startsWith('assets/vip/') && !url.contains('..')
+          ? Uint8List.sublistView(await rootBundle.load(url))
+          : await RemoteAssets.bytes(url);
       return compute(parse, bytes);
     }
 

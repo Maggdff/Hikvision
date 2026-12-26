@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/profiles.dart';
+import '../core/vip_styles.dart';
 import 'vip_gallery.dart';
 import 'recharge_screen.dart';
 import 'widgets.dart';
@@ -104,6 +105,7 @@ class _VipScreenState extends State<VipScreen> {
     try {
       await Api.i.post('/vip/$sel/buy',
           body: toUid == null ? {} : {'toUid': toUid}, idemKey: Api.newKey());
+      VipStyles.invalidate(toUid ?? FirebaseAuth.instance.currentUser?.uid ?? '');
       if (mounted) {
         toast(context, toUid == null ? 'تم تفعيل VIP$sel' : 'تم إرسال VIP$sel');
       }

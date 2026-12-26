@@ -185,6 +185,7 @@ class VipRidePreview extends StatelessWidget {
   const VipRidePreview({super.key, required this.url});
 
   Widget _art() {
+    if (url == 'assets/vip/eclipse_ride.webp') return Image.asset(url, fit:BoxFit.contain);
     if (isSvgaUrl(url)) return SvgaView(url: url, showLoadStatus: true);
     return Image.network(url, fit: BoxFit.contain, errorBuilder: (_, __, ___) =>
         const Icon(Icons.broken_image_outlined));
@@ -243,6 +244,11 @@ class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProvid
   void initState() {
     super.initState();
     if (isSvgaUrl(widget.url)) return;
+    if (widget.url == 'assets/vip/eclipse_ride.webp') {
+      c = AnimationController(vsync:this,duration:const Duration(seconds:8))
+        ..addStatusListener((status){ if(status == AnimationStatus.completed) widget.onDone(); });
+      return;
+    }
     c = AnimationController(vsync: this, duration: const Duration(milliseconds: 3200))
       ..addStatusListener((st) {
         if (st == AnimationStatus.completed) widget.onDone();
@@ -259,7 +265,13 @@ class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProvid
 
   Future<void> _startWhenReady() async {
     var failed = false;
-    await precacheImage(NetworkImage(widget.url), context, onError: (_, __) => failed = true)
+    final ImageProvider image;
+    if (widget.url == 'assets/vip/eclipse_ride.webp') {
+      image = AssetImage(widget.url);
+    } else {
+      image = NetworkImage(widget.url);
+    }
+    await precacheImage(image, context, onError: (_, __) => failed = true)
         .timeout(const Duration(seconds: 5), onTimeout: () { failed = true; });
     if (!mounted) return;
     if (failed) {
@@ -279,6 +291,15 @@ class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProvid
   Widget build(BuildContext context) {
     if (isSvgaUrl(widget.url)) {
       return IgnorePointer(child: SvgaView(url: widget.url, loop: false, fit: BoxFit.contain, onFinished: widget.onDone));
+    }
+    if (widget.url == 'assets/vip/eclipse_ride.webp') {
+      return IgnorePointer(child:FadeTransition(
+        opacity:TweenSequence<double>([
+          TweenSequenceItem(tween:Tween(begin:0.0,end:1.0),weight:3),
+          TweenSequenceItem(tween:ConstantTween(1.0),weight:91),
+          TweenSequenceItem(tween:Tween(begin:1.0,end:0.0),weight:6),
+        ]).animate(c!),
+        child:ColoredBox(color:Colors.black87,child:Image.asset(widget.url,fit:BoxFit.contain))));
     }
     final w = MediaQuery.sizeOf(context).width;
     return IgnorePointer(

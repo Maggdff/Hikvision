@@ -11,6 +11,8 @@ import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/sfx.dart';
 import 'widgets.dart';
+import '../core/vip_styles.dart';
+import 'vip_skins.dart';
 import 'connections.dart';
 import 'visible_polling.dart';
 
@@ -139,6 +141,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver,Vis
     if(_inFlight){_again=true;return;}
     _inFlight=true;
     try {
+      VipStyles.prefetch([me,widget.peerUid]).then((_){if(mounted && msgs.isNotEmpty) setState((){});});
       final after = msgs.isEmpty ? '' : '?after=${msgs.last.id}';
       final r = await Api.i.get('/dm/${widget.peerUid}$after') as Map;
       final list = (r['messages'] as List).map((e) => _Msg(e as Map)).toList();
@@ -247,6 +250,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver,Vis
 
   Widget _bubble(_Msg m) {
     final mine = m.sender == me;
+    final vip=VipStyles.peek(m.sender);
+    if (m.mediaUrl==null && vip!=null && vip.has('exclusive_bubble')) {
+      return Align(alignment:mine?AlignmentDirectional.centerEnd:AlignmentDirectional.centerStart,
+        child:Container(margin:const EdgeInsets.symmetric(vertical:3),
+          constraints:BoxConstraints(maxWidth:MediaQuery.sizeOf(context).width*.75),
+          child:VipBubble(vip,child:Text(m.body,style:plex(14,color:Colors.white,height:1.5)))));
+    }
     return Align(
       alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
       child: Container(
@@ -277,7 +287,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver,Vis
           elevation: 0,
           iconTheme: const IconThemeData(color: Y.ink),
           actions:[if(!recording)ConnectionMenu(widget.peerUid,onChange:(){if(mounted)setState(()=>_connectionsRevision++);})],
-          title: Text(widget.peerName.isEmpty ? 'محادثة' : widget.peerName, style: kufi(18, color: Y.ink)),
+          title: VipName(widget.peerName.isEmpty ? 'محادثة' : widget.peerName,VipStyles.peek(widget.peerUid),kufi(18,color:Y.ink)),
         ),
         body: Column(children: [
           if(!recording)ConnectionList(key:ValueKey(_connectionsRevision),compact:true,peer:widget.peerUid),

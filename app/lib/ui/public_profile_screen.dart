@@ -11,6 +11,7 @@ import '../core/profiles.dart';
 import 'chat_screen.dart';
 import 'edit_profile_screen.dart';
 import '../core/vip_styles.dart';
+import 'vip_skins.dart';
 import 'moments_screen.dart';
 import 'family_screen.dart';
 import 'growth_screens.dart';
@@ -189,6 +190,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       child: Stack(fit: StackFit.expand, children: [
         if (card != null)
           StoreCardBackdrop(url: card)
+        else if (vs!=null && vs.has('animated_cover'))
+          VipBackdrop(vs)
         else if (photos.isNotEmpty)
           Image.network(photos.first, fit: BoxFit.cover, cacheWidth: 1000, errorBuilder: (_, __, ___) => const DecoratedBox(decoration: BoxDecoration(gradient: Y.pageGradient)))
         else
@@ -206,10 +209,11 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
               decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
               child: Avatar(name: name, key2: widget.uid, size: 84, frame: frame, frameUrl: vs?.frameUrl),
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: vs?.frameUrl!=null || frame!=null ? 28 : 10),
             Row(children: [
-              Flexible(child: Text(name, style: kufi(27, color: vs?.nameColor ?? Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              Flexible(child: VipName(name,vs,kufi(27,color:Colors.white),decorated:vs?.has('profile_decor')!=true)),
             ]),
+            if (vs!=null && vs.has('profile_decor')) VipDecoration(vs),
             if (badges.isNotEmpty) ...[
               const SizedBox(height: 5),
               Wrap(spacing: 6, runSpacing: 4, children: [
@@ -241,7 +245,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                 },
                 behavior: HitTestBehavior.opaque,
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(publicId.isEmpty ? 'ID: —' : 'ID: $publicId', textDirection: TextDirection.ltr, style: plex(13, color: Colors.white)),
+                  Text(publicId.isEmpty ? 'ID: —' : 'ID: $publicId', textDirection: TextDirection.ltr, style: plex(13, color: vs?.idColor ?? Colors.white)),
                   const SizedBox(width: 5),
                   const Icon(Icons.copy_rounded, size: 15, color: Colors.white),
                 ]),

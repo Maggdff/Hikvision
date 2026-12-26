@@ -8,6 +8,7 @@ String? vipCarUrl(Map? data, {bool thumbnail = false}) {
   if (custom != null) return custom;
   final preset = data?['carPreset'];
   if (preset is! int || preset < 1 || preset > 12) return null;
+  if (preset == 12) return thumbnail ? 'assets/vip/eclipse.webp' : 'assets/vip/eclipse_ride.webp';
   final id = preset.toString().padLeft(2, '0');
   final extension = thumbnail ? 'webp' : 'svga';
   return '$voiceUpMedia/rides/vip$id.$extension';
@@ -18,6 +19,7 @@ String? vipFrameUrlForLevel(Map? level) {
   if (custom != null) return custom;
   final preset = level?['framePreset'];
   if (preset is! int || preset < 1 || preset > 12) return null;
+  if (preset == 12) return 'assets/vip/regalia.svga';
   return '$voiceUpMedia/frames/vip${preset.toString().padLeft(2, '0')}.svga';
 }
 
@@ -25,10 +27,15 @@ String? vipFrameUrlForLevel(Map? level) {
 class VipStyle {
   final int level;
   final Set<String> perks;
-  final Color? nameColor;
+  final Color? _chosenColor;
+  final Map<String, String> media;
+  final DateTime? expiresAt;
+  Color? get nameColor => has('colored_name') || has('colored_nick') ? _chosenColor ?? const Color(0xffffb843) : null;
+  Color? get idColor => has('color_id') ? _chosenColor ?? const Color(0xffda922c) : null;
+  String? skin(String key) => has(key) ? media[key] : null;
   final String? entryMode; // null | mystery | invisible
   final String? frameUrl; // إطار SVGA تلقائي للمستوى
-  const VipStyle(this.level, this.perks, this.nameColor, [this.entryMode, this.frameUrl]);
+  const VipStyle(this.level, this.perks, this._chosenColor, [this.entryMode, this.frameUrl, this.media = const {}, this.expiresAt]);
   bool has(String k) => perks.contains(k);
 
   static Color? _hex(Object? v) {
@@ -41,22 +48,32 @@ class VipStyle {
         ((j['perks'] ?? const []) as List).whereType<String>().toSet(),
         _hex(j['nameColor']),
         j['entryMode'] as String?,
-        vipFrameUrlForLevel(j),
+        (j['perks'] as List?)?.contains('premium_profile') == true ? vipFrameUrlForLevel(j) : null,
+        {for (final e in (j['media'] as Map? ?? {}).entries)
+          if (e.value is String && e.value.startsWith('https://')) e.key as String:e.value as String},
+        DateTime.tryParse(j['expiresAt'] as String? ?? ''),
       );
 }
 
-/// ذاكرة أنماط VIP لمن يظهرون في الشاشة (غرفة/ملف). تجلب دفعة واحدة وتُحدَّث كل دقيقة.
+/// ذاكرة أنماط VIP لمن يظهرون في الشاشة (غرفة/ملف). تجلب دفعة واحدة وتُحدَّث كل ٢٠ ثانية.
 class VipStyles {
   static final Map<String, VipStyle?> _cache = {};
   static final Map<String, DateTime> _at = {};
 
-  static VipStyle? peek(String uid) => _cache[uid];
+  static VipStyle? peek(String uid) {
+    final v = _cache[uid];
+    if (v?.expiresAt?.isAfter(DateTime.now()) == false) {
+      invalidate(uid);
+      return null;
+    }
+    return v;
+  }
 
   static Future<void> prefetch(Iterable<String> uids) async {
     final now = DateTime.now();
     final need = <String>{
       for (final u in uids)
-        if (u.isNotEmpty && u != 'mystery' && (_at[u] == null || now.difference(_at[u]!).inSeconds > 60)) u,
+        if (u.isNotEmpty && u != 'mystery' && (_at[u] == null || now.difference(_at[u]!).inSeconds > 20)) u,
     }.take(60).toList();
     if (need.isEmpty) return;
     for (final u in need) {
@@ -66,12 +83,13 @@ class VipStyles {
       final r = await Api.i.get('/vip/styles?uids=${need.join(',')}') as Map;
       final m = (r['styles'] as Map?) ?? const {};
       for (final u in need) {
+        if (_at[u] != now) continue;
         final j = m[u];
         _cache[u] = j is Map ? VipStyle.fromJson(j) : null;
       }
     } catch (_) {
       for (final u in need) {
-        _at.remove(u);
+        if (_at[u] == now) _at.remove(u);
       }
     }
   }
