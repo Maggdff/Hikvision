@@ -15,7 +15,8 @@ import 'game_sdk.dart';
 import 'web_launch.dart';
 
 bool canOpenWebTable(Object? kind) =>
-    webTableKinds.contains(kind) && arcadeHostEnabled;
+    webTableKinds.contains(kind) && arcadeHostEnabled &&
+    configuredArcadeZone!.host.isNotEmpty;
 
 bool get arcadeHostEnabled =>
     !kIsWeb &&

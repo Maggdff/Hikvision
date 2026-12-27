@@ -2,9 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:app/arcade/web_game_route.dart';
+import 'package:app/arcade/web_launch.dart';
 import 'arcade_launch_cases.dart' as contracts;
 
 void main() {
+  test('Separate COIN hosts reject missing, duplicate and untrusted origins', () {
+    final zone = ArcadeZone.parse(
+        'vercel:wheel=vu-wheel.vercel.app,cat=vu-cat.vercel.app');
+    expect(zone.originFor('cat'), 'https://vu-cat.vercel.app');
+    expect(() => zone.originFor('chess'), throwsFormatException);
+    for (final invalid in [
+      'cat=vu-cat.vercel.app.example.org',
+      'cat=vu-cat.vercel.app,wheel=vu-cat.vercel.app',
+      'cat=vu-cat.vercel.app/path',
+    ]) {
+      expect(() => ArcadeZone.parse('vercel:$invalid'), throwsFormatException);
+    }
+  });
   test('Exact game origin, release scope and credential-free navigation',
       contracts.main);
   testWidgets('Opening a game preserves the room and native table until back',

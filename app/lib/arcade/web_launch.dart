@@ -42,9 +42,23 @@ final _grantPattern = RegExp(r'^[A-Za-z0-9_-]{43}$');
 /// Pin a first-party DNS zone at build time and isolate each approved game on
 /// its own exact HTTPS origin. New catalog slugs do not require a new APK.
 final class ArcadeZone {
-  const ArcadeZone._(this.host);
+  final Map<String,String>? _pins;
+  const ArcadeZone._(this.host, [this._pins]);
   final String host;
   factory ArcadeZone.parse(String raw) {
+    if (raw.startsWith('vercel:')) {
+      final pins = <String,String>{};
+      final pattern = RegExp(r'^([a-z-]+)=([a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.vercel\.app)$');
+      for (final item in raw.substring(7).split(',')) {
+        final m = pattern.firstMatch(item);
+        if (m == null || m.end != item.length || !arcadeCoinTitles.containsKey(m[1]) ||
+            pins.containsKey(m[1]) || pins.containsValue(m[2])) {
+          throw const FormatException('Invalid arcade host mapping');
+        }
+        pins[m[1]!] = m[2]!;
+      }
+      return ArcadeZone._('', Map.unmodifiable(pins));
+    }
     final origin = ArcadeOrigin.parse(raw);
     if (raw != 'https://${origin.host}' ||
         !origin.host.contains('.') ||
@@ -53,7 +67,12 @@ final class ArcadeZone {
     }
     return ArcadeZone._(origin.host);
   }
-  String originFor(String slug) => 'https://$slug.$host';
+  String originFor(String slug) {
+    if (_pins == null) return 'https://$slug.$host';
+    final pinned = _pins[slug];
+    if (pinned == null) throw const FormatException('Unknown arcade game');
+    return 'https://$pinned';
+  }
 }
 
 /// A short-lived native handoff. Strings/URLs are never sourced from game JS.
