@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 const assets={};
-const migration=fs.readFileSync('migrations/054_coin_clients.sql','utf8');
+const migration=fs.readFileSync('migrations/054_coin_clients.sql','utf8')+fs.readFileSync('migrations/055_web_tables.sql','utf8');
 for(const slug of fs.readdirSync('public/g').filter(x=>!x.startsWith('.'))){
  const dir='public/g/'+slug+'/1.0.0/';
  const hash=createHash('sha256');

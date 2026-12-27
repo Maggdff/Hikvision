@@ -34,7 +34,7 @@
   ],
   "env": {
     "NODE_OPTIONS": "--experimental-require-module",
-    "VOICEUP_ARCADE_ZONE": "vercel:cat=voiceup-cat-9637.vercel.app,wheel=voiceup-wheel-9637.vercel.app,golden-dragon=voiceup-golden-dragon-9637.vercel.app,lucky-fruit=voiceup-lucky-fruit-9637.vercel.app,royal-gem-wheel=voiceup-royal-gem-wheel-9637.vercel.app",
+    "VOICEUP_ARCADE_ZONE": "vercel:cat=voiceup-cat-9637.vercel.app,wheel=voiceup-wheel-9637.vercel.app,golden-dragon=voiceup-golden-dragon-9637.vercel.app,lucky-fruit=voiceup-lucky-fruit-9637.vercel.app,royal-gem-wheel=voiceup-royal-gem-wheel-9637.vercel.app,chess=voiceup-chess-9637.vercel.app,orbit=voiceup-orbit-9637.vercel.app,ludo=voiceup-ludo-9637.vercel.app,carrom=voiceup-carrom-9637.vercel.app,uno=voiceup-uno-9637.vercel.app,domino=voiceup-domino-9637.vercel.app",
     "VOICEUP_COIN_ARCADE": "1",
     "VOICEUP_ARCADE_CATALOG": "1"
   }

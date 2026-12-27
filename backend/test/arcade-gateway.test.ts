@@ -21,6 +21,23 @@ function fixture() {
 }
 
 describe('staged HTTPS game gateway',()=>{
+  it('serves viewer-specific HTTP updates and requires same-origin actions',async()=>{
+    const {app,calls}=fixture();
+    const headers={host:new URL(origin).host,'x-forwarded-proto':'https'};
+    const url='/arcade/table';
+    try {
+      const state=await app.inject({url,headers});
+      expect(state.json()).toMatchObject({viewerUid:'p1',connected:true,game:{version:1}});
+      expect(state.headers['cache-control']).toContain('no-store');
+      const payload={type:'spin',version:1};
+      for(const wrong of ['', 'https://another.vercel.app']){
+        expect((await app.inject({method:'POST',url,headers:{...headers,origin:wrong},payload})).statusCode).toBe(403);
+      }
+      expect(calls.action).not.toHaveBeenCalled();
+      expect((await app.inject({method:'POST',url,headers:{...headers,origin},payload})).statusCode).toBe(200);
+      expect(calls.action).toHaveBeenCalledTimes(1);
+    } finally {await app.close()}
+  });
   it('accepts only the exact form and sends a scoped cookie with a same-host path',async()=>{
     const {app,calls}=fixture();
     try{

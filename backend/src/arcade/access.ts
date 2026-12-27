@@ -39,7 +39,7 @@ export function arcadeOriginFor(zone:string): (slug:string)=>string {
   if (zone.startsWith('vercel:')) {
     const pins = new Map<string,string>();
     for (const item of zone.slice(7).split(',')) {
-      const match = /^(cat|wheel|golden-dragon|lucky-fruit|royal-gem-wheel)=([a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.vercel\.app)$/.exec(item);
+      const match = /^(cat|wheel|golden-dragon|lucky-fruit|royal-gem-wheel|chess|orbit|uno|domino|ludo|carrom)=([a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.vercel\.app)$/.exec(item);
       if (!match || match[0] !== item || pins.has(match[1]!) || [...pins.values()].includes(match[2]!))
         throw new Error('invalid_arcade_zone');
       pins.set(match[1]!, match[2]!);

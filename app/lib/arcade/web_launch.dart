@@ -51,7 +51,7 @@ final class ArcadeZone {
       final pattern = RegExp(r'^([a-z-]+)=([a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.vercel\.app)$');
       for (final item in raw.substring(7).split(',')) {
         final m = pattern.firstMatch(item);
-        if (m == null || m.end != item.length || !arcadeCoinTitles.containsKey(m[1]) ||
+        if (m == null || m.end != item.length || (!arcadeCoinTitles.containsKey(m[1]) && !webTableKinds.contains(m[1])) ||
             pins.containsKey(m[1]) || pins.containsValue(m[2])) {
           throw const FormatException('Invalid arcade host mapping');
         }
@@ -67,6 +67,7 @@ final class ArcadeZone {
     }
     return ArcadeZone._(origin.host);
   }
+  bool supports(Object? slug) => _pins == null || _pins.containsKey(slug);
   String originFor(String slug) {
     if (_pins == null) return 'https://$slug.$host';
     final pinned = _pins[slug];

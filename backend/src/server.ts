@@ -112,7 +112,7 @@ if (process.env.VERCEL_ENV === 'production' && process.env.VOICEUP_ARCADE_ZONE) 
   const types: Record<string,string> = {
     html:'text/html; charset=utf-8', css:'text/css', js:'text/javascript',
     mjs:'text/javascript', webp:'image/webp', svg:'image/svg+xml',
-    json:'application/json', wav:'audio/wav', woff2:'font/woff2', txt:'text/plain'
+    png:'image/png',mp3:'audio/mpeg',glb:'model/gltf-binary', json:'application/json', wav:'audio/wav', woff2:'font/woff2', txt:'text/plain'
   };
   app.get<{Params:{slug:string;'*':string}}>('/g/:slug/1.0.0/*', async (req, reply) => {
     const slug = req.params.slug;

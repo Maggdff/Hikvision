@@ -2,11 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../arcade/game_sdk.dart';
 import '../arcade/web_game_route.dart';
 import '../arcade/web_launch.dart';
 import '../core/api.dart';
 import '../core/colors.dart';
-import 'cat_table_screen.dart';
+
 import 'game_screen.dart';
 import 'opponent_waiting_icon.dart';
 import 'widgets.dart';
@@ -23,34 +24,43 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
   static const _competitive = ['chess', 'ludo', 'carrom', 'domino', 'uno', 'orbit'];
   String? _matching;
   Set<String> _coin = const {};
+  Set<String> _tables = const {};
+  bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    if (arcadeHostEnabled) unawaited(_loadCoinGames());
+    unawaited(_loadCoinGames());
   }
 
   Future<void> _loadCoinGames() async {
     try {
-      final catalog = await Api.i.get('/arcade/catalog') as Map;
-      final available = catalog['coinGames'];
-      if (mounted && available is List) {
-        setState(() => _coin = available.whereType<String>().where(arcadeCoinTitles.containsKey).toSet());
+      if (!arcadeHostEnabled) return;
+      final payload = await Api.i.get('/arcade/catalog');
+      final catalog = ArcadeCatalog.fromJson(payload);
+      final enabled = catalog.games.map((game) => game.slug)
+          .where(configuredArcadeZone!.supports).toSet();
+      final available = (payload as Map)['coinGames'];
+      if (mounted) {
+        setState(() {
+          _coin = available is List ? available.whereType<String>()
+              .where(arcadeCoinTitles.containsKey).where(enabled.contains).toSet() : {};
+          _tables = enabled.intersection(_competitive.toSet());
+        });
       }
-    } on ApiException {
-      // The established non-COIN catalog does not depend on these releases.
+    } catch (_) {
+      // Leave gameplay unavailable until an authenticated catalog is received.
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _enter(String kind) async {
     if (_matching != null) return;
-    if (kind == 'cat') {
-      await Navigator.push<void>(context, MaterialPageRoute(builder: (_) => const CatTableScreen()));
-      return;
-    }
+    if (!_tables.contains(kind)) return;
     setState(() => _matching = kind);
     try {
-      final path = kind == 'wheel' ? '/games' : '/games/quick';
+      const path = '/games/quick';
       final result = await Api.i.post(path, body: {'kind': kind}) as Map;
       if (mounted) {
         await Navigator.push<void>(context, MaterialPageRoute(
@@ -97,13 +107,7 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final kinds = [
-      ..._competitive,
-      'wheel',
-      if (_coin.contains('cat') || !(arcadeWebOnly && arcadeHostEnabled)) 'cat',
-      for (final kind in arcadeCoinTitles.keys)
-        if (kind != 'wheel' && kind != 'cat' && _coin.contains(kind)) kind,
-    ];
+    final kinds = [..._competitive.where(_tables.contains), ...arcadeCoinTitles.keys.where(_coin.contains)];
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -113,7 +117,14 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
           backgroundColor: const Color(0xfff1eeff),
           title: Text('صالة الألعاب', style: kufi(24, color: Y.ink)),
         ),
-        body: GridView.builder(
+        body: _loading ? const Center(child: CircularProgressIndicator())
+          : kinds.isEmpty ? Center(child: TextButton(
+              onPressed: () {
+                setState(() => _loading = true);
+                unawaited(_loadCoinGames());
+              },
+              child: const Text('ألعاب الويب غير متاحة الآن. إعادة المحاولة')))
+          : GridView.builder(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: 180, crossAxisSpacing: 10, mainAxisSpacing: 10,

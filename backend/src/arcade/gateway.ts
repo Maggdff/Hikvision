@@ -42,6 +42,20 @@ export function registerArcadeGateway(app:FastifyInstance,access:ArcadeAccess,wa
         .redirect(session.entryPath,303);
     });
 
+    gateway.route({
+      method:['GET','POST'], url:'/arcade/table', bodyLimit:4096,
+      async handler(req,reply) {
+        const origin=reqOrigin(req);
+        if ((req.method==='POST' || req.headers.origin) && req.headers.origin!==origin)
+          throw forbidden('arcade_origin_forbidden');
+        reply.header('Cache-Control','private, no-store');
+        const scope=await access.session(req.headers.cookie,origin);
+        if(req.method==='POST') await access.action(scope,req.body);
+        const game=await access.snapshot(scope);
+        return {game,viewerUid:scope.uid,connected:true};
+      },
+    });
+
     if(wallet) gateway.get('/arcade/wallet',async(req,reply)=>{
       const origin=reqOrigin(req);
       if(req.headers.origin && req.headers.origin!==origin) throw forbidden('arcade_origin_forbidden');

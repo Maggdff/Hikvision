@@ -705,7 +705,15 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text('لا توجد لعبة نشطة في الغرفة', style: plex(14, color: C.muted)),
           const SizedBox(height: 16),
-          for (final k in const [['orbit', 'ابدأ مدار ٤'], ['uno', 'ابدأ UNO'], ['chess', 'ابدأ الشطرنج'], ['wheel', 'ابدأ عجلة الحظ'], ['carrom', 'ابدأ الكاروم'], ['ludo', 'ابدأ لودو'], ['domino', 'ابدأ الدومينو']])
+          for (final entry in arcadeCoinTitles.entries)
+            if (configuredArcadeZone?.supports(entry.key) == true)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: ArcadeTableButton(
+                  slug: entry.key, matchId: arcadeCoinContext, label: entry.value,
+                ),
+              ),
+          for (final k in const [['orbit', 'ابدأ مدار ٤'], ['uno', 'ابدأ UNO'], ['chess', 'ابدأ الشطرنج'], ['carrom', 'ابدأ الكاروم'], ['ludo', 'ابدأ لودو'], ['domino', 'ابدأ الدومينو']])
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: _btn(k[1], () => _do(() async {
@@ -725,9 +733,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
   Widget _page() {
     final g = game;
     final host = g?['hostUid'] == me;
-    final webOnly = arcadeWebOnly && arcadeHostEnabled;
+    final webOnly = arcadeWebOnly || configuredArcadeZone != null;
     final fullCat = !webOnly && g != null && g['kind'] == 'cat' && g['status'] != 'lobby' && g['board'] != null;
-    final webButton = g != null && canOpenWebTable(g['kind']) && g['status'] == 'playing' && gameId != null
+    final webButton = g != null && canOpenWebTable(g['kind']) && (g['status'] == 'playing' || g['status'] == 'finished') && gameId != null
         ? ArcadeTableButton(key: ValueKey(gameId), slug: g['kind'] as String, matchId: gameId!) : null;
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -740,7 +748,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
           title: Text(gameKindNames[g?['kind']] ?? 'الألعاب', style: kufi(18)),
           actions: [
             if (webButton != null && !webOnly) webButton,
-            const GraphicsButton(),
+            if (!webOnly) const GraphicsButton(),
             if (g != null && g['status'] == 'playing' && host)
               TextButton(onPressed: () => _do(() => Api.i.post('/games/$gameId/cancel')), child: Text('إنهاء اللعبة', style: plex(13, color: C.red))),
           ],
@@ -757,7 +765,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
                         ? _lobby(g)
                         : webOnly
                             ? Center(
-                                child: webButton == null
+                                child: g['kind'] == 'wheel' || g['kind'] == 'cat'
+                                    ? ArcadeTableButton(slug: g['kind'] as String, matchId: arcadeCoinContext, label: 'افتح اللعبة', autoOpen: true)
+                                    : webButton == null
                                     ? const Text('اللعبة غير متاحة حاليًا')
                                     : ArcadeTableButton(
                                         slug: g['kind'] as String,
