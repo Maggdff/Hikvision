@@ -1,10 +1,12 @@
+import {createHash} from 'node:crypto'
+import {readdirSync} from 'node:fs'
 import {build} from 'esbuild'
 import {cpSync,readFileSync,writeFileSync,mkdirSync,existsSync,renameSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 process.chdir(fileURLToPath(new URL('..',import.meta.url)))
 const studios={chess:'board-games',orbit:'board-games',ludo:'tabletop-games',carrom:'tabletop-games',domino:'card-games',uno:'card-games',wheel:'wheel',cat:'cat'}
 const pieces={'lucky-fruit':['cherry','grapes','lemon','orange','strawberry','mango','watermelon','apple'],chess:[...'kpqbnr'],ludo:['die','t'],carrom:['coin','striker'],domino:['domino'],wheel:['wheel'],'royal-gem-wheel':['royal']}
-const version='0.4.0-review'
+const version='0.5.0-review'
 const catalog=[]
 await build({entryPoints:['studio/scene.ts'],bundle:true,format:'esm',minify:true,outfile:'studio/out/scene.js',target:'es2022'})
 await build({entryPoints:['browser/round.ts'],bundle:true,format:'iife',minify:true,outfile:'studio/out/round.js',target:'es2022'})
@@ -61,6 +63,28 @@ for(const slug of [...Object.keys(studios),'golden-dragon','lucky-fruit','royal-
   html=html.replace('<html','<html data-table="'+slug+'"').replace('</head>','<link rel="stylesheet" href="./royal.css"></head>')+'<script type="module" src="./feel.js"></script>'
  }
  if((slug==='ludo'||slug==='carrom')&&!html.includes('royal.css'))html+='<link rel="stylesheet" href="./royal.css">'
+ if(['wheel','golden-dragon','lucky-fruit','royal-gem-wheel'].includes(slug)){
+  if(slug==='wheel')cpSync('../app/assets/game_covers/wheel.webp',dest+'/wheel-cover.webp')
+  for(const file of ['coin.html','coin.css','coin.mjs'])cpSync('browser/'+file,dest+'/'+file)
+  const coinHtml=readFileSync(dest+'/coin.html','utf8').replace('<html','<html data-coin-game="'+slug+'"')
+  writeFileSync(dest+'/coin.html',coinHtml)
+ }
+ const cacheable = readdirSync(dest,{recursive:true,withFileTypes:true})
+  .filter(entry=>entry.isFile()&&/\.(css|woff2?|png|jpe?g|webp|svg|glb|mp3|ogg|wav)$/i.test(entry.name))
+  .map(entry=>(entry.parentPath+'/'+entry.name).slice(dest.length+1).replaceAll('\\','/'))
+  .sort()
+ const hash=createHash('sha256')
+ for(const path of cacheable)hash.update(path).update(readFileSync(dest+'/'+path))
+ const config={revision:hash.digest('hex').slice(0,24),files:cacheable}
+ const cacheWorker=readFileSync('browser/cache-worker.js','utf8')
+ writeFileSync(dest+'/asset-cache.js','self.ARCADE_CACHE='+JSON.stringify(config)+';\n'+cacheWorker)
+ cpSync('browser/cache-register.mjs',dest+'/cache-register.mjs')
+ html+='<script type="module" src="./cache-register.mjs"></script>'
+ if(slug==='cat'){
+  cpSync('browser/cat-account.js',dest+'/cat-account.js')
+  writeFileSync(dest+'/coin.html',html.replace('<html','<html data-wallet="coin"')
+   .replace('./cat-transport.js','./cat-account.js'))
+ }
  writeFileSync(dest+'/index.html',html)
  const desc={slug,version,sdkVersion:1,entryPath:'index.html'}
  mkdirSync(dest+'/voiceup-arcade',{recursive:true})

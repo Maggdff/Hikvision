@@ -36,22 +36,38 @@ Future<void> pushArcadePresentation(
 /// charge for a table. Installed native boards always remain available.
 class ArcadeTableButton extends StatefulWidget {
   const ArcadeTableButton(
-      {super.key, required this.slug, required this.matchId});
+      {super.key, required this.slug, required this.matchId, this.label, this.child, this.autoOpen = false});
   final String slug;
   final String matchId;
+  final String? label;
+  final Widget? child;
+  final bool autoOpen;
   @override
   State<ArcadeTableButton> createState() => _ArcadeTableButtonState();
 }
 
 class _ArcadeTableButtonState extends State<ArcadeTableButton> {
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_open());
+      });
+    }
+  }
+
   Future<void> _open() async {
     final zone = configuredArcadeZone;
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final matchId = widget.matchId;
     final slug = widget.slug;
     if (_busy ||
-        !canOpenWebTable(slug) ||
+        !(matchId == arcadeCoinContext
+            ? arcadeHostEnabled && arcadeCoinTitles.containsKey(slug)
+            : canOpenWebTable(slug)) ||
         zone == null ||
         uid == null ||
         !isArcadeMatchId(matchId)) {
@@ -85,7 +101,7 @@ class _ArcadeTableButtonState extends State<ArcadeTableButton> {
       if (current()) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text(
-                'نسخة الويب غير متاحة الآن. يمكنك اللعب من الطاولة الحالية.')));
+                'اللعبة غير متاحة الآن. حاول مرة أخرى.')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -93,7 +109,22 @@ class _ArcadeTableButtonState extends State<ArcadeTableButton> {
   }
 
   @override
-  Widget build(BuildContext context) => IconButton(
+  Widget build(BuildContext context) => widget.child != null
+      ? Semantics(
+          button: true,
+          label: widget.label,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(17),
+            onTap: _busy ? null : _open,
+            child: widget.child,
+          ),
+        )
+      : widget.label != null
+      ? FilledButton(
+          onPressed: _busy ? null : _open,
+          child: Text(_busy ? 'جارٍ الفتح' : widget.label!),
+        )
+      : IconButton(
       tooltip: 'فتح نسخة الويب',
       icon: const Icon(Icons.open_in_browser),
       onPressed: _busy ? null : _open);
@@ -233,17 +264,26 @@ class _ArcadeWebGameState extends State<_ArcadeWebGame> {
   Widget build(BuildContext context) {
     final web = _web;
     return Scaffold(
-        appBar: AppBar(title: Text(widget.launch.game.title)),
+        backgroundColor: const Color(0xff17141c),
         body: SafeArea(
             child: _failed
                 ? Center(
                     child: TextButton.icon(
                         icon: const Icon(Icons.arrow_back),
                         label: const Text(
-                            'تعذّر فتح نسخة الويب. العودة إلى الطاولة'),
+                            'تعذّر فتح اللعبة. اضغط للرجوع'),
                         onPressed: () => Navigator.of(context).pop()))
                 : Stack(fit: StackFit.expand, children: [
                     if (web != null) WebViewWidget(controller: web),
+                    if (_ready)
+                      PositionedDirectional(
+                        start: 8, top: 6,
+                        child: IconButton.filled(
+                          tooltip: 'رجوع',
+                          icon: const Icon(Icons.arrow_back),
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ),
                     if (!_ready)
                       const ColoredBox(
                           color: Color(0xff17141c),

@@ -9,7 +9,7 @@ void main() {
   test('uses the bundled royal lion and the eleven remote frame presets', () {
     for (var level=1;level<=12;level++){
       final id=level.toString().padLeft(2,'0');
-      expect(vipFrameUrlForLevel({'framePreset':level}), level==12 ? 'assets/vip/regalia.svga' : '$voiceUpMedia/frames/vip$id.svga');
+      expect(vipFrameUrlForLevel({'framePreset':level}), level==12 ? vipRoyalFrame : '$voiceUpMedia/frames/vip$id.svga');
     }
   });
   test('all twelve server frames play a three-second loop through the production decoder', skip: !Directory('../backend/assets/vip-signature-v1').existsSync(), () {

@@ -19,7 +19,8 @@ import { LaunchGrantService } from './arcade/launch-grants.js';
 import { registerArcadeGateway } from './arcade/gateway.js';
 import { ArcadeWallet } from './arcade/wallet.js';
 import type { ArcadeArtifactStore } from './arcade/admin-artifacts.js';
-import { CatTableService } from './games/cat-table.js';
+import { CoinArcadeService, coinArcadeTables } from './games/coin-arcade.js';
+import { CatTableService, parseCatRequest } from './games/cat-table.js';
 import { TrackService } from './tracks/service.js';
 import { CommunityService } from './community/service.js';
 import { GrowthService } from './growth/service.js';
@@ -51,6 +52,7 @@ export interface AppDeps {
   /** تحقق مشتريات Google Play. غير مضبوط = الشحن معطل (503). */
   playVerifier?: PlayVerifier;
   /** Staged metadata discovery. Not wired to production configuration. */
+  coinArcadeEnabled?: boolean;
   arcadeCatalogEnabled?: boolean;
   arcadeArtifactStore?: ArcadeArtifactStore;
   /** Explicit staging injection; never initialized by the ordinary server boot. */
@@ -151,12 +153,22 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
   const social = new SocialService(deps.pool);
   const dm = new DmService(deps.pool, (p) => deps.photoStore?.publicUrl(p) ?? null);
   const games = new GameService(deps.pool, rooms);
+  const catTable = new CatTableService(deps.pool);
+  const coinRounds = deps.coinArcadeEnabled ? new CoinArcadeService(deps.pool) : undefined;
+  const assertCoinGameEnabled = async (slug: string, uid: string) => {
+    const disabled = await deps.pool.query('SELECT 1 FROM console_games WHERE kind=$1 AND NOT enabled', [slug]);
+    if (disabled.rowCount) throw forbidden('game_disabled');
+    const banned = await deps.pool.query(`SELECT 1 FROM console_sanctions
+      WHERE uid=$1 AND kind='ban' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())`, [uid]);
+    if (banned.rowCount) throw forbidden('account_banned');
+  };
   const arcadeAccess = deps.arcadeCatalogEnabled && deps.arcadeGatewayZone
     ? new ArcadeAccess(new PgAccessStore(deps.pool),
-      new LaunchGrantService(new PgLaunchGrantStore(deps.pool)), games, arcadeOriginFor(deps.arcadeGatewayZone))
+      new LaunchGrantService(new PgLaunchGrantStore(deps.pool)), games, arcadeOriginFor(deps.arcadeGatewayZone),
+      coinRounds ? new Set(['cat', ...Object.keys(coinArcadeTables)]) : undefined)
     : null;
-  if (arcadeAccess) registerArcadeGateway(app, arcadeAccess, new ArcadeWallet(economy));
-  const catTable = new CatTableService(deps.pool);
+  if (arcadeAccess) registerArcadeGateway(app, arcadeAccess, new ArcadeWallet(economy),
+    coinRounds ? { rounds: coinRounds, cat: catTable, assertEnabled: assertCoinGameEnabled } : undefined);
   const tracks = new TrackService(deps.pool, rooms, deps.photoStore);
 
   /** يحوّل مسار موسيقى الغرفة إلى رابط كامل للمشغّل ويُخفي المسارات الداخلية. */
@@ -252,7 +264,10 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
       const arcade = new ArcadeCatalog(deps.pool);
       api.get('/arcade/catalog', async (_req, reply) => {
         reply.header('Cache-Control', 'private, no-store');
-        return { sdkVersion: arcadeSdkVersion, games: await arcade.list() };
+        const games = await arcade.list();
+        if (!coinRounds || !arcadeAccess) return { sdkVersion: arcadeSdkVersion, games };
+        const coinGames = await arcade.enabledCoinGames(new Set(['cat', ...Object.keys(coinArcadeTables)]));
+        return { sdkVersion: arcadeSdkVersion, games, coinGames };
       });
       if (arcadeAccess) api.post('/arcade/launch',{bodyLimit:2048},async(req,reply)=>{
         reply.header('Cache-Control','private, no-store');
@@ -533,8 +548,11 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
     });
     api.get('/cat', async (req) => catTable.state(req.uid));
     api.post('/cat/bet', async (req) => {
-      const b = (req.body ?? {}) as { item?: unknown; amount?: unknown; group?: unknown };
-      return b.group !== undefined ? catTable.betGroup(req.uid, b.group, b.amount) : catTable.bet(req.uid, b.item, b.amount);
+      const b = (req.body ?? {}) as { item?: unknown; amount?: unknown; group?: unknown; roundId?: unknown };
+      const request = parseCatRequest(b.roundId, req.headers['idempotency-key']);
+      return b.group !== undefined
+        ? catTable.betGroup(req.uid, b.group, b.amount, request)
+        : catTable.bet(req.uid, b.item, b.amount, request);
     });
     api.post('/cat/clear', async (req) => catTable.clear(req.uid));
     api.get<{ Params: { id: string }; Querystring: { seq?: string } }>('/games/:id', async (req) => {

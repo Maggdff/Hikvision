@@ -4,11 +4,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../arcade/web_game_route.dart';
+import '../arcade/web_launch.dart';
 import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/profiles.dart';
 import '../core/sfx.dart';
 import 'domino_board.dart';
+import 'opponent_waiting_icon.dart';
 import 'orbit_board.dart';
 import 'cat/screen.dart';
 import 'carrom/board.dart';
@@ -238,8 +240,18 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
     return Padding(
       padding: const EdgeInsets.all(20),
       child: ListView(children: [
-        LobbyPreview(g['kind'] as String,key:ValueKey(g['id'])),
-        Text(g['privateGame']==true?'طاولة تحدٍّ خاصة':'بانتظار اللاعبين', style: kufi(18)),
+        if (automatic && joined) ...[
+          const Center(child: OpponentWaitingIcon()),
+          const SizedBox(height: 8),
+          Text(
+            players.length < (g['min'] as int) ? 'بانتظار انضمام الخصم' : 'جارٍ تجهيز المباراة',
+            textAlign: TextAlign.center,
+            style: kufi(18),
+          ),
+        ] else ...[
+          LobbyPreview(g['kind'] as String,key:ValueKey(g['id'])),
+          Text(g['privateGame']==true?'طاولة تحدٍّ خاصة':'بانتظار اللاعبين', style: kufi(18)),
+        ],
         if (automatic) Text(g['startsAtMs'] == null
             ? 'تبدأ المباراة تلقائيًا عند اكتمال المطابقة'
             : 'تبدأ المباراة خلال ${_secondsLeft({...g, "deadlineMs": g["startsAtMs"]})} ث', style: plex(13, color: C.amber)),
@@ -713,7 +725,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
   Widget _page() {
     final g = game;
     final host = g?['hostUid'] == me;
-    final fullCat = g != null && g['kind'] == 'cat' && g['status'] != 'lobby' && g['board'] != null;
+    final webOnly = arcadeWebOnly && arcadeHostEnabled;
+    final fullCat = !webOnly && g != null && g['kind'] == 'cat' && g['status'] != 'lobby' && g['board'] != null;
     final webButton = g != null && canOpenWebTable(g['kind']) && g['status'] == 'playing' && gameId != null
         ? ArcadeTableButton(key: ValueKey(gameId), slug: g['kind'] as String, matchId: gameId!) : null;
     return Directionality(
@@ -726,7 +739,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
           iconTheme: const IconThemeData(color: C.cream),
           title: Text(gameKindNames[g?['kind']] ?? 'الألعاب', style: kufi(18)),
           actions: [
-            if (webButton != null) webButton,
+            if (webButton != null && !webOnly) webButton,
             const GraphicsButton(),
             if (g != null && g['status'] == 'playing' && host)
               TextButton(onPressed: () => _do(() => Api.i.post('/games/$gameId/cancel')), child: Text('إنهاء اللعبة', style: plex(13, color: C.red))),
@@ -742,7 +755,18 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Vi
                       child:Text('أُغلقت الطاولة، اضغط للعودة',style:plex(15)))) : _empty()
                     : g['status'] == 'lobby'
                         ? _lobby(g)
-                        : _board(g),
+                        : webOnly
+                            ? Center(
+                                child: webButton == null
+                                    ? const Text('اللعبة غير متاحة حاليًا')
+                                    : ArcadeTableButton(
+                                        slug: g['kind'] as String,
+                                        matchId: gameId!,
+                                        label: 'افتح اللعبة',
+                                        autoOpen: true,
+                                      ),
+                              )
+                            : _board(g),
       ),
     );
   }

@@ -1,38 +1,21 @@
-import 'dart:io';
-import 'dart:ui' as ui;
 import 'package:app/core/vip_styles.dart';
 import 'package:app/ui/vip_skins.dart';
-import 'package:app/ui/svga.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  for (final level in [9, 10, 11, 12]) {
-    test(
-        'VIP $level has a full 24 fps portrait entrance at the scheduled duration',
-        () async {
+  test('VIP entrances resolve to CDN assets and preserve their duration', () {
+    for (final level in [9, 10, 11, 12]) {
+      final flow = vipFlowRides[level]!;
       final path = vipCarUrl({'carPreset': level})!;
-      final codec =
-          await ui.instantiateImageCodec(File(path).readAsBytesSync());
-      final seconds = level == 12 ? 8 : 4;
-      expect(codec.frameCount, seconds * 24);
-      int ms = 0;
-      for (var i = 0; i < codec.frameCount; i++) {
-        final f = await codec.getNextFrame();
-        ms += f.duration.inMilliseconds;
-        expect(f.image.width, 540);
-        expect(f.image.height, 960);
-        f.image.dispose();
-      }
-      codec.dispose();
-      expect(ms, closeTo(vipRideDuration(path)!.inMilliseconds, 5));
-    });
-  }
-  test('Royal frame uses the full 60-frame SVGA loop', () {
-    final movie =
-        SvgaMovie.parse(File('assets/vip/regalia.svga').readAsBytesSync());
-    expect(movie.frameCount, 60);
-    expect(movie.perFrame.every((f) => f.isNotEmpty), isTrue);
+      expect(path, '$vipFlowRideMedia/${flow.asset}.webp');
+      expect(vipRemoteRideUrl('assets/vip/${flow.asset}_ride.webp'), path);
+      expect(vipRideDuration(path), Duration(seconds: level == 12 ? 8 : 4));
+    }
+    expect(
+      vipFrameUrlForLevel({'framePreset': 12}),
+      vipRoyalFrame,
+    );
   });
   test('levels require active entitlement for each skin and color separately',
       () {
@@ -54,7 +37,7 @@ void main() {
     });
     expect(active.idColor, isNull);
     expect(active.nameColor, const Color(0xffffaa11));
-    expect(active.frameUrl, 'assets/vip/regalia.svga');
+    expect(active.frameUrl, vipRoyalFrame);
     expect(active.skin('exclusive_bubble'), 'https://example.org/c.webp');
     expect(
         vipFrameUrlForLevel(

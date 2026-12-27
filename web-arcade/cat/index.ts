@@ -18,7 +18,8 @@ export function mountGlobalCat(transport:Transport,mount:HTMLElement){
  const status=node('status',223,498,130,53,'بانتظار الاتصال');status.dir='rtl';status.setAttribute('role','status');
  const lower=node('ledger',138,825,299,35),reserved=el('b','reserved','المحدد: —'),avail=el('b','available','النقاط: —');lower.append(avail,reserved);
  const nohistory=node('empty-history',79,947,261,37,'بانتظار أول نتيجة');
- const mode=el('span','sandbox-note','معاينة محلية · رصيد تجريبي');hud.append(mode);
+ const money=document.documentElement.dataset.wallet==='coin';
+ const mode=el('span','sandbox-note',money?'طاولة COIN':'معاينة محلية · رصيد تجريبي');hud.append(mode);
  const sheet=el('dialog','info-dialog');sheet.dir='rtl';const sheetTitle=el('h2'),sheetBody=el('div','detail-content'),sheetClose=el('button','dialog-close','رجوع');
  sheetClose.type='button';sheetClose.onclick=()=>sheet.close();sheet.append(sheetTitle,sheetBody,sheetClose);board.append(sheet);
  function open(title:string,lines:string[],opts:{label:string;cb:()=>void}[]=[]){sheetTitle.textContent=title;sheetBody.replaceChildren(...lines.map(t=>el('p','',t)));
@@ -28,7 +29,7 @@ export function mountGlobalCat(transport:Transport,mount:HTMLElement){
     paused=true;musicAudio?.pause();board.hidden=true;const back=el('button','return-game','العودة إلى المزرعة');mount.append(back);
     back.onclick=()=>{back.remove();board.hidden=false;paused=false;if(music)void musicAudio?.play().catch(()=>{});show()};
     window.dispatchEvent(new CustomEvent('voiceup:game-exit',{detail:{game:'cat'}}))}}]),'exit');
- button('طريقة اللعب',86,21,67,69,()=>open('طريقة اللعب',['اختر قيمة مرة واحدة، ثم المس طبقًا لوضع تلك القيمة. يمكنك اختيار أكثر من طبق قبل انتهاء العداد.','السلطة تختار مجموعة الخضار والبيتزا مجموعة اللحوم. تكلفة المجموعة أربع مرات قيمة الاختيار.','الجولة والنتيجة والرصيد تأتي من خادم الطاولة العامة. هذه النسخة لا تتصل بمحفظة COIN الحقيقية.'],session.allowed({type:'clear'})?[{label:'مسح اختيارات هذه الجولة',cb:()=>send({type:'clear'})}]:[]),'help');
+ button('طريقة اللعب',86,21,67,69,()=>open('طريقة اللعب',['اختر قيمة مرة واحدة، ثم المس طبقًا لوضع تلك القيمة. يمكنك اختيار أكثر من طبق قبل انتهاء العداد.','السلطة تختار مجموعة الخضار والبيتزا مجموعة اللحوم. تكلفة المجموعة أربع مرات قيمة الاختيار.',money?'يُخصم الرهان من محفظة COIN ويُضاف العائد عند الفوز.':'الجولة والنتيجة والرصيد تأتي من خادم الطاولة العامة التجريبي.'],session.allowed({type:'clear'})?[{label:'مسح اختيارات هذه الجولة',cb:()=>send({type:'clear'})}]:[]),'help');
  const mBtn=button('الموسيقى',151,21,64,69,()=>{if(!musicAudio){open('الموسيقى',['لا توجد مقطوعة معتمدة لهذه اللعبة بعد. مؤثرات الأطباق والنتائج لها زر مستقل.']);return}music=!music;mBtn.setAttribute('aria-pressed',String(music));
   if(music)void musicAudio.play().catch(()=>{music=false;mBtn.setAttribute('aria-pressed','false')});else musicAudio.pause()},'music');mBtn.setAttribute('aria-pressed','false');
  const sBtn=button('الصوت',215,21,64,69,()=>{muted=!muted;sBtn.setAttribute('aria-pressed',String(!muted));sBtn.title=muted?'تشغيل المؤثرات':'إيقاف المؤثرات';if(!muted)play('tap')},'sound');sBtn.setAttribute('aria-pressed','false');

@@ -11,7 +11,10 @@ test('the single global table shares phases and outcomes, not private selections
     const placed=await f.action('sample-a',{type:'bet',item:0,amount:10,roundId:3},'tap-a');
     assert.equal(placed.myBets[0],10);assert.equal(placed.balance,990);
     assert.equal((await f.state('sample-b')).myBets[0],0);
-    assert.equal((await f.action('sample-a',{type:'bet',item:0,amount:10,roundId:3},'tap-a')).balance,990);
+    const repeated=await Promise.all(Array.from({length:5},()=>
+      f.action('sample-a',{type:'bet',item:0,amount:10,roundId:3},'tap-a')));
+    assert.ok(repeated.every(state=>state.balance===990));
+    await assert.rejects(f.action('sample-a',{type:'bet',item:0,amount:50,roundId:3},'tap-a'),{code:'request_id_mismatch'});
     f.advance(22_001);
     const pa=await f.state('sample-a'), pb=await f.state('sample-b');
     assert.equal(pa.phase,'result');
@@ -24,6 +27,7 @@ test('the single global table shares phases and outcomes, not private selections
     const next=await f.state('sample-a');
     assert.equal(next.roundId,4);assert.equal(next.phase,'betting');
     assert.equal(next.myBets.reduce((a,b)=>a+b,0),0);
+    assert.equal((await f.action('sample-a',{type:'bet',item:0,amount:10,roundId:3},'tap-a')).balance,1440);
     await assert.rejects(f.action('sample-a',{type:'bet',item:0,amount:10,roundId:3},'stale'),{code:'stale_round'});
   }finally{await f.close()}
 });

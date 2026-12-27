@@ -261,6 +261,10 @@ if (!configured) {
     {
       pool,
 
+      coinArcadeEnabled: !consolePreview && !migrationPreview && process.env.VOICEUP_COIN_ARCADE === '1',
+      arcadeCatalogEnabled: !consolePreview && !migrationPreview && process.env.VOICEUP_ARCADE_CATALOG === '1',
+      arcadeGatewayZone: !consolePreview && !migrationPreview ? process.env.VOICEUP_ARCADE_ZONE : undefined,
+
       verifier: new FirebaseTokenVerifier(
         required('FIREBASE_PROJECT_ID'),
       ),

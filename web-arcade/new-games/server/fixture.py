@@ -3,7 +3,7 @@ import secrets
 import time
 
 class FixtureAuthority:
-    version = "0.4.0-review"
+    version = "0.5.0-review"
     def __init__(self, slug):
         self.slug, self.grants, self.sessions = slug, {}, {}
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { GameService } from '../src/games/service.js';
-import { ArcadeAccess } from '../src/arcade/access.js';
+import { ArcadeAccess, COIN_ARCADE_CONTEXT, SS_COOKIE } from '../src/arcade/access.js';
 const origin='https://arcade.example.test';
 const contextId='74603a4c-ea35-4a05-99c5-ec59efaf37df';
 const release={slug:'wheel',kind:'wheel',version:'1.0',entryPath:'index.html'};
@@ -41,4 +41,20 @@ describe('arcade authenticated gateway',()=>{
     f.store.release.mockResolvedValue(null as unknown as typeof release);
     await expect(f.access.snapshot(scope)).rejects.toMatchObject({code:'game_not_found'});
   });
+});
+
+it('coin sessions require a coin release on its own origin and never authorize a match action', async () => {
+  const f=fixture();
+  const coin=new ArcadeAccess(f.store,f.grants,f.games as unknown as Pick<GameService,'get'|'action'>,()=>origin,new Set(['wheel']));
+  const launch={slug:'wheel',version:'1.0',contextId:COIN_ARCADE_CONTEXT};
+  await expect(coin.launch('p1',launch)).rejects.toMatchObject({code:'game_not_found'});
+  f.store.release.mockResolvedValue({...release,entryPath:'coin.html'});
+  await expect(coin.launch('p1',launch)).resolves.toMatchObject({entryPath:'/g/wheel/1.0/coin.html'});
+  const session={contextId:COIN_ARCADE_CONTEXT,origin,uid:'p1',gameId:'wheel',version:'1.0'};
+  f.store.findSession.mockResolvedValue(session);
+  const cookie=SS_COOKIE+'='+'A'.repeat(43);
+  await expect(coin.coinSession(cookie,origin)).resolves.toEqual(session);
+  await expect(coin.coinSession(cookie,'https://other.example.test')).rejects.toMatchObject({code:'arcade_session_required'});
+  await expect(coin.action(session,{type:'spin',version:1})).rejects.toMatchObject({code:'game_not_found'});
+  expect(f.games.get).not.toHaveBeenCalled();
 });

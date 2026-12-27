@@ -10,7 +10,7 @@ const text=(x:unknown,max=128)=>{if(typeof x!=='string'||!x||x.length>max)throw 
 const arr=(x:unknown,max:number)=>{if(!Array.isArray(x)||x.length>max)throw 0;return x as unknown[]};
 function project(raw:unknown):Snap|null {try{
  const x=object(raw),i=object(x.identity),uid=text(i.uid),s=object(x.state),phase=s.phase;
- if(i.mode!=='synthetic'||typeof x.connected!=='boolean'||(phase!=='betting'&&phase!=='result'))return null;
+ if(!['synthetic','account'].includes(String(i.mode))||typeof x.connected!=='boolean'||(phase!=='betting'&&phase!=='result'))return null;
  const items=arr(s.items,8).map(j=>{const y=object(j);return {n:text(y.n,32),m:num(y.m,1000,1)}});
  const chips=arr(s.chips,8).map(c=>num(c,100000,1)),myBets=arr(s.myBets,8).map(n=>num(n)),r=num(s.roundId),l=s.last==null?null:object(s.last);
  if(items.length!==8||!chips.length||myBets.length!==8||new Set(chips).size!==chips.length)return null;

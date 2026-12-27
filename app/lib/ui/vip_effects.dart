@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/assets.dart';
 import '../core/vip_styles.dart';
 import 'svga.dart';
 import 'vip_badge.dart';
@@ -185,7 +188,7 @@ class VipRidePreview extends StatelessWidget {
   const VipRidePreview({super.key, required this.url});
 
   Widget _art() {
-    if (vipRideDuration(url) != null) return Image.asset(url, fit:BoxFit.contain);
+    if (vipRideDuration(url) != null) return _CachedRidePreview(url: vipRemoteRideUrl(url));
     if (isSvgaUrl(url)) return SvgaView(url: url, showLoadStatus: true);
     return Image.network(url, fit: BoxFit.contain, errorBuilder: (_, __, ___) =>
         const Icon(Icons.broken_image_outlined));
@@ -227,6 +230,38 @@ class VipRidePreview extends StatelessWidget {
   }
 }
 
+class _CachedRidePreview extends StatefulWidget {
+  const _CachedRidePreview({required this.url});
+  final String url;
+
+  @override
+  State<_CachedRidePreview> createState() => _CachedRidePreviewState();
+}
+
+class _CachedRidePreviewState extends State<_CachedRidePreview> {
+  late Future<Uint8List> _bytes = RemoteAssets.bytes(widget.url);
+
+  @override
+  void didUpdateWidget(covariant _CachedRidePreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.url != oldWidget.url) _bytes = RemoteAssets.bytes(widget.url);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List>(
+    future: _bytes,
+    builder: (_, state) {
+      final bytes = state.data;
+      if (bytes == null) {
+        return Center(child: state.hasError
+            ? const Icon(Icons.broken_image_outlined)
+            : const CircularProgressIndicator());
+      }
+      return Image.memory(bytes, fit: BoxFit.contain);
+    },
+  );
+}
+
 /// سيارة الدخول بملء الشاشة مثل تأثير الهدية: SVGA يُنهي نفسه، أو صورة تعبر الشاشة ثم تتلاشى.
 class CarEntryEffect extends StatefulWidget {
   final String url;
@@ -239,6 +274,7 @@ class CarEntryEffect extends StatefulWidget {
 class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProviderStateMixin {
   AnimationController? c;
   bool loadingStarted = false;
+  ImageProvider? _rideImage;
 
   @override
   void initState() {
@@ -262,8 +298,17 @@ class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProvid
   Future<void> _startWhenReady() async {
     var failed = false;
     final ImageProvider image;
-    if (vipRideDuration(widget.url) != null) {
-      image = AssetImage(widget.url);
+    final isFlowRide = vipRideDuration(widget.url) != null;
+    if (isFlowRide) {
+      try {
+        final bytes = await RemoteAssets.bytes(vipRemoteRideUrl(widget.url))
+            .timeout(const Duration(seconds: 12));
+        if (!mounted) return;
+        image = MemoryImage(bytes);
+      } catch (_) {
+        if (mounted) widget.onDone();
+        return;
+      }
     } else {
       image = NetworkImage(widget.url);
     }
@@ -273,6 +318,7 @@ class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProvid
     if (failed) {
       widget.onDone();
     } else {
+      if (isFlowRide) setState(() => _rideImage = image);
       c!.forward();
     }
   }
@@ -289,13 +335,15 @@ class _CarEntryEffectState extends State<CarEntryEffect> with SingleTickerProvid
       return IgnorePointer(child: SvgaView(url: widget.url, loop: false, fit: BoxFit.contain, onFinished: widget.onDone));
     }
     if (vipRideDuration(widget.url) != null) {
+      final image = _rideImage;
+      if (image == null) return const SizedBox.shrink();
       return IgnorePointer(child:FadeTransition(
         opacity:TweenSequence<double>([
           TweenSequenceItem(tween:Tween(begin:0.0,end:1.0),weight:3),
           TweenSequenceItem(tween:ConstantTween(1.0),weight:91),
           TweenSequenceItem(tween:Tween(begin:1.0,end:0.0),weight:6),
         ]).animate(c!),
-        child:ColoredBox(color:Colors.black87,child:Image.asset(widget.url,fit:BoxFit.contain))));
+        child:ColoredBox(color:Colors.black87,child:Image(image:image,fit:BoxFit.contain))));
     }
     final w = MediaQuery.sizeOf(context).width;
     return IgnorePointer(

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>VoiceUp</title>
+<link rel="stylesheet" href="./coin.css">
+<main>
+  <header><h1></h1><div id="balance" dir="ltr">— COIN</div></header>
+  <section id="round"><strong id="phase" role="status">جارٍ الاتصال بالخادم</strong><p id="result"></p></section>
+  <label>مبلغ الرهان <input id="amount" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="COIN" dir="ltr"></label>
+  <div id="options" aria-label="خيارات الرهان"></div>
+  <p id="message" role="status"></p>
+  <button type="button" id="retry" hidden>تحقّق من الرهان السابق</button>
+  <details><summary>رهاناتي والنتائج</summary><ul id="history"></ul></details>
+</main>
+<script type="module" src="./coin.mjs"></script>
+<script type="module" src="./cache-register.mjs"></script>
+</html>

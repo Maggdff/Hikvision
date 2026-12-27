@@ -21,7 +21,7 @@ void main() {
       final preset={'carPreset':level};
       if (level >= 9) {
         final name = ['dragon','pegasus','panther','eclipse'][level-9];
-        expect(vipCarUrl(preset),'assets/vip/${name}_ride.webp');
+        expect(vipCarUrl(preset),'$vipFlowRideMedia/$name.webp');
         expect(vipCarUrl(preset,thumbnail:true),'assets/vip/$name.webp');
         expect(vipRideDuration(vipCarUrl(preset)!), Duration(seconds: level==12 ? 8 : 4));
         continue;

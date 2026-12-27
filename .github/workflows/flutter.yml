@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 60
 
     env:
+      VOICEUP_ARCADE_ZONE: ${{ vars.VOICEUP_ARCADE_ZONE }}
+      VOICEUP_ARCADE_WEB_ONLY: ${{ vars.VOICEUP_ARCADE_WEB_ONLY }}
       VOICEUP_API_URL: ${{ (github.head_ref == 'migration/vercel-staging' || github.ref_name == 'migration/vercel-staging') && 'https://voiceup-api-staging-git-migr-ee3930-maggdalosimi-9637s-projects.vercel.app' || vars.VOICEUP_API_URL }}
 
     defaults:
@@ -329,6 +331,9 @@ jobs:
             --obfuscate \
             --split-debug-info=build/symbols \
             --dart-define=VOICEUP_API_URL="$VOICEUP_API_URL" \
+            --dart-define=VOICEUP_WEB_ARCADE="$([[ -n "$VOICEUP_ARCADE_ZONE" ]] && printf true || printf false)" \
+            --dart-define=VOICEUP_ARCADE_ZONE="$VOICEUP_ARCADE_ZONE" \
+            --dart-define=VOICEUP_ARCADE_WEB_ONLY="$VOICEUP_ARCADE_WEB_ONLY" \
             $FB_DEFINES
 
       - name: Prepare ARM64 APK
@@ -337,6 +342,28 @@ jobs:
 
           cp build/app/outputs/flutter-apk/app-release.apk \
             release/VoiceUp-arm64.apk
+
+      - name: Report ARM64 package size
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import os
+          apk = Path("release/VoiceUp-arm64.apk")
+          with ZipFile(apk) as archive:
+              native = {entry.filename.split("/")[1] for entry in archive.infolist()
+                        if entry.filename.startswith("lib/") and entry.filename.endswith(".so")}
+              assets = sum(entry.compress_size for entry in archive.infolist()
+                           if entry.filename.startswith("assets/flutter_assets/assets/"))
+              excluded = {"regalia.svga", "dragon_ride.webp", "eclipse_ride.webp",
+                          "panther_ride.webp", "pegasus_ride.webp"}
+              assert excluded.isdisjoint(Path(name).name for name in archive.namelist())
+          assert native == {"arm64-v8a"}, native
+          message = f"ARM64 APK {apk.stat().st_size / 1_000_000:.2f} MB; bundled media {assets / 1_000_000:.2f} MB"
+          print(message)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print(message, file=summary)
+          PY
 
       - name: Build universal release APK
         if: github.event_name != 'pull_request'
@@ -349,6 +376,9 @@ jobs:
             --obfuscate \
             --split-debug-info=build/symbols \
             --dart-define=VOICEUP_API_URL="$VOICEUP_API_URL" \
+            --dart-define=VOICEUP_WEB_ARCADE="$([[ -n "$VOICEUP_ARCADE_ZONE" ]] && printf true || printf false)" \
+            --dart-define=VOICEUP_ARCADE_ZONE="$VOICEUP_ARCADE_ZONE" \
+            --dart-define=VOICEUP_ARCADE_WEB_ONLY="$VOICEUP_ARCADE_WEB_ONLY" \
             $FB_DEFINES
 
           cp build/app/outputs/flutter-apk/app-release.apk \
@@ -364,6 +394,9 @@ jobs:
             --obfuscate \
             --split-debug-info=build/symbols \
             --dart-define=VOICEUP_API_URL="$VOICEUP_API_URL" \
+            --dart-define=VOICEUP_WEB_ARCADE="$([[ -n "$VOICEUP_ARCADE_ZONE" ]] && printf true || printf false)" \
+            --dart-define=VOICEUP_ARCADE_ZONE="$VOICEUP_ARCADE_ZONE" \
+            --dart-define=VOICEUP_ARCADE_WEB_ONLY="$VOICEUP_ARCADE_WEB_ONLY" \
             $FB_DEFINES
 
           cp build/app/outputs/bundle/release/app-release.aab \

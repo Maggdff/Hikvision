@@ -237,7 +237,7 @@ async def fixture_form(request):
     rt=request.app[RUNTIME]
     return web.Response(text="""<!doctype html><meta charset=utf-8><title>VoiceUp · Local Fixture</title>
     <form method=post action=/arcade/session><input type=hidden name=grant><input type=hidden name=slug>
-    <input type=hidden name=version value=0.4.0-review><button>دخول المعاينة المحلية</button></form>
+    <input type=hidden name=version value=0.5.0-review><button>دخول المعاينة المحلية</button></form>
     <script>const f=document.forms[0];f.elements.grant.value=location.hash.slice(1);
     history.replaceState(null,'',location.pathname);f.elements.slug.value='""" + rt.slug + """';</script>""",content_type="text/html",
     headers={"Cache-Control":"no-store","Referrer-Policy":"same-origin"})

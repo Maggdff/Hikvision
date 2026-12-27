@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 
@@ -63,12 +64,16 @@ class _CatTableScreenState extends State<CatTableScreen> {
     switch (e.code) {
       case 'insufficient_funds': return 'رصيدك من العملات لا يكفي لهذا الرهان';
       case 'bet_limit': return 'تجاوزت سقف الرهان في الجولة (2000 عملة)';
+      case 'stale_round':
       case 'betting_closed': return 'أُغلق الرهان لهذه الجولة';
       default: return e.message;
     }
   }
 
   void _enqueue(_Pending p) {
+    final roundId = st?['roundId'];
+    if (roundId is! int) return;
+    p.body['roundId'] = roundId;
     for (final it in p.items) {
       _extra[it] += p.amount;
     }
@@ -90,7 +95,7 @@ class _CatTableScreenState extends State<CatTableScreen> {
       final p = _queue.removeAt(0);
       busy = true;
       try {
-        final m = await Api.i.post(p.path, body: p.body) as Map;
+        final m = await Api.i.post(p.path, body: p.body, idemKey: p.requestId) as Map;
         if (mounted) setState(() { _undo(p); _set(m); });
       } on ApiException catch (e) {
         if (mounted) {
@@ -204,6 +209,10 @@ class _CatTableScreenState extends State<CatTableScreen> {
 }
 
 class _Pending {
+  static final _random = Random.secure();
+  final String requestId = List.generate(16, (_) => _random.nextInt(256))
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
   final String path;
   final Map<String, dynamic> body;
   final List<int> items;

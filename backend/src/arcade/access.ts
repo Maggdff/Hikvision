@@ -7,6 +7,7 @@ export const ARCADE_SESSION_TTL_SECONDS=1800;
 export const SS_COOKIE='__Host-voiceup_arcade';
 export const ARCADE_SLUG=/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 export const ARCADE_VERSION=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const COIN_ARCADE_CONTEXT='00000000-0000-0000-0000-000000000000';
 const uuid=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const tokenRE=/^[A-Za-z0-9_-]{43}$/;
 
@@ -50,13 +51,14 @@ export class ArcadeAccess {
     private readonly grants:Pick<LaunchGrantService,'issue'|'redeem'>,
     private readonly games:Pick<GameService,'get'|'action'>,
     private readonly originFor:(slug:string)=>string,
+    private readonly coinGames: ReadonlySet<string> = new Set(),
   ) {}
   async launch(uid:string,input:unknown) {
     const {slug,version,contextId}=obj(input);
     const release=await this.release(slug,version);
     if(typeof contextId!=='string' || !uuid.test(contextId)) throw badRequest('invalid_id');
     const origin=this.originFor(release.slug);
-    await this.board(uid,contextId,release.kind);
+    await this.authorize(uid,contextId,release);
     const {token:grant}=await this.grants.issue({uid,gameId:release.slug,version:release.version,origin,contextId});
     return {gameId:release.slug,version:release.version,origin,grant,entryPath:this.path(release)};
   }
@@ -66,7 +68,7 @@ export class ArcadeAccess {
     if(serverOrigin!==this.originFor(release.slug)) throw missing();
     const claim=await this.grants.redeem(grant,{gameId:release.slug,version:release.version,origin:serverOrigin});
     if(!claim?.contextId || !uuid.test(claim.contextId)) throw noSession();
-    await this.board(claim.uid,claim.contextId,release.kind);
+    await this.authorize(claim.uid,claim.contextId,release);
     const token=randomBytes(32).toString('base64url');
     await this.store.issueSession(digest(token),{...claim,contextId:claim.contextId},ARCADE_SESSION_TTL_SECONDS);
     return {token,entryPath:this.path(release)};
@@ -83,11 +85,13 @@ export class ArcadeAccess {
   }
   async snapshot(scope:SessionScope) {
     const release=await this.release(scope.gameId,scope.version);
+    if(scope.contextId===COIN_ARCADE_CONTEXT)throw missing();
     return this.board(scope.uid,scope.contextId,release.kind);
   }
   async action(scope:SessionScope,input:unknown) {
     const release=await this.release(scope.gameId,scope.version);
     const {type,version}=obj(input);
+    if(scope.contextId===COIN_ARCADE_CONTEXT || !Object.hasOwn(shapes,release.kind))throw missing();
     const actions=shapes[release.kind]!;
     if(typeof type!=='string' || !Object.hasOwn(actions,type) || typeof version!=='number' ||
       !Number.isSafeInteger(version) || version<0) throw badRequest('invalid_action');
@@ -101,6 +105,21 @@ export class ArcadeAccess {
     }
     return this.games.action(scope.uid,scope.contextId,a,{requiredKind:release.kind});
   }
+  private async authorize(uid:string, contextId:string, release:Release) {
+    if (contextId===COIN_ARCADE_CONTEXT) {
+      if (!this.coinGames.has(release.slug) || release.entryPath!=='coin.html') throw missing();
+      return;
+    }
+    if (!Object.hasOwn(shapes,release.kind) || release.entryPath==='coin.html') throw missing();
+    await this.board(uid,contextId,release.kind);
+  }
+  async coinSession(cookie:unknown,origin:string) {
+    const scope=await this.session(cookie,origin);
+    if(scope.contextId!==COIN_ARCADE_CONTEXT || !this.coinGames.has(scope.gameId)) throw noSession();
+    const release=await this.release(scope.gameId,scope.version);
+    await this.authorize(scope.uid,scope.contextId,release);
+    return scope;
+  }
   private async board(uid:string,id:string,kind:string) {
     const game=await this.games.get(uid,id,{requiredKind:kind});
     if(game.kind!==kind || !game.lobbyPlayers.includes(uid) || game.status==='cancelled') throw missing();
@@ -108,7 +127,7 @@ export class ArcadeAccess {
   }
   private async release(slug:unknown,version:unknown) {
     if(typeof slug!=='string'||slug.length>48||!ARCADE_SLUG.test(slug) ||
-       !Object.hasOwn(shapes,slug) || typeof version!=='string'||!ARCADE_VERSION.test(version)) throw missing();
+       (!Object.hasOwn(shapes,slug) && !this.coinGames.has(slug)) || typeof version!=='string'||!ARCADE_VERSION.test(version)) throw missing();
     const got=await this.store.release(slug,version);
     if(!got || got.slug!==slug || got.kind!==slug || got.version!==version ||
        !/^([A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*[.]html$/.test(got.entryPath)) throw missing();

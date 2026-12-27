@@ -13,6 +13,15 @@ const webTableKinds = <String>{
   'ludo',
   'carrom'
 };
+const arcadeWebOnly = bool.fromEnvironment('VOICEUP_ARCADE_WEB_ONLY');
+const arcadeCoinContext = '00000000-0000-0000-0000-000000000000';
+const arcadeCoinTitles = <String, String>{
+  'wheel': 'عجلة الحظ',
+  'cat': 'القط الجشع',
+  'golden-dragon': 'التنين الذهبي',
+  'lucky-fruit': 'الفواكه المحظوظة',
+  'royal-gem-wheel': 'عجلة الجواهر',
+};
 const _zone = String.fromEnvironment('VOICEUP_ARCADE_ZONE');
 ArcadeZone? get configuredArcadeZone {
   if (!webArcadeEnabled || _zone.isEmpty) return null;

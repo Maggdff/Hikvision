@@ -49,7 +49,7 @@ const web=createServer(async(req,res)=>{
     if(!file){res.writeHead(404).end();return;}
     const bytes=await readFile(file);
     const body=bytes;
-    res.writeHead(200,{'content-type':contentType[file.split('.').at(-1)]||'application/octet-stream','cache-control':'no-store',
+    res.writeHead(200,{'content-type':contentType[file.split('.').at(-1)]||'application/octet-stream','cache-control':/\.(png|jpe?g|webp|svg|woff2|wav|mp3|css)$/i.test(file)?'no-cache':'no-store',
       'permissions-policy':'camera=(), microphone=(), geolocation=()',
       'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:"+port+"; frame-ancestors 'none'; object-src 'none'; base-uri 'none';"}).end(body);
   }catch{res.writeHead(500).end();}

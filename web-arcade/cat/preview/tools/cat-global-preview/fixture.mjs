@@ -12,7 +12,8 @@ export async function createFixture({now,clock,draw=()=>randomInt(0x100000000)/0
   await db.exec('CREATE TABLE rooms(id uuid PRIMARY KEY)');
   // Isolated tables for the win notice hooks added in main. No active rule.
   await db.exec(`CREATE TABLE room_presence(uid text,room_id uuid,last_seen timestamptz);
-    CREATE TABLE user_vip(uid text,entry_mode text,expires_at timestamptz);
+    CREATE TABLE user_vip(uid text,level int,entry_mode text,expires_at timestamptz);
+    CREATE TABLE vip_level_perks(level int,perk_key text);
     CREATE TABLE room_notice_rules(id serial,kind text,active boolean,min_win integer,priority integer,asset_path text);
     CREATE TABLE room_notices(source_key text UNIQUE,room_id uuid,kind text,actor_uid text,amount integer,asset_path text,created_at timestamptz);`);
   for(const name of ['001_ledger','013_games','015_game_kinds','016_game_coins','017_public_games']){
@@ -49,23 +50,20 @@ export async function createFixture({now,clock,draw=()=>randomInt(0x100000000)/0
           (type==='bet'&&!Number.isSafeInteger(item))||
           (type==='betGroup'&&!['veg','meat'].includes(group))||
           (type!=='clear'&&!Number.isSafeInteger(amount)))throw fixtureError('invalid_action');
-      const key=uid+':'+requestId;
-      const signature=JSON.stringify([type,roundId,item,group,amount]);
-      if(seen.has(key)){
-        if(seen.get(key)!==signature)throw fixtureError('request_id_mismatch');
-        return service.state(uid);
-      }
       const receivedAt=ms();
-      if(Math.floor(receivedAt/CYCLE_MS)!==roundId)throw fixtureError('stale_round');
-      // The same arrival time is used by the original authority while dispatch runs;
-      // no clock or result can be supplied from the browser.
       actionTime=receivedAt;
+      const request={roundId,requestId};
       try{
-        const result=type==='bet'? await service.bet(uid,item,amount) :
-          type==='betGroup' ? await service.betGroup(uid,group,amount) : await service.clear(uid);
-        if(result.roundId!==roundId)throw fixtureError('stale_round');
+        if(type==='bet')return await service.bet(uid,item,amount,request);
+        if(type==='betGroup')return await service.betGroup(uid,group,amount,request);
+        const key=uid+':'+requestId, signature=JSON.stringify([type,roundId]);
+        if(seen.has(key)){
+          if(seen.get(key)!==signature)throw fixtureError('request_id_mismatch');
+          return await service.state(uid);
+        }
+        if(Math.floor(receivedAt/CYCLE_MS)!==roundId)throw fixtureError('stale_round');
+        const result=await service.clear(uid);
         seen.set(key,signature);
-        // Retain all successful IDs until this disposable session ends.
         return result;
       } finally {actionTime=undefined;}
     });},

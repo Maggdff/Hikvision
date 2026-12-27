@@ -51,6 +51,7 @@ flutter:
     - assets/ludo/
     - assets/domino/
     - assets/navigation/
+    - assets/game_covers/
     - assets/icons/
     - assets/fonts/notokufiarabic/OFL.txt
     - assets/fonts/ibmplexsansarabic/OFL.txt

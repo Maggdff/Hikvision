@@ -3,6 +3,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import { badRequest, forbidden, HttpError } from '../errors.js';
 import type { ArcadeAccess } from './access.js';
+import { parseCatRequest, type CatTableService } from '../games/cat-table.js';
+import type { CoinArcadeService } from '../games/coin-arcade.js';
 import type { ArcadeWallet } from './wallet.js';
 import { ARCADE_SESSION_TTL_SECONDS, SS_COOKIE } from './access.js';
 
@@ -17,7 +19,8 @@ function reqOrigin(req:FastifyRequest) {
 const caught=(error:unknown)=>error instanceof HttpError ? error.code : 'arcade_request_failed';
 
 /** Explicit staging option. All game pages must have separate trusted HTTPS origins. */
-export function registerArcadeGateway(app:FastifyInstance,access:ArcadeAccess,wallet?:Pick<ArcadeWallet,'balance'>) {
+export function registerArcadeGateway(app:FastifyInstance,access:ArcadeAccess,wallet?:Pick<ArcadeWallet,'balance'>,
+  coin?: { rounds: CoinArcadeService; cat: CatTableService; assertEnabled(slug: string, uid: string): Promise<void> }) {
   void app.register(async gateway=>{
     await gateway.register(wsPlugin,{options:{maxPayload:4096,perMessageDeflate:false}});
     gateway.addContentTypeParser('application/x-www-form-urlencoded',{parseAs:'string',bodyLimit:2048},(_req,value,done)=>{
@@ -47,6 +50,40 @@ export function registerArcadeGateway(app:FastifyInstance,access:ArcadeAccess,wa
       reply.header('Cache-Control','private, no-store');
       return wallet.balance(scope);
     });
+    if (coin) {
+      gateway.get('/arcade/coin', async (req, reply) => {
+        const origin = reqOrigin(req);
+        if (req.headers.origin && req.headers.origin !== origin) throw forbidden('arcade_origin_forbidden');
+        const scope = await access.coinSession(req.headers.cookie, origin);
+        reply.header('Cache-Control', 'private, no-store');
+        if (scope.gameId === 'cat') return {
+          connected: true, identity: { uid: scope.uid, mode: 'account' }, state: await coin.cat.state(scope.uid),
+        };
+        return coin.rounds.state(scope.gameId, scope.uid);
+      });
+      gateway.post('/arcade/coin/bet', { bodyLimit: 512 }, async (req, reply) => {
+        const origin = reqOrigin(req);
+        if (req.headers.origin !== origin) throw forbidden('arcade_origin_forbidden');
+        const scope = await access.coinSession(req.headers.cookie, origin);
+        await coin.assertEnabled(scope.gameId, scope.uid);
+        if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw badRequest('invalid_bet');
+        const { roundId, selection, amount, type, item, group } = req.body as Record<string, unknown>;
+        reply.header('Cache-Control', 'private, no-store');
+        if (scope.gameId === 'cat') {
+          const request = parseCatRequest(roundId, req.headers['idempotency-key']);
+          if (!request) throw badRequest('invalid_bet');
+          let state;
+          switch (type) {
+            case 'bet': state = await coin.cat.bet(scope.uid, item, amount, request); break;
+            case 'betGroup': state = await coin.cat.betGroup(scope.uid, group, amount, request); break;
+            case 'clear': state = await coin.cat.clear(scope.uid, request); break;
+            default: throw badRequest('invalid_bet');
+          }
+          return { connected: true, identity: { uid: scope.uid, mode: 'account' }, state };
+        }
+        return coin.rounds.bet(scope.gameId, scope.uid, { roundId, selection, amount }, req.headers['idempotency-key']);
+      });
+    }
     const clients=new Set<Connection>();
     const roomCapacity=12, globalCapacity=300, perUserCapacity=3;
     gateway.addHook('preClose',async()=>{for(const client of clients) client.socket.close(1001,'server_stopping');});

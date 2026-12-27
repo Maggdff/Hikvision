@@ -3,6 +3,20 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 const voiceUpMedia = 'https://raw.githubusercontent.com/Maggdff/voiceup-assets/main';
 
+const vipFlowRideMedia =
+    'https://raw.githubusercontent.com/Maggdff/voiceup-assets/95042ce8b821073094cdbc0374572edf7ef5ca5a/rides/flow-v1';
+const vipRoyalFrame =
+    'https://raw.githubusercontent.com/Maggdff/voiceup-assets/0317e9fe1e94df7b6867ee53a88b5143480bc2c3/frames/Royal-Lion-Regalia.svga';
+
+String vipRemoteRideUrl(String url) {
+  for (final ride in vipFlowRides.values) {
+    if (url == 'assets/vip/${ride.asset}_ride.webp') {
+      return '$vipFlowRideMedia/${ride.asset}.webp';
+    }
+  }
+  return url;
+}
+
 const vipFlowRides = {
   9: (asset: 'dragon', seconds: 4),
   10: (asset: 'pegasus', seconds: 4),
@@ -12,7 +26,7 @@ const vipFlowRides = {
 
 Duration? vipRideDuration(String url) {
   for (final ride in vipFlowRides.values) {
-    if (url == 'assets/vip/${ride.asset}_ride.webp') {
+    if (vipRemoteRideUrl(url) == '$vipFlowRideMedia/${ride.asset}.webp') {
       return Duration(seconds: ride.seconds);
     }
   }
@@ -21,12 +35,12 @@ Duration? vipRideDuration(String url) {
 
 String? vipCarUrl(Map? data, {bool thumbnail = false}) {
   final custom = data?['carUrl'] as String?;
-  if (custom != null) return custom;
+  if (custom != null) return vipRemoteRideUrl(custom);
   final preset = data?['carPreset'];
   if (preset is! int || preset < 1 || preset > 12) return null;
   final ride = vipFlowRides[preset];
   if (ride != null) {
-    return 'assets/vip/${ride.asset}${thumbnail ? '' : '_ride'}.webp';
+    return thumbnail ? 'assets/vip/${ride.asset}.webp' : '$vipFlowRideMedia/${ride.asset}.webp';
   }
   final id = preset.toString().padLeft(2, '0');
   final extension = thumbnail ? 'webp' : 'svga';
@@ -35,10 +49,10 @@ String? vipCarUrl(Map? data, {bool thumbnail = false}) {
 
 String? vipFrameUrlForLevel(Map? level) {
   final custom = level?['frameUrl'] as String?;
-  if (custom != null) return custom;
+  if (custom != null) return custom == 'assets/vip/regalia.svga' ? vipRoyalFrame : custom;
   final preset = level?['framePreset'];
   if (preset is! int || preset < 1 || preset > 12) return null;
-  if (preset == 12) return 'assets/vip/regalia.svga';
+  if (preset == 12) return vipRoyalFrame;
   return '$voiceUpMedia/frames/vip${preset.toString().padLeft(2, '0')}.svga';
 }
 
