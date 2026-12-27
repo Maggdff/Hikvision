@@ -13,7 +13,8 @@ import 'opponent_waiting_icon.dart';
 import 'widgets.dart';
 
 class GamesHubScreen extends StatefulWidget {
-  const GamesHubScreen({super.key, this.embedded = false});
+  const GamesHubScreen({super.key, this.embedded = false, this.catalogLoader});
+  final Future<Object?> Function()? catalogLoader;
   final bool embedded;
 
   @override
@@ -35,11 +36,12 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
 
   Future<void> _loadCoinGames() async {
     try {
-      if (!arcadeHostEnabled) return;
-      final payload = await Api.i.get('/arcade/catalog');
+      final loader = widget.catalogLoader;
+      if (loader == null && !arcadeHostEnabled) return;
+      final payload = await (loader == null ? Api.i.get('/arcade/catalog') : loader());
       final catalog = ArcadeCatalog.fromJson(payload);
       final enabled = catalog.games.map((game) => game.slug)
-          .where(configuredArcadeZone!.supports).toSet();
+          .where((slug) => configuredArcadeZone?.supports(slug) ?? (loader != null)).toSet();
       final available = (payload as Map)['coinGames'];
       if (mounted) {
         setState(() {
