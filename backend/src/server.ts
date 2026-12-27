@@ -1,6 +1,8 @@
 import Fastify from 'fastify';
 import { previewDatabase } from './preview-db.js';
 import { consoleAssets } from './console-assets.js';
+import { assets as gameFiles } from './arcade/web-assets.js';
+import { arcadeOriginFor } from './arcade/access.js';
 import { RoomServiceClient } from 'livekit-server-sdk';
 import { GooglePlayVerifier } from './economy/diamonds.js';
 import pg from 'pg';
@@ -105,6 +107,25 @@ const app = Fastify({
 });
 
 // Admin panel redirect
+if (process.env.VERCEL_ENV === 'production' && process.env.VOICEUP_ARCADE_ZONE) {
+  const resolve = arcadeOriginFor(process.env.VOICEUP_ARCADE_ZONE);
+  const types: Record<string,string> = {
+    html:'text/html; charset=utf-8', css:'text/css', js:'text/javascript',
+    mjs:'text/javascript', webp:'image/webp', svg:'image/svg+xml',
+    json:'application/json', wav:'audio/wav', woff2:'font/woff2', txt:'text/plain'
+  };
+  app.get<{Params:{slug:string;'*':string}}>('/g/:slug/1.0.0/*', async (req, reply) => {
+    const slug = req.params.slug;
+    const key = slug+'/'+req.params['*'];
+    if (!Object.hasOwn(gameFiles,key) || resolve(slug) !== 'https://'+req.host)
+      return reply.code(404).send({error:'not_found'});
+    return reply.header('Cache-Control','public, max-age=86400, immutable')
+      .header('X-Content-Type-Options','nosniff')
+      .type(types[key.split('.').pop()!] ?? 'application/octet-stream')
+      .send(Buffer.from(gameFiles[key]!, 'base64'));
+  });
+}
+
 app.get('/admin', async (_req, reply) => {
   return reply.redirect('/admin/index.html');
 });
