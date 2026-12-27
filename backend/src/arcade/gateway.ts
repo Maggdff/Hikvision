@@ -11,7 +11,7 @@ import { ARCADE_SESSION_TTL_SECONDS, SS_COOKIE } from './access.js';
 type Connection = {socket:WebSocket; poll:()=>Promise<void>; group:string; uid:string; closing:boolean};
 const limited=(s:string)=>s.length<=128 && /^[A-Za-z0-9_-]+$/.test(s);
 function reqOrigin(req:FastifyRequest) {
-  if(req.protocol!=='https') throw forbidden('arcade_transport_required');
+  if(req.protocol!=='https' && !(process.env.VERCEL==='1' && req.headers['x-forwarded-proto']==='https')) throw forbidden('arcade_transport_required');
   const origin=new URL('https://'+req.host).origin;
   if(origin!=='https://'+req.host) throw forbidden('arcade_transport_required');
   return origin;

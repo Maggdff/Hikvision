@@ -7,7 +7,7 @@ import pg from 'pg';
 import { buildApp } from './create-app.js';
 import { parseRoles } from './console.js';
 import { FirebaseTokenVerifier } from './auth.js';
-import { ensurePublicIds, migrate } from './db/migrate.js';
+import { ensureArcade, ensurePublicIds, migrate } from './db/migrate.js';
 import { SupabaseStore } from './photos/service.js';
 import { LiveKitProvider, type VoiceProvider } from './voice.js';
 import { HttpError } from './errors.js';
@@ -96,6 +96,7 @@ const pool = new pg.Pool({
 
 if (configured && (process.env.VERCEL_ENV === 'production' || process.env.RAILWAY_GIT_BRANCH === 'main')) {
   await ensurePublicIds(pool);
+  if (process.env.VERCEL_ENV === 'production' && process.env.VOICEUP_COIN_ARCADE === '1' && process.env.VOICEUP_ARCADE_CATALOG === '1' && process.env.VOICEUP_ARCADE_ZONE) await ensureArcade(pool);
 }
 
 // Fastify application

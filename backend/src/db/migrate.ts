@@ -17,6 +17,14 @@ export async function ensurePublicIds(pool: pg.Pool) {
   await ensureRelease(pool, '049_app_appearance.sql', '048_public_ids.sql');
 }
 
+export async function ensureArcade(pool: pg.Pool) {
+  await ensureRelease(pool, '050_arcade_registry.sql', '049_app_appearance.sql');
+  await ensureRelease(pool, '051_arcade_launch_grants.sql', '050_arcade_registry.sql');
+  await ensureRelease(pool, '052_arcade_sessions.sql', '051_arcade_launch_grants.sql');
+  await ensureRelease(pool, '053_coin_arcade_rounds.sql', '052_arcade_sessions.sql');
+  await ensureRelease(pool, '054_coin_clients.sql', '053_coin_arcade_rounds.sql');
+}
+
 async function ensureRelease(pool: pg.Pool, name: string, previous: string) {
   const client = await pool.connect();
   try {
