@@ -21,6 +21,25 @@ function fixture() {
 }
 
 describe('staged HTTPS game gateway',()=>{
+  it('accepts the opaque Android WebView POST only for the initial scoped navigation',async()=>{
+    const {app,calls}=fixture();
+    try {
+      const headers={host:'wheel.arcade.example.test','x-forwarded-proto':'https',
+        'content-type':'application/x-www-form-urlencoded',origin:'null',
+        'user-agent':'Mozilla/5.0 (Linux; Android 14; Pixel Build/AB; wv) AppleWebKit/537.36',
+        'sec-fetch-mode':'navigate','sec-fetch-site':'none','sec-fetch-dest':'document'};
+      const post=(extra:Record<string,string>)=>app.inject({method:'POST',url:'/arcade/session',headers:{...headers,...extra},payload:form});
+      for (const extra of [{'sec-fetch-mode':'cors'},{'sec-fetch-site':'cross-site'},
+        {'sec-fetch-dest':'iframe'},{referer:'https://other.example/'},
+        {origin:'https://other.example'},{'user-agent':'desktop'}] as Record<string,string>[]) {
+        expect((await post(extra)).statusCode).toBe(403);
+      }
+      expect(calls.exchange).not.toHaveBeenCalled();
+      expect((await post({})).statusCode).toBe(303);
+      expect(calls.exchange).toHaveBeenCalledExactlyOnceWith(origin,{slug:'wheel',version:'v1',grant:'sample-only'});
+      expect((await app.inject({method:'POST',url:'/arcade/table',headers:{...headers,'content-type':'application/json'},payload:{}})).statusCode).toBe(403);
+    } finally {await app.close()}
+  });
   it('serves viewer-specific HTTP updates and requires same-origin actions',async()=>{
     const {app,calls}=fixture();
     const headers={host:new URL(origin).host,'x-forwarded-proto':'https'};

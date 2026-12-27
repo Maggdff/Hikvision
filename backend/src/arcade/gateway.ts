@@ -33,7 +33,16 @@ export function registerArcadeGateway(app:FastifyInstance,access:ArcadeAccess,wa
 
     gateway.post('/arcade/session',{bodyLimit:2048},async (req,reply)=>{
       const origin=reqOrigin(req);
-      if(req.headers.origin && req.headers.origin !== origin) throw forbidden('arcade_origin_forbidden');
+      // Android WebView.postUrl can serialize the initial native navigation's
+      // opaque origin as "null". Only the single-use form may use this path.
+      // The grant remains bound to the exact host, game and release.
+      const h=req.headers;
+      const nativeStart=h.origin==='null' && !h.referer &&
+        (!h['sec-fetch-site'] || h['sec-fetch-site']==='none') &&
+        (!h['sec-fetch-mode'] || h['sec-fetch-mode']==='navigate') &&
+        (!h['sec-fetch-dest'] || h['sec-fetch-dest']==='document') &&
+        /Android/i.test(h['user-agent']??'') && /; wv\)/i.test(h['user-agent']??'');
+      if(h.origin && h.origin!==origin && !nativeStart) throw forbidden('arcade_origin_forbidden');
       const contentType=req.headers['content-type']??'';
       if(contentType.split(';')[0] !== 'application/x-www-form-urlencoded') throw badRequest('invalid_request');
       const session=await access.exchange(origin,req.body);
