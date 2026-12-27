@@ -114,9 +114,14 @@ if (process.env.VERCEL_ENV === 'production' && process.env.VOICEUP_ARCADE_ZONE) 
     mjs:'text/javascript', webp:'image/webp', svg:'image/svg+xml',
     png:'image/png',mp3:'audio/mpeg',glb:'model/gltf-binary', json:'application/json', wav:'audio/wav', woff2:'font/woff2', txt:'text/plain'
   };
-  app.get<{Params:{slug:string;'*':string}}>('/g/:slug/1.0.0/*', async (req, reply) => {
-    const slug = req.params.slug;
-    const key = slug+'/'+req.params['*'];
+  app.get<{Params:{slug:string;version:string;'*':string}}>('/g/:slug/:version/*', async (req, reply) => {
+    const {slug,version}=req.params;
+    const file=req.params['*'];
+    if(version!=='1.0.0' && !(version==='1.0.1' &&
+       (Object.hasOwn(gameFiles,slug+'/1.0.1/index.html') || slug==='cat')))
+      return reply.code(404).send({error:'not_found'});
+    const requested=slug+'/'+version+'/'+file;
+    const key=Object.hasOwn(gameFiles,requested) ? requested : slug+'/1.0.0/'+file;
     if (!Object.hasOwn(gameFiles,key) || resolve(slug) !== 'https://'+req.host)
       return reply.code(404).send({error:'not_found'});
     return reply.header('Cache-Control','public, max-age=86400, immutable')
