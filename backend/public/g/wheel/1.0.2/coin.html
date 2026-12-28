@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<script src="./round.js"></script><script type="module" crossorigin src="./wheel.mjs"></script>
+<link rel="stylesheet" crossorigin href="./assets/index-BNRubJkq.css">
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>عجلة الحظ | VoiceUp</title>
+<main id="wheel">
+  <header class="hero"><span class="tag">VOICEUP PLAY</span><h1>عجلة الحظ</h1><p>اختر رقمًا قبل انتهاء الوقت · العائد ×10</p></header>
+  <style>
+#wheel .wheel-frame{width:min(100%,335px,40dvh)}.choices{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;direction:ltr;margin:8px 0}.choices button,#amount{font:700 16px PlexAr;color:#ffde98;background:#14251d;border:1px solid #967648;border-radius:13px;min-height:39px;min-width:0}.choices button[aria-pressed=true]{color:#1d1505;background:#ffda85;box-shadow:0 0 10px #ffcf6450}.choices small{display:block;font-size:10px}.wager{display:flex;gap:8px;align-items:center}.wager .spin{flex:1;margin:0;font-size:15px;min-height:44px;padding:5px}#amount{width:35%;text-align:center;direction:ltr}.hero{padding-inline:24px}#balance{color:#ffe2a0}
+</style>
+<section class="table"><div class="tabletop"><strong id="balance" dir="ltr">— COIN</strong><span class="time" dir="ltr">—</span></div>
+<div class="wheel-frame"></div>
+<div class="choices"></div>
+<div class="wager"><input id="amount" inputmode="numeric" aria-label="قيمة الرهان بعملة COIN" maxlength="14" placeholder="COIN"><button class="spin" disabled>تأكيد الرهان</button></div>
+<p class="result" role="status">تُخصم قيمة الرهان من محفظة COIN عند التأكيد</p>
+</section><section class="score"><h2>نتائج مشاركاتك</h2><ul class="players"></ul></section>
+
+</main>
+<script type="module" src="./scene.js"></script></html>

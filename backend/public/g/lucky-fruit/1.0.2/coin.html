@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <script src="./round.js"></script><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#244c66">
+  <meta name="description" content="لعبة الفواكه المحظوظة، شارك في جولة مشتركة واختر فاكهتك بCOIN.">
+  <title>Lucky Fruit | الفواكه المحظوظة</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="v4/deluxe.css">
+  <link rel="stylesheet" href="v5/polish.css">
+  <link rel="stylesheet" href="v6/material-study.css">
+  <link rel="stylesheet" href="v7/final-polish.css">
+  <link rel="stylesheet" href="v8/precision.css">
+  <link rel="stylesheet" href="v9/finish.css">
+  <link rel="stylesheet" href="v9/instruments.css">
+  <link rel="stylesheet" href="v9/history.css">
+  <script defer src="fruits.js"></script>
+  <script defer src="sound.js"></script>
+  <script defer src="game.js"></script>
+  <script defer src="exit.js"></script>
+<style id="mobile-safe">#music,#mute{position:relative;right:48px;font-size:11px;padding-inline:6px}</style></head>
+<body data-game="lucky-fruit">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute; pointer-events:none"><defs><clipPath id="cast-glass-shape" clipPathUnits="objectBoundingBox">
+<path d="M.048 .39L.134 .167L.870 .167L.937 .33L.952 .414L.880 .523L.119 .523Z"/>
+<path d="M.280 .744L.306 .667L.709 .667L.735 .736L.715 .774L.298 .774Z"/>
+</clipPath></defs></svg>
+<main class="poster deluxe material-study" aria-labelledby="title">
+  <header class="top">
+    <button id="leave-game" class="exit-control" type="button" aria-label="خروج" title="خروج"><span aria-hidden="true">×</span></button>
+    <div class="audio-controls" dir="rtl">
+      <button id="mute" class="sound mute" type="button" aria-pressed="false" aria-label="كتم الصوت">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" width="20" height="20">
+          <path d="M4 9h3l5-4v14l-5-4H4zM16 8c3 2 3 6 0 8m2-10c4 3 4 9 0 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>الصوت</span>
+      </button>
+      <button id="music" class="sound music" type="button" aria-pressed="true" aria-label="تشغيل الموسيقى">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" width="20" height="20" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 17V6l11-2v11M9 9l11-2"/>
+          <ellipse cx="6" cy="17" rx="3" ry="2.4"/>
+          <ellipse cx="17" cy="15" rx="3" ry="2.4"/>
+        </svg>
+        <span>الموسيقى</span>
+      </button>
+    </div>
+  </header>
+
+  <section class="sign" aria-label="الفواكه المحظوظة">
+    <h1 class="en" id="title" dir="ltr" lang="en">Lucky<br>Fruit</h1>
+  </section>
+
+  <div class="pendant">الجولة <strong id="round">—</strong></div>
+
+  <section class="cockpit" id="cockpit" aria-labelledby="pick-heading">
+    <div id="fruit-grid-top" class="fruit-grid first" role="group" aria-label="الصف الأول من الفواكه"></div>
+    <div class="mid">
+      <h2 id="pick-heading" class="visually-hidden">اختر فاكهتك</h2>
+      <div class="award award-super" aria-hidden="true"><strong lang="en">SUPER<br>LUCKY</strong></div>
+      <div class="gauge dial" id="dial" role="timer" aria-live="off" aria-label="بانتظار اتصال الجولة">
+        <i class="mechanic-gear left" aria-hidden="true"></i><i class="mechanic-gear right" aria-hidden="true"></i>
+        <i class="clock-needle" aria-hidden="true"></i>
+        <span id="timer" aria-hidden="true">—</span><small aria-hidden="true">ثوانٍ للجولة</small>
+        <i class="clock-glass hourglass" aria-hidden="true"></i>
+      </div>
+      <div class="award award-lucky" aria-hidden="true"><i class="badge-shell"><i class="lucky-rotor" aria-hidden="true"></i></i><strong lang="en">LUCKY</strong></div>
+    </div>
+    <div id="fruit-grid-bottom" class="fruit-grid second" role="group" aria-label="الصف الثاني من الفواكه"></div>
+    <i class="cabinet-rotor left" aria-hidden="true"></i><i class="cabinet-rotor right" aria-hidden="true"></i>
+    <canvas id="particles" aria-hidden="true"></canvas>
+  </section>
+
+  <section class="engine-deck" aria-label="جهاز التحكم بالجولة والرصيد">
+  <div class="deck-core">
+  <section class="controls deluxe-controls" aria-labelledby="points-label">
+    <div class="stake-title">
+      <h2 id="points-label">قيمة COIN</h2>
+      <small id="multiplier">كل ضغطة على فاكهة تخصم المبلغ</small>
+    </div>
+    <div class="rubies stakes" id="stakes" role="group" aria-labelledby="points-label" aria-describedby="stake-howto multiplier"></div>
+    <p class="visually-hidden" id="stake-howto">اختر قيمة COIN مرة ثم اضغط الفواكه التي تريدها. في الجولات الجديدة، تضيف كل ضغطة القيمة نفسها ما لم تغيّرها.</p>
+    <div id="point-values" class="point-values" dir="rtl" aria-hidden="true">
+      <span data-value="10">10</span><span data-value="25">25</span>
+      <span data-value="50">50</span><span data-value="100">100</span>
+    </div>
+    <span id="entry-status" class="visually-hidden" aria-live="off" dir="ltr">—</span>
+    
+  </section>
+  <div class="deck-instruments" aria-hidden="true">
+    <i class="small-gauge"></i>
+    <span class="power-lamps"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <i class="small-gauge mirror"></i>
+  </div>
+  <section class="foot" aria-label="رصيد COIN والنتائج">
+    <div>رصيد COIN<b id="balance">—</b></div>
+    <div>صافي آخر ١٠<b id="today">—</b></div>
+    <div><a class="history-jump" href="#history-panel">سجل النتائج<b class="history" aria-hidden="true">▤</b></a></div>
+  </section>
+
+  </div>
+  <div class="feedback" id="feedback" tabindex="-1" role="status" aria-live="polite">جارٍ الاتصال بالجولة المشتركة…</div>
+  <section class="ledger result-ribbon" id="history-panel" aria-labelledby="ledger-heading" tabindex="-1">
+    <header class="ledger-head"><h2 id="ledger-heading">سجل النتائج</h2><span>آخر 10 جولات</span></header>
+    <ol id="history"></ol>
+    <div id="history-detail" aria-live="polite"></div>
+  </section>
+  </section>
+
+  <footer>تُخصم كل مشاركة من محفظتك الفعلية · COIN · <span id="storage-status">بانتظار الاتصال بالخادم</span></footer>
+  <noscript>فعّل JavaScript للعب الفواكه المحظوظة.</noscript>
+</main>
+<dialog id="exit-screen" class="exit-screen" aria-labelledby="exit-title" aria-describedby="exit-info">
+  <form method="dialog">
+    <h2 id="exit-title">خرجت من اللعبة</h2>
+    <p id="exit-info">الجولات تستمر، واختياراتك المسجّلة ما تتغيّر.</p>
+    <button id="return-game" class="exit-control" type="submit" autofocus>عودة للعبة</button>
+  </form>
+</dialog>
+</body>
+<script type="module" src="./scene.js"></script></html>

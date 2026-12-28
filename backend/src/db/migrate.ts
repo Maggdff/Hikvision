@@ -25,6 +25,7 @@ export async function ensureArcade(pool: pg.Pool) {
   await ensureRelease(pool, '054_coin_clients.sql', '053_coin_arcade_rounds.sql');
   await ensureRelease(pool, '055_web_tables.sql', '054_coin_clients.sql');
   await ensureRelease(pool, '056_account_balance.sql', '055_web_tables.sql');
+  await ensureRelease(pool, '057_original_coin_clients.sql', '056_account_balance.sql');
 }
 
 async function ensureRelease(pool: pg.Pool, name: string, previous: string) {

@@ -1,14 +1,15 @@
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 const assets={};
-const migrations=['054_coin_clients','055_web_tables','056_account_balance']
+const migrations=['054_coin_clients','055_web_tables','056_account_balance','057_original_coin_clients']
   .map(name=>fs.readFileSync('migrations/'+name+'.sql','utf8')).join('\n');
 for(const slug of fs.readdirSync('public/g').filter(x=>!x.startsWith('.'))){
  const files=new Map();
  // 1.0.1 ships only changed assets, with the original files inherited by path.
- for(const version of ['1.0.0','1.0.1']){
+ for(const version of ['1.0.0','1.0.1','1.0.2']){
   const dir='public/g/'+slug+'/'+version+'/';
   if(!fs.existsSync(dir))continue;
+  if(version==='1.0.2')files.clear();
   for(const f of fs.readdirSync(dir,{recursive:true}).map(x=>x.replaceAll('\\','/')).sort()){
    if(!fs.statSync(dir+f).isFile())continue;
    const data=fs.readFileSync(dir+f);

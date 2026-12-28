@@ -1,0 +1,24 @@
+/* Original engraved gimbal bezel, shared by every outcome; leave V8 order, geometry and accessibility intact. */
+.deluxe .engine-deck .result-ribbon #history .history-result{
+ background-image:url("history-mint.svg");background-size:100% 100%;
+}
+.deluxe .engine-deck .result-ribbon #history .history-result .history-fruit{
+ width:76%;height:76%;padding:0;object-fit:contain;
+ filter:drop-shadow(.6px 1.5px .7px #0a151ed4)
+}
+.deluxe .engine-deck .result-ribbon #history .history-result[data-latest="true"]{
+ filter:drop-shadow(0 0 1px #ffebaf)
+}
+.deluxe .engine-deck .result-ribbon #history .history-result.history-active,
+.deluxe .engine-deck .result-ribbon #history .history-result:focus-visible{
+ outline:2px solid #a9e1e4;outline-offset:0;border-radius:23%
+}
+/* Preserve shaping and distinguish signed balances without tightening Arabic glyphs. */
+.deluxe .engine-deck .ledger-head span{
+ font-size:clamp(.68rem,2.8cqw,.8rem);line-height:1.48;letter-spacing:normal
+}
+.deluxe .engine-deck .result-ribbon .ledger-head h2{line-height:1.48;letter-spacing:normal}
+.deluxe .engine-deck #history-detail{font-size:clamp(.72rem,2.85cqw,.84rem);line-height:1.5;letter-spacing:normal}
+.deluxe .engine-deck .foot #balance,.deluxe .engine-deck .foot #today{
+ direction:ltr;unicode-bidi:isolate;letter-spacing:normal;font-synthesis:none
+}

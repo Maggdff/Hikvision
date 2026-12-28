@@ -117,11 +117,11 @@ if (process.env.VERCEL_ENV === 'production' && process.env.VOICEUP_ARCADE_ZONE) 
   app.get<{Params:{slug:string;version:string;'*':string}}>('/g/:slug/:version/*', async (req, reply) => {
     const {slug,version}=req.params;
     const file=req.params['*'];
-    if(version!=='1.0.0' && !(version==='1.0.1' &&
+    if(version!=='1.0.0' && !(version==='1.0.2' && Object.hasOwn(gameFiles,slug+'/1.0.2/coin.html')) && !(version==='1.0.1' &&
        (Object.hasOwn(gameFiles,slug+'/1.0.1/index.html') || slug==='cat')))
       return reply.code(404).send({error:'not_found'});
     const requested=slug+'/'+version+'/'+file;
-    const key=Object.hasOwn(gameFiles,requested) ? requested : slug+'/1.0.0/'+file;
+    const key=version==='1.0.1' && !Object.hasOwn(gameFiles,requested) ? slug+'/1.0.0/'+file : requested;
     if (!Object.hasOwn(gameFiles,key) || resolve(slug) !== 'https://'+req.host)
       return reply.code(404).send({error:'not_found'});
     return reply.header('Cache-Control','public, max-age=86400, immutable')

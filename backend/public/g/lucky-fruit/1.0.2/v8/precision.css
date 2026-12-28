@@ -1,0 +1,52 @@
+@font-face{
+ font-family:"VoiceUp Arabic UI";src:url("voiceup-arabic-ui.woff2") format("woff2");
+ font-style:normal;font-weight:700;font-display:swap;
+ unicode-range:U+0025,U+002B-002D,U+0030-0039,U+003A,U+0600-06FF,U+200C-200F,U+2022,U+202F,U+2066-2069,U+2212;
+}
+.deluxe.poster {font-family:"VoiceUp Arabic UI","Noto Sans Arabic",Tahoma,Arial,sans-serif;font-weight:700}
+.deluxe .gauge #timer,.deluxe .engine-deck .chip,.deluxe .engine-deck .foot b {
+ font-family:"VoiceUp Arabic UI","Noto Sans Arabic",Tahoma,Arial,sans-serif;
+ font-variant-numeric:tabular-nums;
+}
+.deluxe .gauge #timer{line-height:1.06;letter-spacing:0}
+.deluxe .gauge small{line-height:1.18}
+.deluxe .engine-deck .chip{font-weight:700}
+.deluxe .engine-deck .foot b{font-weight:700;line-height:1.18}
+.deluxe .fruit .caption{font-weight:700;line-height:1.18}
+.deluxe .engine-deck .result-ribbon{
+ display:grid;grid-template-columns:minmax(0,1fr);row-gap:3px;align-items:center;
+ padding:4px 7px 6px;overflow:visible
+}
+.deluxe .engine-deck .result-ribbon .ledger-head{
+ display:flex;justify-content:space-between;align-items:center;gap:4px;
+ padding-inline:3px;margin:0
+}
+.deluxe .engine-deck .result-ribbon .ledger-head h2{max-width:none;white-space:nowrap}
+.deluxe .engine-deck .result-ribbon #history{
+ display:grid;grid-template-columns:repeat(5,minmax(44px,1fr));grid-auto-flow:row;grid-auto-rows:minmax(44px,auto);
+ gap:4px;justify-items:center;align-items:center;overflow:visible;overflow-x:visible;overflow-y:visible;
+ max-height:none;max-block-size:none;scroll-snap-type:none;padding:0 3px 0;margin:0
+}
+.deluxe .engine-deck .result-ribbon #history .history-result{
+ min-inline-size:44px;min-block-size:44px;inline-size:clamp(44px,11.3cqw,53px);block-size:clamp(44px,11.3cqw,53px);
+ width:clamp(44px,11.3cqw,53px);height:clamp(44px,11.3cqw,53px);grid-template:1fr/minmax(0,1fr);
+}
+.deluxe .engine-deck .result-ribbon #history .history-result .history-fruit{width:76%;height:76%;min-width:28px;min-height:28px}
+.deluxe .engine-deck .result-ribbon #history .empty{grid-column:1/-1;min-height:44px;width:100%}
+.deluxe .engine-deck #history-detail{grid-column:1;text-align:start;padding:0 4px}
+.deluxe .engine-deck #history-detail:not(:empty){padding-top:2px;border-top:1px solid #c89a5d65}
+@media(max-width:350px){
+ .deluxe .engine-deck .result-ribbon{padding-inline:5px}
+ .deluxe .engine-deck .result-ribbon #history{gap:3px;padding-inline:1px}
+ .deluxe .fruit .caption{font-size:.68rem}
+}
+.material-study.deluxe .fruit .gem::after{top:calc(var(--contact-y,46%) - 7%);opacity:.52}
+.material-study.deluxe .fruit[data-item=cherry]{--contact-y:43%}
+.material-study.deluxe .fruit[data-item=grapes]{--contact-y:48%}
+.material-study.deluxe .fruit[data-item=lemon]{--contact-y:45%}
+.material-study.deluxe .fruit[data-item=orange]{--contact-y:44%}
+.material-study.deluxe .fruit[data-item=strawberry]{--contact-y:47%}
+.material-study.deluxe .fruit[data-item=mango],.material-study.deluxe .fruit[data-item=apple]{--contact-y:46%}
+.material-study.deluxe .fruit[data-item=watermelon]{--contact-y:40%}
+.material-study.deluxe .fruit[data-item=cherry] .gem::after,.material-study.deluxe .fruit[data-item=orange] .gem::after,
+.material-study.deluxe .fruit[data-item=watermelon] .gem::after{top:calc(var(--contact-y) - 7%)}

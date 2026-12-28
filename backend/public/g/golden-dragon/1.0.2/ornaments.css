@@ -1,0 +1,16 @@
+/* Separately decoded ImageGen plates. Preserve hit targets and the timer layout. */
+.titleplate{background-image:url('./art/ornaments-v08/imperial-title-v08.webp')}
+.countdown{background-image:url('./art/ornaments-v08/imperial-timer-v08.webp')}
+.meter{background-image:url('./art/ornaments-v08/imperial-hud-v08.webp')}
+.chronicle{background-image:url('./art/ornaments-v08/imperial-history-v08.webp')}
+.treasure-target{background-image:url('./art/ornaments-v08/imperial-card-v08.webp')}
+.console-title{background-image:url('./art/ornaments-v08/imperial-status-v08.webp')}
+.treasure-target.winner::after{
+ content:"";pointer-events:none;position:absolute;inset:6% 9% 36%;border-radius:10%;mix-blend-mode:screen;
+ background:linear-gradient(115deg,transparent 35%,#fff0bd58 49%,transparent 62%) 115% center/240% 100% no-repeat;
+ animation:v08-jewel-glint .74s cubic-bezier(.2,.65,.43,1) both;
+}
+@keyframes v08-jewel-glint{0%{background-position:145% 0;opacity:0}35%{opacity:.66}100%{background-position:-55% 0;opacity:0}}
+@media(prefers-reduced-motion:reduce){.treasure-target.winner::after{display:none}}
+/* Scoped readable overlay for live text, not a replacement for photographed/generative plate art. */
+.console-title :is(.round-auto,.ledger){background:radial-gradient(ellipse at center,#2f0d09fa 0 48%,#2f0d09dd 66%,#2f0d0900 80%) center/100% 114% no-repeat;text-shadow:0 1px 3px #210905}
