@@ -19,6 +19,7 @@ import { LaunchGrantService } from './arcade/launch-grants.js';
 import { registerArcadeGateway } from './arcade/gateway.js';
 import { ArcadeWallet } from './arcade/wallet.js';
 import type { ArcadeArtifactStore } from './arcade/admin-artifacts.js';
+import { Hunters } from './games/hunters.js';
 import { CoinArcadeService, coinArcadeTables } from './games/coin-arcade.js';
 import { CatTableService, parseCatRequest } from './games/cat-table.js';
 import { TrackService } from './tracks/service.js';
@@ -165,10 +166,10 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
   const arcadeAccess = deps.arcadeCatalogEnabled && deps.arcadeGatewayZone
     ? new ArcadeAccess(new PgAccessStore(deps.pool),
       new LaunchGrantService(new PgLaunchGrantStore(deps.pool)), games, arcadeOriginFor(deps.arcadeGatewayZone),
-      coinRounds ? new Set(['cat', ...Object.keys(coinArcadeTables)]) : undefined)
+      coinRounds ? new Set(['cat', 'dragon-hunters', ...Object.keys(coinArcadeTables)]) : undefined)
     : null;
   if (arcadeAccess) registerArcadeGateway(app, arcadeAccess, new ArcadeWallet(economy),
-    coinRounds ? { rounds: coinRounds, cat: catTable, assertEnabled: assertCoinGameEnabled } : undefined);
+    coinRounds ? { hunters:new Hunters(deps.pool), rounds: coinRounds, cat: catTable, assertEnabled: assertCoinGameEnabled } : undefined);
   const tracks = new TrackService(deps.pool, rooms, deps.photoStore);
 
   /** يحوّل مسار موسيقى الغرفة إلى رابط كامل للمشغّل ويُخفي المسارات الداخلية. */
@@ -266,7 +267,7 @@ export function buildApp(deps?: AppDeps, app = Fastify({ logger: process.env.NOD
         reply.header('Cache-Control', 'private, no-store');
         const games = await arcade.list();
         if (!coinRounds || !arcadeAccess) return { sdkVersion: arcadeSdkVersion, games };
-        const coinGames = await arcade.enabledCoinGames(new Set(['cat', ...Object.keys(coinArcadeTables)]));
+        const coinGames = await arcade.enabledCoinGames(new Set(['cat', 'dragon-hunters', ...Object.keys(coinArcadeTables)]));
         return { sdkVersion: arcadeSdkVersion, games, coinGames };
       });
       if (arcadeAccess) api.post('/arcade/launch',{bodyLimit:2048},async(req,reply)=>{

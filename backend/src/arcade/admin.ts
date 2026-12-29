@@ -7,12 +7,12 @@ import type { ArcadeArtifact,ArcadeArtifactStore } from './admin-artifacts.js';
 type Staff={uid:string;role:'owner'|'manager'};
 type Db=Pick<pg.Pool,'query'>;
 type RecordBody=Record<string,unknown>;
-export const arcadeKinds=[...Object.keys(ENGINES),'golden-dragon','lucky-fruit','royal-gem-wheel'];
+export const arcadeKinds=[...Object.keys(ENGINES),'golden-dragon','lucky-fruit','royal-gem-wheel','dragon-hunters'];
 function keys(b:unknown,fields:string[]):RecordBody{
   if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(k=>!fields.includes(k)))throw badRequest('invalid_fields');
   return b as RecordBody;
 }
-function slugOK(s:string){if(!arcadeKinds.includes(s))throw badRequest('unknown_arcade_game');}
+function slugOK(s:string){if(!arcadeKinds.includes(s)&&!(s.length<=48&&/^web-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(s)))throw badRequest('unknown_arcade_game');}
 function versionOK(v:unknown):string{if(typeof v!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(v))throw badRequest('invalid_version');return v;}
 function requireOwner(actor:Staff){if(actor.role!=='owner')throw forbidden('owner_required');}
 const releaseRow=(r:Record<string,any>):ArcadeArtifact=>({slug:r.game_slug,version:r.version,sdkVersion:r.sdk_version,entryPath:r.entry_path,sha256:r.sha256});
@@ -56,6 +56,7 @@ export class ArcadeAdmin{
   }
   async register(s:string,body:unknown,actor:Staff){
     slugOK(s);
+    if(!arcadeKinds.includes(s))requireOwner(actor);
     const {title}=keys(body,['title']);
     if(typeof title!=='string'||!title.trim()||[...title.trim()].length>120)throw badRequest('invalid_title');
     await this.change(actor,'register',{slug:s},c=>c.query('INSERT INTO arcade_games(slug,engine_kind,title) VALUES($1,$1,$2)',[s,title.trim()]));

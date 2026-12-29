@@ -19,6 +19,15 @@ export async function renderArcade(parent,{api,role,modal,current}) {
     selector.onchange=()=>title.input.value=titleFor[selector.value]||selector.value;title.input.maxLength=120;label.append(selector);
     modal('تسجيل لعبة مخفية',()=>api(base+'/'+encodeURIComponent(selector.value)+'/register','POST',{title:title.input.value}),[label,title.label]);
   }));
+  if(role==='owner')head.append(B('إضافة لعبة',()=>{
+    const title=field('اسم اللعبة','text',''),slug=field('معرّف اللعبة بعد web-','text','');
+    title.input.maxLength=120;slug.input.maxLength=44;slug.input.dir='ltr';slug.input.placeholder='sky-race';
+    modal('إضافة لعبة ويب',()=>{
+      const id=slug.input.value.trim(),name=title.input.value.trim();
+      if(!name||!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id))throw Error('أدخل اسمًا ومعرّفًا بالإنجليزية مثل sky-race');
+      return api(base+'/web-'+id+'/register','POST',{title:name});
+    },[title.label,slug.label,E('p','تُحفظ اللعبة مخفية إلى أن تُراجع الحزمة ويُربط المحرك بعنوان معتمد. لا يتيح التسجيل الوصول إلى الرصيد.')]);
+  }));
   section.append(head);
   if(!data.games.length)section.append(E('p','لا توجد ألعاب مسجلة بعد. ألعاب Flutter الحالية لم تتغير.'));
   const list=E('div',null,'arcade-grid');section.append(list);

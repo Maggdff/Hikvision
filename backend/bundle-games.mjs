@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 const assets={};
-const migrations=['054_coin_clients','055_web_tables','056_account_balance','057_original_coin_clients']
+const migrations=['054_coin_clients','055_web_tables','056_account_balance','057_original_coin_clients','058_dragon_hunters']
   .map(name=>fs.readFileSync('migrations/'+name+'.sql','utf8')).join('\n');
 for(const slug of fs.readdirSync('public/g').filter(x=>!x.startsWith('.'))){
  const files=new Map();

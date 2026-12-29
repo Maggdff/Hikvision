@@ -18,6 +18,7 @@ const arcadeCoinContext = '00000000-0000-0000-0000-000000000000';
 const arcadeCoinTitles = <String, String>{
   'wheel': 'عجلة الحظ',
   'cat': 'القط الجشع',
+  'dragon-hunters': 'صائد التنانين',
   'golden-dragon': 'التنين الذهبي',
   'lucky-fruit': 'الفواكه المحظوظة',
   'royal-gem-wheel': 'عجلة الجواهر',

@@ -20,7 +20,7 @@ const caught=(error:unknown)=>error instanceof HttpError ? error.code : 'arcade_
 
 /** Explicit staging option. All game pages must have separate trusted HTTPS origins. */
 export function registerArcadeGateway(app:FastifyInstance,access:ArcadeAccess,wallet?:Pick<ArcadeWallet,'balance'>,
-  coin?: { rounds: CoinArcadeService; cat: CatTableService; assertEnabled(slug: string, uid: string): Promise<void> }) {
+  coin?: { hunters?: import('../games/hunters.js').Hunters; rounds: CoinArcadeService; cat: CatTableService; assertEnabled(slug: string, uid: string): Promise<void> }) {
   void app.register(async gateway=>{
     await gateway.register(wsPlugin,{options:{maxPayload:4096,perMessageDeflate:false}});
     gateway.addContentTypeParser('application/x-www-form-urlencoded',{parseAs:'string',bodyLimit:2048},(_req,value,done)=>{
@@ -74,6 +74,16 @@ export function registerArcadeGateway(app:FastifyInstance,access:ArcadeAccess,wa
       return wallet.balance(scope);
     });
     if (coin) {
+      if(coin.hunters) gateway.route({method:['GET','POST'],url:'/arcade/hunt',bodyLimit:256,async handler(req,reply){
+        const origin=reqOrigin(req);
+        if((req.method==='POST'||req.headers.origin)&&req.headers.origin!==origin) throw forbidden('arcade_origin_forbidden');
+        const scope=await access.coinSession(req.headers.cookie,origin);
+        if(scope.gameId!=='dragon-hunters')throw forbidden('wrong_game');
+        await coin.assertEnabled(scope.gameId,scope.uid);
+        reply.header('Cache-Control','private, no-store');
+        if(req.method==='POST'&&!req.body)throw badRequest('invalid_shot');
+        return coin.hunters!.play(scope.uid,req.method==='POST'?req.body:undefined,req.headers['idempotency-key']);
+      }});
       gateway.get('/arcade/coin', async (req, reply) => {
         const origin = reqOrigin(req);
         if (req.headers.origin && req.headers.origin !== origin) throw forbidden('arcade_origin_forbidden');

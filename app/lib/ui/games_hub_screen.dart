@@ -92,7 +92,7 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
         fit: StackFit.expand,
         children: [
           Image.asset(
-            'assets/game_covers/$kind.webp',
+            kind == 'dragon-hunters' ? 'assets/game_covers/dragon-hunters.png' : 'assets/game_covers/$kind.webp',
             fit: BoxFit.cover,
             excludeFromSemantics: true,
             cacheWidth: 360,
