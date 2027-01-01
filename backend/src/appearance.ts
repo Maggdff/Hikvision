@@ -24,7 +24,7 @@ function integer(value: unknown, min: number, max: number) {
 export function registerAppearance(api: FastifyInstance, deps: AppDeps) {
   const db = deps.pool;
   api.get('/appearance', async () => {
-    const result = await db.query('SELECT section,config FROM app_appearance');
+    const result = await db.query("SELECT section,config - 'previousPatch' AS config FROM app_appearance");
     return Object.fromEntries(result.rows.map(r => [r.section,r.config]));
   });
   api.post('/admin/appearance/upload', { bodyLimit: 1500000 }, async req => {
@@ -46,6 +46,36 @@ export function registerAppearance(api: FastifyInstance, deps: AppDeps) {
     const b = req.body;
     if (!b || typeof b !== 'object') throw badRequest('invalid_field');
     const config: Record<string,unknown> = {};
+    if (id === 'patch') {
+      if (req.staffRole !== 'owner') throw forbidden();
+      const revision = integer(b.revision,0,2147483646);
+      const previous = (await db.query("SELECT config FROM app_appearance WHERE section='navigation'")).rows[0]?.config ?? {};
+      const old = previous.patch ?? {revision:0,items:[],labels:[]};
+      if (revision !== old.revision) throw conflict('patch_changed');
+      if (b.rollback === true) {
+        if (!previous.previousPatch) throw conflict('no_previous_patch');
+        Object.assign(config,previous.previousPatch);
+      } else {
+        if (!Array.isArray(b.labels) || b.labels.length!==5 || !Array.isArray(b.items) || b.items.length>20)
+          throw badRequest('invalid_patch');
+        config.labels=b.labels.map(v=>field(v,10));
+        config.accent=field(b.accent,7);
+        if (config.accent && !/^#[0-9a-f]{6}$/i.test(String(config.accent))) throw badRequest('invalid_color');
+        config.items=b.items.map(i=>{
+          if (!i || !field(i.title,40)) throw badRequest('invalid_title');
+          const url=link(i.url), text=field(i.text,3000), image=link(i.image);
+          if (!url && !text && !image) throw badRequest('empty_page');
+          return {title:field(i.title,40),tab:integer(i.tab,0,4),text,image,url};
+        });
+      }
+      config.revision=revision+1;
+      const saved=await db.query(`INSERT INTO app_appearance(section,config) VALUES('navigation',$1)
+        ON CONFLICT(section) DO UPDATE SET config=app_appearance.config || excluded.config
+        WHERE COALESCE((app_appearance.config->'patch'->>'revision')::int,0)=$2`,
+        [{patch:config,previousPatch:old},revision]);
+      if (!saved.rowCount) throw conflict('patch_changed');
+      return {ok:true,revision:config.revision};
+    }
     if (id === 'launch') {
       if (typeof b.enabled !== 'boolean') throw badRequest('invalid_field');
       Object.assign(config,{enabled:b.enabled,title:field(b.title,60),description:field(b.description,160),
@@ -62,7 +92,7 @@ export function registerAppearance(api: FastifyInstance, deps: AppDeps) {
         config[name+'Selected']=link(b[name+'Selected']);
       }
     } else throw badRequest('invalid_section');
-    await db.query('INSERT INTO app_appearance(section,config) VALUES($1,$2) ON CONFLICT(section) DO UPDATE SET config=excluded.config',[id,config]);
+    await db.query('INSERT INTO app_appearance(section,config) VALUES($1,$2) ON CONFLICT(section) DO UPDATE SET config=app_appearance.config || excluded.config',[id,config]);
     return {ok:true};
   });
   api.put<{Params:{id:string};Body:Record<string,unknown>}>('/admin/packages/:id', async req => {

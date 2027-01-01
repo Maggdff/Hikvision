@@ -234,7 +234,8 @@ export function publishingEditor(section, api, row, data) {
   else noticeEditor(api, row, data);
 }
 
-export function appearancePanel(content, api, data, banners) {
+export function appearancePanel(content, api, data, banners, role) {
+  if(role==='owner') patchPanel(content,api,data.navigation?.patch);
   const cards = node('div');
   cards.className = 'grid';
   const sections = [
@@ -313,4 +314,74 @@ export function appearancePanel(content, api, data, banners) {
     cards.append(card);
   }
   content.append(cards);
+}
+
+function patchPanel(content, api, patch = {}) {
+  const names = ['الرئيسية','استكشاف','الألعاب','الرسائل','أنا'];
+  const revision = patch.revision || 0;
+  const card = node('article');
+  card.append(node('h3','باتشات التطبيق · الإصدار '+revision),
+    node('p','تظهر التغييرات في النسخة الداعمة عند فتح التطبيق أو تحديث الشريط. روابط الويب لا تمنح صلاحية المحفظة.'));
+  const draft = structuredClone(patch.items || []);
+  const list = node('div');
+  const {add,labels,values} = fields({});
+  add('accent','لون التمييز · اتركه فارغًا لاستعادة الافتراضي','text',
+    {initial:patch.accent,attrs:{placeholder:'#22CC99',pattern:'#[0-9a-fA-F]{6}',dir:'ltr'}});
+  names.forEach((name,i)=>add('tab'+i,name,'text',{initial:patch.labels?.[i],attrs:{placeholder:name,maxLength:10}}));
+  function button(label,action) {
+    const b=node('button',label);
+    b.type='button';
+    b.onclick=action;
+    return b;
+  }
+  function editor(i) {
+    const f=fields(draft[i]||{});
+    f.add('tab','مكان الظهور','select',{items:names.map((n,j)=>[j,n]),initial:2});
+    f.add('title','اسم الصفحة أو اللعبة','text',{attrs:{required:true,maxLength:40}});
+    f.add('text','محتوى الصفحة','textarea',{attrs:{maxLength:3000}});
+    f.add('image','رابط صورة HTTPS','url');
+    f.add('url','رابط صفحة أو لعبة HTTPS · اختياري','url');
+    const box=node('dialog'), form=node('form'), error=node('output');
+    form.append(node('h2','تحرير المسودة'),...f.labels,error,node('button','حفظ في المسودة'),button('إلغاء',()=>box.close()));
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const item=f.values();
+      item.tab=Number(item.tab);
+      if(!item.title.trim() || !(item.text.trim() || item.image || item.url) ||
+        [item.image,item.url].some(x=>x && !x.startsWith('https://'))){
+        error.textContent='أضف عنوانًا ومحتوى أو رابط HTTPS صالحًا';
+        return;
+      }
+      draft[i]=item;
+      box.close();
+      redraw();
+    };
+    box.onclose=()=>box.remove();
+    box.append(form);
+    document.body.append(box);
+    box.showModal();
+  }
+  function redraw(){
+    list.replaceChildren();
+    draft.forEach((item,i)=>{
+      const row=node('article');
+      row.append(node('strong',names[item.tab]+' · '+item.title),node('p',item.text),node('small',item.url),
+        button('تعديل',()=>editor(i)),button('حذف من المسودة',()=>{draft.splice(i,1);redraw()}));
+      list.append(row);
+    });
+    if(draft.length<20)list.append(button('إضافة صفحة أو لعبة ويب',()=>editor(draft.length)));
+  }
+  redraw();
+  const settings=node('details');
+  settings.append(node('summary','الثيم وأسماء التبويبات'),...labels);
+  card.append(settings,list,button('معاينة ونشر',()=>{
+    const v=values(), tabs=names.map((n,i)=>v['tab'+i].trim());
+    const body={revision,labels:tabs,accent:v.accent.trim(),items:draft};
+    modal('نشر الباتش لجميع المستخدمين',()=>api('admin/appearance/patch','PUT',body),
+      [node('p',names.map((n,i)=>tabs[i]||n).join(' · ')),node('p',body.accent||'لون افتراضي'),
+       ...draft.map(x=>node('p',(tabs[x.tab]||names[x.tab])+' — '+x.title+' '+x.url))]);
+  }));
+  if(revision)card.append(button('استعادة الباتش السابق',()=>modal('استعادة النسخة السابقة للجميع',
+    ()=>api('admin/appearance/patch','PUT',{revision,rollback:true}))));
+  content.append(card);
 }

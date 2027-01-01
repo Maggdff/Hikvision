@@ -99,6 +99,17 @@ describe.skipIf(!url)('console', () => {
     const nav={ color:'#FADE00',live:'https://example.org/icon.png' };
     expect((await call('owner',ui+'navigation',nav)).statusCode).toBe(200);
     expect((await call('member','appearance')).json()).toMatchObject({launch:{bannerId:ad.id},navigation:nav});
+    const patch={revision:0,labels:['','','','',''],items:[{tab:2,title:'Game',url:'https://example.org/play'}]};
+    expect((await call('manager',ui+'patch',patch)).statusCode).toBe(403);
+    expect((await call('owner',ui+'patch',{...patch,items:[{tab:0,title:'a',url:'javascript:bad'}]})).statusCode).toBe(400);
+    expect((await call('owner',ui+'patch',patch)).statusCode).toBe(200);
+    expect((await call('owner',ui+'patch',patch)).statusCode).toBe(409);
+    await call('owner',ui+'navigation',nav);
+    const current=(await call('member','appearance')).json().navigation;
+    expect(current.patch.items[0].title).toBe('Game');
+    expect(current.previousPatch).toBeUndefined();
+    expect((await call('owner',ui+'patch',{revision:1,rollback:true})).statusCode).toBe(200);
+    expect((await call('member','appearance')).json().navigation.patch.items).toEqual([]);
     const pack = {product_id:'coins_test',coins:54321,usd_cents:120,sort_order:5,active:true};
     for(const who of ['member','accountant','manager']) expect((await call(who,'admin/packages/new',pack)).statusCode).toBe(403);
     expect((await call('owner','admin/packages/new',{...pack,coins:-1})).statusCode).toBe(400);

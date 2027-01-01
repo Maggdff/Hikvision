@@ -6,7 +6,7 @@ const content = $('#content'),
   editor = $('#editor');
 import { appearancePanel, publishingEditor, productEditor } from './publishing.js';
 const tabs = {
-  appearance: 'إعلان الدخول والشريط السفلي',
+  appearance: 'باتشات التطبيق والمظهر',
   home: 'نظرة عامة',
   arcade: 'ألعاب الويب',
   reports: 'بلاغات الغرف',
@@ -251,7 +251,7 @@ async function show(k, msg = '') {
     } else if (k === 'appearance') {
       const [data, ads] = await Promise.all([api('appearance'), api(allowed.includes('banners') ? 'admin/banners' : 'banners')]);
       if (request !== rev) return;
-      appearancePanel(content,api,data,ads.banners);
+      appearancePanel(content,api,data,ads.banners,role);
     } else if (k === 'arcade') {
       await renderArcade(content, {api,role,modal,current:()=>request===rev});
     } else if (extra[k]) {

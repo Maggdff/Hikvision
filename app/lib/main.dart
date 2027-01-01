@@ -8,6 +8,7 @@ import 'core/config.dart';
 import 'ui/auth_screen.dart';
 import 'ui/account_profile_gate.dart';
 import 'ui/shell.dart';
+import 'ui/app_patch.dart';
 import 'ui/tabletop/view.dart';
 import 'ui/widgets.dart';
 
@@ -58,6 +59,19 @@ class VoiceUpApp extends StatelessWidget {
         scaffoldBackgroundColor: C.ink,
         colorScheme: const ColorScheme.dark(primary: C.amber, onPrimary: C.onAmber, surface: C.surface),
         useMaterial3: true,
+      ),
+      builder: (context, child) => ValueListenableBuilder<Color?>(
+        valueListenable: appAccent,
+        child: child,
+        builder: (context, accent, content) {
+          final theme = Theme.of(context);
+          return Theme(
+            data: accent == null ? theme : theme.copyWith(
+              colorScheme: theme.colorScheme.copyWith(primary: accent,
+                onPrimary: accent.computeLuminance() > .4 ? Colors.black : Colors.white),
+            ), child: content!,
+          );
+        },
       ),
       home: initError != null
           ? Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(initError!, style: plex(14, color: C.muted)))))

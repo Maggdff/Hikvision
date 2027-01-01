@@ -1,5 +1,6 @@
 import '../core/models.dart';
 import 'launch_offer.dart';
+import 'app_patch.dart';
 import 'advertisement_web.dart';
 import 'recharge_screen.dart';
 import 'package:flutter/material.dart';
@@ -29,6 +30,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell>
     with WidgetsBindingObserver, VisiblePolling<Shell> {
   Map _nav = const {};
+  AppPatch _patch = const AppPatch();
   bool _first = true;
 
   void _shortage() {
@@ -49,7 +51,11 @@ class _ShellState extends State<Shell>
     try {
       final config = await Api.i.get('/appearance') as Map;
       if (!mounted) return;
-      setState(() => _nav = config['navigation'] as Map? ?? const {});
+      setState(() {
+        _nav = config['navigation'] as Map? ?? const {};
+        _patch = AppPatch.read(_nav['patch']);
+      });
+      appAccent.value = _patch.accent;
       if (!_first) return;
       _first = false;
       final launch = config['launch'] as Map?;
@@ -133,6 +139,8 @@ class _ShellState extends State<Shell>
   Widget _item(int i, IconData on, IconData off, String label,
       {int badge = 0, String? art}) {
     final sel = tab == i;
+    final custom = _patch.labels.isEmpty ? '' : _patch.labels[i];
+    if (custom.isNotEmpty) label = custom;
     return Expanded(
       child: Semantics(
         label: label,
@@ -181,14 +189,17 @@ class _ShellState extends State<Shell>
                   ),
               ]),
               const SizedBox(height: 5),
-              // مؤشر التبويب النشط المتدرج
+              if (custom.isNotEmpty)
+                FittedBox(fit: BoxFit.scaleDown, child: Text(custom,
+                  style: TextStyle(fontSize: 11, color: sel ? (_patch.accent ?? Y.teal) : Y.ink)))
+              else
               AnimatedContainer(
                 duration: const Duration(milliseconds: 220),
                 curve: Curves.easeOutCubic,
                 width: sel ? 22 : 0,
                 height: 3.5,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Y.mint, Y.teal]),
+                  gradient: LinearGradient(colors: [_patch.accent ?? Y.mint, _patch.accent ?? Y.teal]),
                   borderRadius: BorderRadius.circular(2),
                   boxShadow: sel
                       ? [
@@ -291,6 +302,7 @@ class _ShellState extends State<Shell>
       backgroundColor: tab == 0 ? Y.bg : (tab == 4 ? C.paper : C.ink),
       body: Column(children: [
         const ConnectionList(compact: true),
+        _patch.links(context, tab),
         Expanded(
             child: IndexedStack(index: tab, children: [
           for (var i = 0; i < pages.length; i++)
