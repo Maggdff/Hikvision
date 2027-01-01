@@ -509,17 +509,37 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     } else if (occupant.uid == me) {
       await _toggleMic();
     } else {
-      await showModalBottomSheet(
+      await _showMember(occupant.uid);
+    }
+  }
+
+  bool _viewingMember = false;
+
+  Future<void> _showMember(String uid) async {
+    final s = state;
+    if (s == null || uid.isEmpty || _viewingMember) return;
+    _viewingMember = true;
+    try {
+      await showModalBottomSheet<void>(
         context: context,
         backgroundColor: Colors.transparent,
-        barrierColor: Colors.black.withValues(alpha: .45),
+        barrierColor: Colors.black.withValues(alpha: .48),
         isScrollControlled: true,
+        useSafeArea: true,
+        sheetAnimationStyle: AnimationStyle(
+          duration: Duration(milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 340),
+          reverseDuration: const Duration(milliseconds: 230),
+        ),
         builder: (_) => Directionality(
           textDirection: TextDirection.rtl,
-          child: UserSheet(me:me,roomId: widget.roomId, myRole: s.myRole, seat: occupant),
+          child: UserSheet(me: me, roomId: widget.roomId, myRole: s.myRole,
+            uid: uid, owner: s.ownerUid == uid,
+            seat: s.seats.where((seat) => seat.uid == uid).firstOrNull),
         ),
       );
-      _refreshState();
+    } finally {
+      _viewingMember = false;
+      if (mounted) _refreshState();
     }
   }
 
@@ -1156,7 +1176,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final box = framed ? av * 1.7 : av;
     return Column(children: [
       GestureDetector(
-        onTap: s.ownerUid == me ? _toggleMic : null,
+        onTap: s.ownerUid == me ? _toggleMic : () => _showMember(s.ownerUid),
         child: SizedBox(
           width: box, height: box,
           child: Center(
@@ -1183,7 +1203,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         ),
       ),
       SizedBox(height: framed ? 4 : 12),
-      Text(hostName.isEmpty ? 'المضيف' : hostName, maxLines: 1, overflow: TextOverflow.ellipsis, style: kufi(14)),
+      GestureDetector(
+        onTap: () => _showMember(s.ownerUid),
+        child: Text(hostName.isEmpty ? 'المضيف' : hostName, maxLines: 1,
+            overflow: TextOverflow.ellipsis, style: kufi(14)),
+      ),
       const SizedBox(height: 5),
       _points(host?.points ?? 0, 10.5, 10, 17),
     ]);
@@ -1306,6 +1330,19 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }
 
   Widget _msg(ChatMessage m) {
+    final child = _messageContent(m);
+    if (m.uid.isEmpty || m.meta?['mystery'] == true ||
+        !const {'text', 'gift', 'entry', 'emoji'}.contains(m.kind)) {
+      return child;
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _showMember(m.uid),
+      child: child,
+    );
+  }
+
+  Widget _messageContent(ChatMessage m) {
     final name = Profiles.peek(m.uid)?.name ?? '';
     if (m.kind == 'gift') {
       final nm = m.meta?['nameAr'] ?? '';
