@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../core/vip_styles.dart';
 import 'vip_stage.dart';
+import 'svga.dart';
 import 'widgets.dart';
 
 /// The same compositions are used for previews and live room/profile content.
@@ -9,12 +10,33 @@ Widget _skin(VipStyle vip, String key, Widget fallback,
     {BoxFit fit = BoxFit.fill}) {
   final url = vip.skin(key);
   if (url == null) return fallback;
+  if (Uri.tryParse(url)?.path.toLowerCase().endsWith('.svga') == true) {
+    return SvgaView(url: url, fit: fit, placeholder: fallback);
+  }
   return Image.network(url,
       fit: fit,
       cacheWidth: 960,
       errorBuilder: (_, __, ___) => fallback,
       frameBuilder: (_, image, frame, sync) =>
           sync || frame != null ? image : fallback);
+}
+
+class NameOverlay extends StatelessWidget {
+  final VipStyle? vip;
+  final Widget child;
+  const NameOverlay(this.vip, this.child, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final url = vip?.skin('colored_name') ?? vip?.skin('colored_nick');
+    if (url == null || MediaQuery.disableAnimationsOf(context)) return child;
+    return Stack(alignment: Alignment.center, children: [
+      child,
+      Positioned.fill(child: IgnorePointer(child: ExcludeSemantics(
+        child: RepaintBoundary(child: SvgaView(url: url, fit: BoxFit.fill)),
+      ))),
+    ]);
+  }
 }
 
 class VipName extends StatelessWidget {
@@ -28,13 +50,14 @@ class VipName extends StatelessWidget {
   Widget build(BuildContext context) {
     final v = vip;
     final color = v?.nameColor ?? style.color;
-    final label = Text(name,
+    final label = NameOverlay(v, Text(name,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: style.copyWith(
             color: color,
             fontWeight:
-                v?.nameColor == null ? style.fontWeight : FontWeight.w800));
+                v?.nameColor == null ? style.fontWeight : FontWeight.w800)));
+    if (v?.skin('colored_name') != null || v?.skin('colored_nick') != null) return label;
     if (v == null || !v.has('colored_nick') || name.isEmpty) return label;
     final dark = (style.color?.computeLuminance() ?? 1) < .25;
     final base = dark ? Color.lerp(color, Colors.black, .4)! : color!;

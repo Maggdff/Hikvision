@@ -368,10 +368,12 @@ export function editPerks(row, perks, levels = []) {
     box.append(label);
     const ratio = ['more_friends','follow_bonus'].includes(key);
     const value = el('input');
-    if (skins[key] || ratio) {
+    const isName = key==='colored_name' || key==='colored_nick';
+    if (isName) box.append(el('small','تأثير شفاف فوق الاسم · رابط SVGA اختياري'));
+    if (skins[key] || ratio || isName) {
       value.type = ratio ? 'number' : 'url';
       value.dir = 'ltr';
-      value.placeholder = ratio ? '150' : 'https://…/image.webp';
+      value.placeholder = ratio ? '150' : isName ? 'https://…/name.svga' : 'https://…/image.webp';
       if (ratio) {value.min=100;value.max=1000;}
       else value.maxLength=1024;
       box.append(value);
@@ -401,7 +403,7 @@ export function editPerks(row, perks, levels = []) {
   };
   modal('امتيازات VIP ' + row.level, () => api('admin/vip/' + row.level + '/perks', 'PUT', {
     perks: inputs.filter(p=>p.check.checked).map(p=>({key:p.key,value:p.value.value.trim() || null})),
-  }), [el('p','اترك رابط الصورة فارغًا لاستخدام التصميم المدمج أو أضف رابط HTTPS مباشرًا بصيغة WebP أو PNG أو GIF أو JPG. من تعديل المستوى يمكنك تخصيص ملفات SVGA للمركبة والإطار. النسبة الافتراضية للحدود الإضافية 150٪.'),search,copy,count,...inputs.map(p=>p.box)]);
+  }), [el('p','يمكن وضع رابط HTTPS مباشر لملف SVGA فوق الاسم الملون أو في الزخارف والخلفيات. عند وجود تأثيرين للاسم يُعرض تأثير الاسم الملون أولًا. اترك رابط الصورة فارغًا لاستخدام التصميم المدمج أو أضف رابط HTTPS مباشرًا بصيغة WebP أو PNG أو GIF أو JPG. من تعديل المستوى يمكنك تخصيص ملفات SVGA للمركبة والإطار. النسبة الافتراضية للحدود الإضافية 150٪.'),search,copy,count,...inputs.map(p=>p.box)]);
 }
 function packageEditor(row = {}) {
   const existing = !!row.id;

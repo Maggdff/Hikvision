@@ -54,6 +54,11 @@ d('VIP perks take effect (Postgres)', () => {
     const update = (perks:object[])=>call('admin','PUT','/admin/vip/11/perks',{perks});
     const style = async () => (await call('u','GET','/vip/styles?uids=eleven')).json().styles.eleven;
     await makeVip('eleven',11);
+    const animation='https://example.org/effect.svga?v=2';
+    expect((await update([{key:'colored_name',value:'a.svga'}])).statusCode).toBe(400);
+    expect((await update([{key:'colored_nick',value:'https://example.org/theme.js'}])).statusCode).toBe(400);
+    expect((await update([{key:'colored_name',value:animation},{key:'profile_decor',value:animation}])).statusCode).toBe(204);
+    expect((await style()).media).toEqual({colored_name:animation,profile_decor:animation});
     const image='https://example.org/royal/gold-bubble.webp';
     expect((await update([{key:'exclusive_bubble',value:'http://example.org/a.webp'}])).statusCode).toBe(400);
     expect((await update([{key:'exclusive_bubble',value:image},{key:'invisible'},{key:'premium_profile'}])).statusCode).toBe(204);

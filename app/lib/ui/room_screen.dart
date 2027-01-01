@@ -1255,9 +1255,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         SizedBox(height: framed ? 3 : 7),
         SizedBox(
           width: many ? 72 : 80,
-          child: Text(seat == null ? '${i + 1}' : (Profiles.peek(seat.uid)?.name ?? ''),
+          child: NameOverlay(seat == null ? null : VipStyles.peek(seat.uid),
+              Text(seat == null ? '${i + 1}' : (Profiles.peek(seat.uid)?.name ?? ''),
               textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: seat == null ? plex(many ? 14 : 15, w: FontWeight.w600, color: Colors.white) : plex(11.5, w: FontWeight.w500, color: VipStyles.peek(seat.uid)?.nameColor ?? C.cream)),
+              style: seat == null ? plex(many ? 14 : 15, w: FontWeight.w600, color: Colors.white) : plex(11.5, w: FontWeight.w500, color: VipStyles.peek(seat.uid)?.nameColor ?? C.cream))),
         ),
         if (seat != null) ...[const SizedBox(height: 4), _points(seat.points, 10, 9, 16)],
       ]),

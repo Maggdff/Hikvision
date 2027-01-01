@@ -5,6 +5,11 @@ import type { EconomyService } from '../economy/service.js';
 export interface VipPerk { key: string; title: string; icon: string; value: string | null }
 export interface VipLevel { level: number; priceCoins: number | null; durationDays: number; active: boolean; carUrl: string | null; carPath: string | null; carPreset: number | null; frameUrl: string | null; framePath: string | null; framePreset: number | null; perks: VipPerk[] }
 const skinKeys = new Set(['entry_effects', 'animated_cover', 'exclusive_bubble', 'profile_effect', 'profile_decor']);
+const nameKeys = new Set(['colored_name','colored_nick']);
+function validSkin(key: string, path: string): boolean {
+  return (!nameKeys.has(key) && validMedia(path,false)) ||
+    (path.startsWith('https://') && validMedia(path,true));
+}
 function validMedia(path: string, svga: boolean): boolean {
   if (path.length > 1024 || /[\s\\]/.test(path)) return false;
   if (svga && /^[\w.-]+(?:\/[\w.-]+)*\.svga$/i.test(path)) return !path.split('/').some(x => x === '.' || x === '..');
@@ -99,7 +104,7 @@ export class VipService {
     for (const row of r.rows) {
       const has = (k: string) => row.perks.includes(k);
       const media: Record<string,string> = {};
-      for (const k of skinKeys) if (row.props?.[k] && validMedia(row.props[k], false)) media[k] = row.props[k];
+      for (const k of [...skinKeys,...nameKeys]) if (row.props?.[k] && validSkin(k,row.props[k])) media[k] = row.props[k];
       out[row.uid] = { level: row.level, perks: row.perks, expiresAt: row.expires_at.toISOString(), media,
         nameColor: has('colored_name') || has('colored_nick') || has('color_id') ? row.name_color : null,
         entryMode: has(row.entry_mode === 'mystery' ? 'elite_stealth' : 'invisible') ? row.entry_mode : null,
@@ -208,8 +213,8 @@ export class VipService {
       if (typeof o.key !== 'string') throw badRequest('invalid_perks');
       if (o.value != null && typeof o.value !== 'string') throw badRequest('invalid_perks');
       let value = (o.value as string | null)?.trim() || null;
-      if (skinKeys.has(o.key)) {
-        if (value && !validMedia(value, false)) throw badRequest('invalid_path');
+      if (skinKeys.has(o.key) || nameKeys.has(o.key)) {
+        if (value && !validSkin(o.key,value)) throw badRequest('invalid_path');
       } else if (o.key === 'follow_bonus' || o.key === 'more_friends') {
         if (value && !/^(?:1\d\d|[2-9]\d\d|1000)%?$/.test(value)) throw badRequest('invalid_perks');
         value = (value ?? '150').replace(/%$/, '') + '%';
