@@ -101,17 +101,26 @@ try {
     await save();
   }
   await enter('owner','appearance');
-  $('#content article button').click();
+  $('#content .grid article:first-child button').click();
   $('#editor [name=enabled]').checked=true;
   $('#editor [name=title]').value='Welcome';
   await save();
   await enter('owner','appearance');
-  $('#content article:last-child button').click();
+  $('#content .grid article:last-child button').click();
   $('#editor [name=live]').value='https://example.test/home.png';
+  await save();
+  await enter('owner','appearance');
+  $('#content [name=accent]').value='#4499AA';
+  $('#content [name=tab2]').value='Play';
+  const publish=Array.from(document.querySelectorAll('#content button')).find(b=>b.textContent==='معاينة ونشر');
+  assert(publish);
+  publish.click();
   await save();
   const ui=await (await http(base+'/v1/appearance',{headers:{authorization:'Bearer member'}})).json();
   assert.equal(ui.navigation.live,'https://example.test/home.png');
   assert.equal(ui.launch.title,'Welcome');
+  assert.equal(ui.navigation.patch.labels[2],'Play');
+  assert.equal(ui.navigation.patch.accent,'#4499AA');
   await enter('owner','packages');
   await wait(()=>$('tbody button'));
   $('tbody button').click();
