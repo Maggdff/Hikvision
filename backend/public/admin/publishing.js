@@ -372,13 +372,121 @@ function patchPanel(content, api, patch = {}) {
     if(draft.length<20)list.append(button('إضافة صفحة أو لعبة ويب',()=>editor(draft.length)));
   }
   redraw();
+  const panels=structuredClone(patch.windows||[]);
+  const windowPanel=node('section');
+  const fade=node('label','تلاشي حواف الهدايا · 0 لإيقافه، حتى 40٪ من كل طرف');
+  const slider=node('input'),amount=node('strong');
+  slider.name='giftFade';slider.type='range';slider.min=0;slider.max=40;
+  slider.value=patch.giftFade??16;
+  slider.oninput=()=>{amount.textContent=' '+slider.value+'٪'};
+  slider.oninput();
+  fade.append(slider,amount);
+  const targets={message:'ضغط رسالة في الغرفة',seat:'ضغط مقعد مستخدم',host:'ضغط المضيف',room:'زر داخل الغرفة',nested:'نافذة داخلية تفتح من زر فقط'};
+  names.forEach((name,i)=>targets['tab'+i]='زر في '+name);
+  const modes={sheet:'صعود من الأسفل',dialog:'نافذة وسط الشاشة',page:'صفحة كاملة'};
+  const kinds={member:'صورة العضو واسمه',text:'نص',image:'صورة',svga:'حركة SVGA',profile:'الملف الشخصي',chat:'مراسلة',link:'فتح رابط',games:'صالة الألعاب',settings:'الإعدادات',store:'المتجر',vip:'عضوية VIP',look:'مظهري',tasks:'المهام',events:'الفعاليات',family:'العائلة',friends:'طلبات الصداقة',edit:'تعديل الملف',invite:'دعوة الأصدقاء',connections:'العلاقات',diamonds:'الماس',next:'فتح نافذة أخرى',close:'إغلاق'};
+  const personal=['member','profile','chat'];
+  function buildWindow(index) {
+    const row=structuredClone(panels[index]||{target:'message',mode:'sheet',color:'#157663',
+      title:'بطاقة العضو',blocks:[{kind:'member',size:16},{kind:'chat',text:'مراسلة',size:16}]});
+    const f=fields(row);
+    f.add('title','عنوان النافذة أو اسم الزر','text',{attrs:{required:true,maxLength:40}});
+    const target=f.add('target','مكان الفتح','select',{items:Object.entries(targets)});
+    f.add('mode','طريقة العرض','select',{items:Object.entries(modes)});
+    f.add('color','لون الأزرار','color');
+    const dialog=node('dialog'),form=node('form'),parts=node('div'),status=node('output'),pick=node('select');
+    dialog.className='patch-builder';
+    pick.setAttribute('aria-label','نوع المكوّن');
+    function memberTarget(){return ['message','seat','host'].includes(target.value)}
+    function choices(){
+      pick.replaceChildren();
+      for(const [id,label] of Object.entries(kinds))
+        if(memberTarget()||!personal.includes(id))pick.add(new Option(label,id));
+    }
+    function draw(){
+      choices();
+      parts.replaceChildren();
+      row.blocks.forEach((b,i)=>{
+        const section=node('fieldset');
+        section.append(node('legend',(i+1)+' · '+kinds[b.kind]));
+        const media=['image','svga'].includes(b.kind);
+        const g=fields(b);
+        if(!media && b.kind!=='member')g.add('text',b.kind==='text'?'المحتوى':'نص الزر',b.kind==='text'?'textarea':'text',
+          {attrs:{required:true,maxLength:b.kind==='text'?1000:48}});
+        if(b.kind==='next')g.add('url','النافذة التالية','select',{items:[['','اختر نافذة'],...panels.filter((p,j)=>j!==index && (memberTarget() || !['seat','message','host'].includes(p.target))).map(p=>[p.title,p.title])],attrs:{required:true}});
+        if(media||b.kind==='link')g.add('url','رابط HTTPS','url',{attrs:{required:true,dir:'ltr',maxLength:2000}});
+        g.add('size',media?'الارتفاع من 48 إلى 320':'حجم الخط من 12 إلى 28','number',
+          {attrs:{required:true,min:media?48:12,max:media?320:28}});
+        section.oninput=section.onchange=()=>Object.assign(b,g.values());
+        function move(to){
+          if(to<0||to>=row.blocks.length)return;
+          row.blocks.splice(i,1);row.blocks.splice(to,0,b);draw();
+        }
+        section.append(...g.labels,button('رفع',()=>move(i-1)),button('خفض',()=>move(i+1)),
+          button('حذف',()=>{row.blocks.splice(i,1);draw()}));
+        parts.append(section);
+      });
+    }
+    target.onchange=()=>{
+      if(!memberTarget() && row.blocks.some(b=>personal.includes(b.kind))){
+        if(!confirm('إزالة مكوّنات العضو التي لا تتوفر في هذا المكان؟')){target.value=row.target;return}
+        row.blocks=row.blocks.filter(b=>!personal.includes(b.kind));
+      }
+      row.target=target.value;
+      draw();
+    };
+    form.append(node('h2','تصميم ميزة'),...f.labels,parts,pick,button('إضافة مكوّن',()=>{
+      if(row.blocks.length>=12){status.textContent='الحد 12 مكوّنًا';return}
+      const kind=pick.value;
+      row.blocks.push({kind,size:['image','svga'].includes(kind)?144:16,
+        text:['member','text','image','svga'].includes(kind)?'':kinds[kind]});
+      draw();
+    }),status,node('button','حفظ في المسودة'),button('إلغاء',()=>dialog.close()));
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(!row.blocks.length){status.textContent='أضف مكوّنًا واحدًا على الأقل';return}
+      if(memberTarget()&&panels.some((p,i)=>i!==index && p.target===target.value)){
+        status.textContent='لهذا المكان نافذة بالفعل، عدّلها أو اختر مكانًا آخر';return;
+      }
+      for(const b of row.blocks){
+        if(['svga','image','link'].includes(b.kind)){
+          try{
+            const url=new URL(b.url);
+            if(url.protocol!=='https:'||url.username||url.password||
+              (b.kind==='svga'&&!url.pathname.toLowerCase().endsWith('.svga')))throw Error();
+          }catch{status.textContent='راجع رابط '+kinds[b.kind];return}
+        }
+      }
+      const title=f.values().title;
+      if(!title||panels.some((p,i)=>i!==index&&p.title===title)){status.textContent='اختر عنوانًا فريدًا';return}
+      if(panels[index])for(const p of panels)for(const b of p.blocks)
+        if(b.kind==='next'&&b.url===panels[index].title)b.url=title;
+      panels[index]={...f.values(),blocks:row.blocks};dialog.close();showWindows();
+    };
+    draw();dialog.onclose=()=>dialog.remove();dialog.append(form);document.body.append(dialog);dialog.showModal();
+  }
+  function showWindows(){
+    windowPanel.replaceChildren(node('h3','الميزات والنوافذ'),
+      node('p','تحتاج نسخة داعمة. عند النقر على عضو يبقى فتح البطاقة الأصلية متاحًا. حذف النافذة ونشر الباتش يعيد السلوك الأصلي.'));
+    panels.forEach((w,i)=>{
+      const box=node('fieldset');
+      box.append(node('legend',w.title),node('p',targets[w.target]+' · '+modes[w.mode]),
+        node('p',w.blocks.map(b=>b.text||kinds[b.kind]).join(' ← ')),
+        button('تعديل الميزة',()=>buildWindow(i)),button('حذف من المسودة',()=>{if(panels.some(p=>p.blocks.some(b=>b.kind==='next'&&b.url===w.title))){alert('أزل الروابط إلى هذه النافذة أولًا');return}panels.splice(i,1);showWindows()}));
+      windowPanel.append(box);
+    });
+    if(panels.length<16)windowPanel.append(button('إضافة ميزة أو نافذة',()=>buildWindow(panels.length)));
+  }
+  showWindows();
+
   const settings=node('details');
   settings.append(node('summary','الثيم وأسماء التبويبات'),...labels);
-  card.append(settings,list,button('معاينة ونشر',()=>{
+  card.append(settings,fade,windowPanel,list,button('معاينة ونشر',()=>{
     const v=values(), tabs=names.map((n,i)=>v['tab'+i].trim());
-    const body={revision,labels:tabs,accent:v.accent.trim(),items:draft};
+    const body={revision,labels:tabs,accent:v.accent.trim(),items:draft,windows:panels,giftFade:Number(slider.value)};
     modal('نشر الباتش لجميع المستخدمين',()=>api('admin/appearance/patch','PUT',body),
-      [node('p',names.map((n,i)=>tabs[i]||n).join(' · ')),node('p',body.accent||'لون افتراضي'),
+      [node('p',names.map((n,i)=>tabs[i]||n).join(' · ')),node('p',body.accent||'لون افتراضي'),node('p','تلاشي الهدايا '+body.giftFade+'٪'),
+       ...panels.map(w=>node('p',targets[w.target]+' — '+w.title+' · '+w.blocks.map(b=>kinds[b.kind]).join('، '))),
        ...draft.map(x=>node('p',(tabs[x.tab]||names[x.tab])+' — '+x.title+' '+x.url))]);
   }));
   if(revision)card.append(button('استعادة الباتش السابق',()=>modal('استعادة النسخة السابقة للجميع',

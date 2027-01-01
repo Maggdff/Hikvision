@@ -21,6 +21,41 @@ function integer(value: unknown, min: number, max: number) {
   return value;
 }
 
+// Only presentation and explicit navigation actions are configurable.
+function patchWindows(raw: unknown) {
+  if (!Array.isArray(raw) || raw.length > 16) throw badRequest('invalid_windows');
+  const occupied = new Set<string>();
+  const titles = new Set(raw.map(r=>field(r?.title,40)));
+  if (titles.size!==raw.length) throw badRequest('duplicate_title');
+  return raw.map(row => {
+    if (!row || !Array.isArray(row.blocks) || !row.blocks.length || row.blocks.length > 12)
+      throw badRequest('invalid_blocks');
+    const target = field(row.target,12);
+    const member = ['seat','message','host'].includes(target);
+    const title = field(row.title,40);
+    const color = field(row.color,7);
+    if ((!member && !/^(room|nested|tab[0-4])$/.test(target)) || !title ||
+        !['sheet','dialog','page'].includes(row.mode) || !/^#[0-9a-f]{6}$/i.test(color))
+      throw badRequest('invalid_window');
+    if (member && occupied.has(target)) throw badRequest('duplicate_trigger');
+    occupied.add(target);
+    const blocks = row.blocks.map((block: Record<string,unknown>) => {
+      const kind = field(block?.kind,12);
+      if (!['text','image','svga','link','games','settings','close','store','vip','look','tasks','events','family','friends','edit','invite','connections','diamonds','next'].includes(kind) &&
+          !(member && ['member','profile','chat'].includes(kind))) throw badRequest('invalid_action');
+      const media = ['image','svga'].includes(kind);
+      const url = kind==='next' ? field(block.url,40) : media || kind==='link' ? link(block.url) : '';
+      if(kind==='next' && (!titles.has(url) || url===title || (!member && raw.some(r=>field(r?.title,40)===url && ["message","seat","host"].includes(field(r?.target,12)))))) throw badRequest('invalid_destination');
+      const text = field(block.text, kind==='text'?1000:48);
+      if ((!text && !media && kind!=='member') || ((media || kind==='link') && !url) ||
+          (kind==='svga' && !new URL(url).pathname.toLowerCase().endsWith('.svga')))
+        throw badRequest('invalid_block');
+      return {kind,text,url,size:integer(block.size,media?48:12,media?320:28)};
+    });
+    return {title,target,color,mode:row.mode,blocks};
+  });
+}
+
 export function registerAppearance(api: FastifyInstance, deps: AppDeps) {
   const db = deps.pool;
   api.get('/appearance', async () => {
@@ -58,6 +93,8 @@ export function registerAppearance(api: FastifyInstance, deps: AppDeps) {
       } else {
         if (!Array.isArray(b.labels) || b.labels.length!==5 || !Array.isArray(b.items) || b.items.length>20)
           throw badRequest('invalid_patch');
+        config.giftFade=integer(b.giftFade ?? old.giftFade ?? 16,0,40);
+        config.windows=b.windows===undefined ? old.windows ?? [] : patchWindows(b.windows);
         config.labels=b.labels.map(v=>field(v,10));
         config.accent=field(b.accent,7);
         if (config.accent && !/^#[0-9a-f]{6}$/i.test(String(config.accent))) throw badRequest('invalid_color');

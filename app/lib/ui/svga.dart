@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'gift_fade.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -300,6 +301,7 @@ class _FrameData {
 /// تشغيل SVGA بحركته وشفافيته الأصلية: متكرر (إطارات) أو مرة واحدة (هدايا).
 /// تُفك صور الإطارات القريبة فقط (نافذة صغيرة) فلا تتضخم الذاكرة.
 class SvgaView extends StatefulWidget {
+  final double edgeFade;
   /// رابط ملف SVGA على CDN.
   final String url;
   final bool _isAsset;
@@ -309,8 +311,8 @@ class SvgaView extends StatefulWidget {
   final bool loop;
   final BoxFit fit;
   final VoidCallback? onFinished;
-  const SvgaView({super.key, required this.url, this.placeholder, this.loop = true, this.fit = BoxFit.contain, this.onFinished, this.showLoadStatus = false, this.playAudio = false}) : _isAsset = false;
-  const SvgaView.asset(this.url, {super.key, this.loop = true, this.fit = BoxFit.contain, this.onFinished, this.playAudio = false}) : _isAsset = true, showLoadStatus = false, placeholder = null;
+  const SvgaView({super.key, this.edgeFade = 0, required this.url, this.placeholder, this.loop = true, this.fit = BoxFit.contain, this.onFinished, this.showLoadStatus = false, this.playAudio = false}) : _isAsset = false;
+  const SvgaView.asset(this.url, {super.key, this.edgeFade = 0, this.loop = true, this.fit = BoxFit.contain, this.onFinished, this.playAudio = false}) : _isAsset = true, showLoadStatus = false, placeholder = null;
 
   @override
   State<SvgaView> createState() => _SvgaViewState();
@@ -513,7 +515,7 @@ class _SvgaViewState extends State<SvgaView> with TickerProviderStateMixin, Widg
     return RepaintBoundary(
       child: CustomPaint(
         size: Size.infinite,
-        painter: _SvgaPainter(c, m, _images, widget.fit),
+        painter: _SvgaPainter(c, m, _images, widget.fit, widget.edgeFade),
       ),
     );
   }
@@ -524,7 +526,8 @@ class _SvgaPainter extends CustomPainter {
   final SvgaMovie movie;
   final Map<String, ui.Image> images;
   final BoxFit fit;
-  _SvgaPainter(this.ctl, this.movie, this.images, this.fit) : super(repaint: ctl);
+  final double edgeFade;
+  _SvgaPainter(this.ctl, this.movie, this.images, this.fit, this.edgeFade) : super(repaint: ctl);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -535,6 +538,11 @@ class _SvgaPainter extends CustomPainter {
     canvas.save();
     canvas.translate((size.width - movie.viewW * s) / 2, (size.height - movie.viewH * s) / 2);
     canvas.scale(s);
+    final bounds = Rect.fromLTWH(0, 0, movie.viewW, movie.viewH);
+    if (edgeFade > 0) {
+      canvas.clipRect(bounds);
+      canvas.saveLayer(bounds, Paint());
+    }
     for (final d in movie.perFrame[i]) {
       final img = images[d.key];
       if (img == null) continue; // لم يُفك بعد: نتخطى بدل الوميض
@@ -551,9 +559,13 @@ class _SvgaPainter extends CustomPainter {
       );
       canvas.restore();
     }
+    if (edgeFade > 0) {
+      paintGiftFade(canvas, bounds, edgeFade);
+      canvas.restore();
+    }
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_SvgaPainter old) => old.movie != movie || old.fit != fit;
+  bool shouldRepaint(_SvgaPainter old) => old.movie != movie || old.fit != fit || old.edgeFade != edgeFade;
 }

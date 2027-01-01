@@ -37,6 +37,8 @@ import 'gift_sheet.dart';
 import 'game_screen.dart';
 import 'room_backgrounds.dart';
 import 'user_sheet.dart';
+import 'feature_window.dart';
+import 'gift_fade.dart';
 import 'widgets.dart';
 
 class RoomScreen extends StatefulWidget {
@@ -108,6 +110,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _refreshWindows();
     _loadMyLevel();
     VipPrefs.load();
     Sfx.load();
@@ -138,6 +141,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   /// نبضة حضور: تُبقي مقعدي/غرفتي حيّة على الخادم، وتكتشف الإزالة بعد انقطاع الإنترنت.
   Future<void> _beat() async {
     if (_movingNotice) return;
+    _refreshWindows();
     try {
       final r = await Api.i.post('/rooms/${widget.roomId}/presence') as Map;
       final seat = r['seat'] as int?;
@@ -513,13 +517,42 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
+  List<FeatureWindow> _windows = const [];
+  int _patchRevision = -1;
+  bool _loadingWindows = false;
+  Future<void> _refreshWindows() async {
+    if (_loadingWindows || !mounted) return;
+    _loadingWindows = true;
+    try {
+      final config = await Api.i.get('/appearance') as Map;
+      final patch = config['navigation']?['patch'];
+      final rev = patch?['revision'] ?? 0;
+      if (!mounted || rev is! int || rev == _patchRevision) return;
+      refreshGiftFade(patch);
+      final windows = FeatureWindow.read(patch);
+      setState(() {
+        _patchRevision = rev;
+        _windows = windows;
+      });
+    } catch (_) {
+      // Keep the last valid configuration during network interruptions.
+    } finally {
+      _loadingWindows = false;
+    }
+  }
+
   bool _viewingMember = false;
 
-  Future<void> _showMember(String uid) async {
+  Future<void> _showMember(String uid, [String target = 'seat']) async {
     final s = state;
     if (s == null || uid.isEmpty || _viewingMember) return;
     _viewingMember = true;
     try {
+      final window = _windows.where((w) => w.target == target).firstOrNull;
+      if (window != null) {
+        final original = await window.open(context, uid: uid, me: me, windows: _windows);
+        if (!original || !mounted) return;
+      }
       await showModalBottomSheet<void>(
         context: context,
         backgroundColor: Colors.transparent,
@@ -1102,13 +1135,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         ..._seatsArea(s, speaking, muted, hostName, host, 4, 82 / 108),
       Expanded(
         child: Stack(children: [
-        ListView.separated(
+        Column(children: [
+          FeatureButtons(_windows, 'room'),
+          Expanded(child: ListView.separated(
           controller: scroll,
           padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 62, 10),
           itemCount: messages.length,
           separatorBuilder: (_, __) => const SizedBox(height: 10),
           itemBuilder: (_, i) => _msg(messages[i]),
-        ),
+        )),
+        ]),
         ]),
       ),
       _bottomBar(s),
@@ -1176,7 +1212,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final box = framed ? av * 1.7 : av;
     return Column(children: [
       GestureDetector(
-        onTap: s.ownerUid == me ? _toggleMic : () => _showMember(s.ownerUid),
+        onTap: s.ownerUid == me ? _toggleMic : () => _showMember(s.ownerUid, 'host'),
         child: SizedBox(
           width: box, height: box,
           child: Center(
@@ -1204,7 +1240,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       ),
       SizedBox(height: framed ? 4 : 12),
       GestureDetector(
-        onTap: () => _showMember(s.ownerUid),
+        onTap: () => _showMember(s.ownerUid, 'host'),
         child: Text(hostName.isEmpty ? 'المضيف' : hostName, maxLines: 1,
             overflow: TextOverflow.ellipsis, style: kufi(14)),
       ),
@@ -1337,7 +1373,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _showMember(m.uid),
+      onTap: () => _showMember(m.uid, 'message'),
       child: child,
     );
   }

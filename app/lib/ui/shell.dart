@@ -1,6 +1,8 @@
 import '../core/models.dart';
 import 'launch_offer.dart';
 import 'app_patch.dart';
+import 'feature_window.dart';
+import 'gift_fade.dart';
 import 'android_update.dart';
 import 'advertisement_web.dart';
 import 'recharge_screen.dart';
@@ -31,6 +33,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell>
     with WidgetsBindingObserver, VisiblePolling<Shell> {
   Map _nav = const {};
+  List<FeatureWindow> _windows = const [];
   AppPatch _patch = const AppPatch();
   bool _first = true;
 
@@ -55,7 +58,9 @@ class _ShellState extends State<Shell>
       setState(() {
         _nav = config['navigation'] as Map? ?? const {};
         _patch = AppPatch.read(_nav['patch']);
+        _windows = FeatureWindow.read(_nav['patch']);
       });
+      refreshGiftFade(_nav['patch']);
       appAccent.value = _patch.accent;
       if (!_first) return;
       _first = false;
@@ -304,6 +309,7 @@ class _ShellState extends State<Shell>
       backgroundColor: tab == 0 ? Y.bg : (tab == 4 ? C.paper : C.ink),
       body: Column(children: [
         const ConnectionList(compact: true),
+        FeatureButtons(_windows, 'tab$tab'),
         _patch.links(context, tab),
         Expanded(
             child: IndexedStack(index: tab, children: [

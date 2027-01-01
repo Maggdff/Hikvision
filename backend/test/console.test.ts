@@ -99,13 +99,22 @@ describe.skipIf(!url)('console', () => {
     const nav={ color:'#FADE00',live:'https://example.org/icon.png' };
     expect((await call('owner',ui+'navigation',nav)).statusCode).toBe(200);
     expect((await call('member','appearance')).json()).toMatchObject({launch:{bannerId:ad.id},navigation:nav});
-    const patch={revision:0,labels:['','','','',''],items:[{tab:2,title:'Game',url:'https://example.org/play'}]};
+    const window={title:'Player',target:'message',mode:'sheet',color:'#127699',blocks:[{kind:'member',size:16}]};
+    const patch={giftFade:24,windows:[window],revision:0,labels:['','','','',''],items:[{tab:2,title:'Game',url:'https://example.org/play'}]};
     expect((await call('manager',ui+'patch',patch)).statusCode).toBe(403);
     expect((await call('owner',ui+'patch',{...patch,items:[{tab:0,title:'a',url:'javascript:bad'}]})).statusCode).toBe(400);
+    for(const windows of [[window,window],[{...window,target:'tab0'}],
+      [{...window,blocks:[{kind:'transfer',size:14,text:'a'}]}],
+      [{...window,blocks:[{kind:'link',text:'a',size:14,url:'javascript:bad'}]}]]) {
+      expect((await call('owner',ui+'patch',{...patch,windows})).statusCode).toBe(400);
+    }
     expect((await call('owner',ui+'patch',patch)).statusCode).toBe(200);
     expect((await call('owner',ui+'patch',patch)).statusCode).toBe(409);
     await call('owner',ui+'navigation',nav);
     const current=(await call('member','appearance')).json().navigation;
+    expect(current.patch.giftFade).toBe(24);
+    expect((await call('owner',ui+'patch',{...patch,revision:1,giftFade:41})).statusCode).toBe(400);
+    expect(current.patch.windows[0]).toMatchObject(window);
     expect(current.patch.items[0].title).toBe('Game');
     expect(current.previousPatch).toBeUndefined();
     expect((await call('owner',ui+'patch',{revision:1,rollback:true})).statusCode).toBe(200);

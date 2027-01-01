@@ -8,6 +8,7 @@ import '../core/profiles.dart';
 import '../core/vip_styles.dart';
 import '../core/catalog.dart';
 import 'svga.dart';
+import 'gift_fade.dart';
 import 'widgets.dart';
 import 'recharge_screen.dart';
 
@@ -335,7 +336,11 @@ class _GiftEffectState extends State<GiftEffect> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     final svga = _svga;
     if (svga != null) {
-      return IgnorePointer(child: SvgaView(url: svga, loop: false, playAudio: true, fit: BoxFit.contain, onFinished: widget.onDone));
+      return IgnorePointer(child: ValueListenableBuilder<double>(
+        valueListenable: giftEdgeFade,
+        builder: (_, fade, __) => SvgaView(url: svga, loop: false,
+          playAudio: true, fit: BoxFit.contain, edgeFade: fade, onFinished: widget.onDone),
+      ));
     }
     final big = widget.gift.tier == 'large' ? 150.0 : widget.gift.tier == 'medium' ? 110.0 : 76.0;
     return IgnorePointer(
