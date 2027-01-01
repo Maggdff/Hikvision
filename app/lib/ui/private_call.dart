@@ -5,6 +5,7 @@ import '../core/api.dart';
 import '../core/colors.dart';
 import '../core/profiles.dart';
 import '../room/voice.dart';
+import '../room/android_audio.dart';
 import 'widgets.dart';
 
 /// One foreground audio call. Joining starts with the local microphone off.
@@ -106,6 +107,8 @@ class _PrivateCallState extends State<PrivateCall> with WidgetsBindingObserver {
       if (VoiceSession.inRoom) throw StateError('busy');
       final entry = await Api.i.post('$path/join') as Map;
       if (!mounted || closing) return;
+      await configureVoiceAudio(privateCall: true);
+      if (!mounted || closing || VoiceSession.inRoom) return;
       final r = lk.Room();
       room = r;
       r.addListener(_changed);

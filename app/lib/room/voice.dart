@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'android_audio.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
@@ -28,6 +29,8 @@ class VoiceSession extends ChangeNotifier {
             _chatClears.add(event.data);
           }
         });
+      await configureVoiceAudio(privateCall: false);
+      if (_room != room) return;
       await room.connect(url, token);
       if (_room != room) return;
       connected = true;

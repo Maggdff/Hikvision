@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../core/colors.dart';
 import '../core/sfx.dart';
 import 'widgets.dart';
+import 'android_update.dart';
 
 /// الإعدادات بنمط YoHo: قائمة أيقونات ملونة بفواصل. كل صف هنا يعمل فعلاً.
 class SettingsScreen extends StatefulWidget {
@@ -103,6 +104,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ])),
           _gap(),
           Container(color: Colors.white, child: Column(children: [
+            if (installedBuild > 0)
+              _row(Icons.system_update, Y.mint, 'التحقق من التحديثات',
+                value: '1.0.$installedBuild', onTap: () => checkAndroidUpdate(context)),
             _row(Icons.sentiment_satisfied_alt_rounded, const Color(0xFF00C853), 'حول التطبيق', onTap: () => showAboutDialog(context: context, applicationName: 'VoiceUp', applicationLegalese: 'غرف صوتية وألعاب اجتماعية')),
           ])),
           _gap(),

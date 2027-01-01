@@ -1,6 +1,7 @@
 import '../core/models.dart';
 import 'launch_offer.dart';
 import 'app_patch.dart';
+import 'android_update.dart';
 import 'advertisement_web.dart';
 import 'recharge_screen.dart';
 import 'package:flutter/material.dart';
@@ -127,6 +128,7 @@ class _ShellState extends State<Shell>
     super.initState();
     Api.i.onInsufficientCoins = _shortage;
     Catalog.load();
+    checkAndroidUpdate(context, silent: true);
   }
 
   Future<void> _unread() async {

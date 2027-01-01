@@ -330,6 +330,7 @@ jobs:
             --build-number=${{ github.run_number }} \
             --obfuscate \
             --split-debug-info=build/symbols \
+            --dart-define=VOICEUP_ANDROID_BUILD=${{ github.run_number }} \
             --dart-define=VOICEUP_API_URL="$VOICEUP_API_URL" \
             --dart-define=VOICEUP_WEB_ARCADE="$([[ -n "$VOICEUP_ARCADE_ZONE" ]] && printf true || printf false)" \
             --dart-define=VOICEUP_ARCADE_ZONE="$VOICEUP_ARCADE_ZONE" \
@@ -355,6 +356,7 @@ jobs:
             --build-number=${{ github.run_number }} \
             --obfuscate \
             --split-debug-info=build/symbols \
+            --dart-define=VOICEUP_ANDROID_BUILD=${{ github.run_number }} \
             --dart-define=VOICEUP_API_URL="$VOICEUP_API_URL" \
             --dart-define=VOICEUP_WEB_ARCADE="$([[ -n "$VOICEUP_ARCADE_ZONE" ]] && printf true || printf false)" \
             --dart-define=VOICEUP_ARCADE_ZONE="$VOICEUP_ARCADE_ZONE" \
@@ -373,6 +375,7 @@ jobs:
             --build-number=${{ github.run_number }} \
             --obfuscate \
             --split-debug-info=build/symbols \
+            --dart-define=VOICEUP_ANDROID_BUILD=${{ github.run_number }} \
             --dart-define=VOICEUP_API_URL="$VOICEUP_API_URL" \
             --dart-define=VOICEUP_WEB_ARCADE="$([[ -n "$VOICEUP_ARCADE_ZONE" ]] && printf true || printf false)" \
             --dart-define=VOICEUP_ARCADE_ZONE="$VOICEUP_ARCADE_ZONE" \
